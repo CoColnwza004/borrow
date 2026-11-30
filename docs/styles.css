@@ -1159,6 +1159,7 @@ dialog.hud.out { animation: fade-out .24s var(--ease-in) forwards; }
 
 /* ============ ของหมดเบิกได้ (ยอดติดลบ) ============ */
 .slip-name .neg { color: var(--red); font-style: normal; font-weight: 600; }
+em.neg, small.neg { color: var(--red); font-style: normal; font-weight: 600; }
 
 /* ============ ใบเบิกบน iPad แนวนอน/จอเตี้ย: ปุ่มยืนยันต้องอยู่ในจอเสมอ รายการเลื่อนดูในกล่องแทน ============ */
 @media (min-width: 1000px) {
