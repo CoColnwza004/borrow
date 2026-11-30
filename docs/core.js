@@ -21,7 +21,8 @@ var BorrowCore = (function () {
     // head_position = ตำแหน่งของหัวหน้าแผนก ณ วันที่เบิก (เปลี่ยนตำแหน่งในหน้าตั้งค่าภายหลัง ใบเดิมไม่เปลี่ยน)
     requests: ['id', 'request_no', 'borrower_name', 'phone', 'department', 'purpose', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'merged_from', 'head_position'],
     // price = ราคาต่อหน่วย ณ วันที่เบิก (ราคาพัสดุเปลี่ยนภายหลัง ใบเบิกเดิมไม่เปลี่ยน)
-    request_items: ['request_id', 'item_id', 'qty', 'price'],
+    // short_qty = จำนวนที่เบิกเกินยอดคงเหลือ (ส่วนที่ทำให้ยอดติดลบ) ส่วนนี้ไม่คิดมูลค่าในใบเบิกและรายงาน
+    request_items: ['request_id', 'item_id', 'qty', 'price', 'short_qty'],
     // รับเข้า: บริษัทผู้จำหน่าย วันหมดอายุ (YYYY-MM-DD) และเลขใบส่งของ ของล็อตนั้น
     // price = ราคาต่อหน่วยของล็อตที่รับเข้า (บาท) ใช้สรุปมูลค่ารับเข้า
     movements: ['id', 'created_at', 'item_id', 'type', 'qty', 'available_after', 'request_no', 'note', 'supplier', 'expiry_date', 'delivery_no', 'price'],
@@ -138,6 +139,7 @@ var BorrowCore = (function () {
           TABLES[t].forEach(function (c) {
             // แถวที่เพิ่มในชีตเองแล้วเว้นช่อง active ไว้ = เปิดใช้งาน
             if (c === 'active' && str(r[c]) === '') { o[c] = 1; return; }
+            if (c === 'short_qty') { o[c] = str(r[c]) === '' ? '' : Math.max(0, Math.floor(Number(r[c]) || 0)); return; }
             if (c === 'pack_qty') { o[c] = str(r[c]) === '' ? '' : Math.max(0, Math.floor(Number(r[c]) || 0)); return; }
             o[c] = c === 'price' ? money(r[c]) : c === 'amount' ? signedMoney(r[c]) : NUMERIC.indexOf(c) >= 0 ? Number(r[c] || 0) : str(r[c]);
           });
@@ -164,7 +166,32 @@ var BorrowCore = (function () {
     // ใบเบิกทุกใบ = เบิกแล้ว (ใบที่ค้างจากระบบยืมเดิมแสดงเป็นใบเบิกในประวัติ)
     db.requests.forEach(function (r) { r.status = 'issued'; });
     // คงเหลือติดลบได้ (เบิกของที่หมด = ค้างจ่าย) รับเข้าครั้งถัดไปจะหักล้างเอง
+    fillShort(db);
     return db;
+  }
+
+  // จำนวนที่ไม่มีของจริง เมื่อเบิก q จากยอดคงเหลือ avail (เช่น เหลือ 3 เบิก 5 = 2 · เหลือ 0 หรือติดลบอยู่แล้ว = ทั้ง 5)
+  function shortOf(avail, q) { return q - Math.min(q, Math.max(0, avail)); }
+  // ใบเบิกก่อนมีคอลัมน์ short_qty: คำนวณจากประวัติสต็อก (ยอดคงเหลือก่อนเบิกแต่ละครั้ง) · คืนเข้าสต็อกจากการแก้ใบ = หักส่วนที่ติดลบก่อน
+  function fillShort(db) {
+    var todo = db.request_items.filter(function (l) { return l.short_qty === ''; });
+    if (!todo.length) return;
+    var reqs = {};
+    db.requests.forEach(function (r) { reqs[r.id] = r; });
+    var acc = {};
+    db.movements.slice().sort(function (a, b) { return a.id - b.id; }).forEach(function (m) {
+      if (!m.request_no || (m.type !== 'withdraw' && m.type !== 'cancel')) return;
+      var k = m.request_no + '|' + m.item_id;
+      var v = acc[k] || (acc[k] = { short: 0, from: m.created_at });
+      if (m.type === 'withdraw') v.short += shortOf(m.available_after - m.qty, -m.qty);
+      else v.short = Math.max(0, v.short - m.qty);
+    });
+    todo.forEach(function (l) {
+      var r = reqs[l.request_id];
+      var v = r && acc[r.request_no + '|' + l.item_id];
+      // เลขที่ใบเบิกที่ว่างแล้วถูกใช้ซ้ำ: ใช้เฉพาะประวัติที่เกิดหลังวันที่ของใบนี้
+      l.short_qty = v && v.from >= r.created_at.slice(0, 10) ? Math.min(l.qty, v.short) : 0;
+    });
   }
 
   // เดาขนาดบรรจุจากชื่อพัสดุ: "(100ชิ้น/กล่อง)" "1 โหล/กล่อง" (= 12 ชิ้น) หรือหน่วยนับ "โหล" (= 12 ชิ้น)
@@ -205,7 +232,9 @@ var BorrowCore = (function () {
     var item = byId(db.items, l.item_id);
     return item ? item.price || 0 : 0;
   }
-  function lineValue(db, l) { return Math.round(l.qty * linePrice(db, l) * 100) / 100; }
+  // มูลค่า = (จำนวน − ส่วนที่เบิกเกินยอดคงเหลือ) × ราคา · ส่วนที่ติดลบไม่คิดมูลค่า
+  function paidQty(l) { return Math.max(0, l.qty - (Number(l.short_qty) || 0)); }
+  function lineValue(db, l) { return Math.round(paidQty(l) * linePrice(db, l) * 100) / 100; }
   function requestValue(db, requestId) {
     return Math.round(lines(db, requestId).reduce(function (s, l) { return s + lineValue(db, l); }, 0) * 100) / 100;
   }
@@ -333,7 +362,8 @@ var BorrowCore = (function () {
       db.requests.push(r);
       Object.keys(merged).forEach(function (id) {
         var q = merged[id];
-        db.request_items.push({ request_id: r.id, item_id: Number(id), qty: q, price: byId(db.items, id).price || 0 });
+        var it = byId(db.items, id);
+        db.request_items.push({ request_id: r.id, item_id: Number(id), qty: q, price: it.price || 0, short_qty: shortOf(it.available_qty, q) });
         moveStock(db, ctx, { item_id: id, type: 'withdraw', delta: -q, request_no: r.request_no, allowNegative: true });
       });
       return r.id;
@@ -507,18 +537,23 @@ var BorrowCore = (function () {
       var tag = 'แก้ไขใบเบิก ' + r.request_no;
       // คืนสต็อกของที่ลด/ลบออก และตัดสต็อกของที่เพิ่ม
       var ids = Object.keys(old).concat(Object.keys(want).filter(function (id) { return !old[id]; }));
+      var short = {};
       ids.forEach(function (id) {
         var before = old[id] ? old[id].qty : 0;
         var after = want[id] || 0;
         var d = after - before;
-        if (!d || !byId(db.items, id)) return;
+        var item = byId(db.items, id);
+        // ส่วนที่ติดลบ: เพิ่มจำนวน = นับส่วนที่เกินยอดคงเหลือเพิ่ม · ลดจำนวน = หักส่วนที่ติดลบออกก่อน
+        var s = old[id] ? Number(old[id].short_qty) || 0 : 0;
+        short[id] = Math.min(after, d > 0 ? s + (item ? shortOf(item.available_qty, d) : 0) : Math.max(0, s + d));
+        if (!d || !item) return;
         if (d > 0) moveStock(db, ctx, { item_id: id, type: 'withdraw', delta: -d, request_no: r.request_no, allowNegative: true, note: tag });
         else moveStock(db, ctx, { item_id: id, type: 'cancel', delta: -d, request_no: r.request_no, note: tag });
       });
       db.request_items = db.request_items.filter(function (l) { return l.request_id !== r.id || want[l.item_id]; });
       Object.keys(want).forEach(function (id) {
-        if (old[id]) old[id].qty = want[id];
-        else db.request_items.push({ request_id: r.id, item_id: Number(id), qty: want[id], price: byId(db.items, id).price || 0 });
+        if (old[id]) { old[id].qty = want[id]; old[id].short_qty = short[id]; }
+        else db.request_items.push({ request_id: r.id, item_id: Number(id), qty: want[id], price: byId(db.items, id).price || 0, short_qty: short[id] });
       });
       r.borrower_name = name;
       r.head_name = head;
@@ -570,7 +605,7 @@ var BorrowCore = (function () {
       order.forEach(function (id) {
         var list = have[id];
         var pick = find(list, function (c) { return c.req.id === Number(keep[id]); }) || list[0];
-        out.push({ request_id: r.id, item_id: id, qty: pick.line.qty, price: pick.line.price });
+        out.push({ request_id: r.id, item_id: id, qty: pick.line.qty, price: pick.line.price, short_qty: Number(pick.line.short_qty) || 0 });
         list.forEach(function (c) {
           if (c === pick || !byId(db.items, id)) return;
           moveStock(db, ctx, { item_id: id, type: 'cancel', delta: c.line.qty, request_no: r.request_no,
@@ -1437,7 +1472,7 @@ var BorrowCore = (function () {
     var rows = {};
     db.items.forEach(function (i) {
       rows[i.id] = { item_id: i.id, code: i.code, name: i.name, unit: i.unit, price: i.price || 0, active: i.active,
-        open_qty: i.available_qty, close_qty: i.available_qty, out_qty: 0, moved: false };
+        open_qty: i.available_qty, close_qty: i.available_qty, out_qty: 0, out_short: 0, moved: false };
     });
     db.movements.forEach(function (m) {
       var r = rows[m.item_id];
@@ -1452,7 +1487,7 @@ var BorrowCore = (function () {
     db.requests.forEach(function (rq) {
       var d = rq.created_at.slice(0, 10);
       if (d < start || d > end) return;
-      lines(db, rq.id).forEach(function (l) { if (rows[l.item_id]) rows[l.item_id].out_qty += l.qty; });
+      lines(db, rq.id).forEach(function (l) { var r = rows[l.item_id]; if (r) { r.out_qty += l.qty; r.out_short += l.qty - paidQty(l); } });
     });
     var t = { open_value: 0, in_value: 0, out_value: 0, close_value: 0 };
     var list = Object.keys(rows).map(function (k) { return rows[k]; })
@@ -1460,11 +1495,14 @@ var BorrowCore = (function () {
       .sort(function (a, b) { return a.code.localeCompare(b.code); });
     list.forEach(function (r) {
       r.in_qty = r.close_qty + r.out_qty - r.open_qty;
+      // ยอดติดลบ / ส่วนที่เบิกเกินยอดคงเหลือ ไม่คิดมูลค่า
+      var valued = { open: Math.max(0, r.open_qty), in: Math.max(0, r.in_qty), out: r.out_qty - r.out_short, close: Math.max(0, r.close_qty) };
       ['open', 'in', 'out', 'close'].forEach(function (k) {
-        r[k + '_value'] = round(r[k + '_qty'] * r.price);
+        r[k + '_value'] = round(valued[k] * r.price);
         t[k + '_value'] = round(t[k + '_value'] + r[k + '_value']);
       });
       delete r.moved;
+      delete r.out_short;
     });
     return { start: start, end: end, items: list, totals: t };
   }
@@ -1553,7 +1591,7 @@ var BorrowCore = (function () {
     return before;
   }
 
-  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;

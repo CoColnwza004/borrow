@@ -237,7 +237,9 @@ function requestView(r) {
     const item = itemById(l.item_id) || { name: '(ลบแล้ว)', code: '', unit: '', available_qty: 0, price: 0 };
     // ราคา ณ วันที่เบิก · ใบที่เบิกก่อนใส่ราคาใช้ราคาปัจจุบันของพัสดุ (เหมือน BorrowCore.linePrice)
     const price = l.price > 0 ? l.price : item.price || 0;
-    return { ...l, name: item.name, code: item.code, unit: item.unit, available_qty: item.available_qty, price, value: round2(l.qty * price), pcs: pcsText(item, l.qty) };
+    // ส่วนที่เบิกเกินยอดคงเหลือ (ทำให้ยอดติดลบ) ไม่คิดมูลค่า (เหมือน BorrowCore.lineValue)
+    const short = Math.min(l.qty, Number(l.short_qty) || 0);
+    return { ...l, name: item.name, code: item.code, unit: item.unit, available_qty: item.available_qty, price, short, value: round2((l.qty - short) * price), pcs: pcsText(item, l.qty) };
   });
   return {
     ...r,
@@ -262,6 +264,9 @@ const PACK_UNITS = ['ชิ้น', 'อัน', 'ซอง', 'ก้อน', '�
 const hasPack = (i) => !!i && i.pack_qty > 0;
 const packUnit = (i) => i.pack_unit || 'ชิ้น';
 const packText = (i) => (hasPack(i) ? `1 ${i.unit} = ${fmtNum(i.pack_qty)} ${packUnit(i)}` : '');
+// เบิก q จากยอดคงเหลือตอนนี้: จำนวนที่มีของจริง (คิดมูลค่า) · ส่วนที่เกินยอดคงเหลือ = ติดลบ ไม่คิดมูลค่า
+const paidQty = (i, q) => q - BorrowCore.shortOf(i.available_qty, q);
+const shortNote = (n, unit) => (n > 0 ? `<em class="neg">ติดลบ ${fmtNum(n)} ${esc(unit)} ไม่คิดมูลค่า</em>` : '');
 const pcsText = (i, q) => (hasPack(i) ? `${fmtNum(q * i.pack_qty)} ${packUnit(i)}` : '');
 const packChip = (i) => (hasPack(i) ? `<span class="pack-chip">${ICON.box}${esc(packText(i))}</span>` : '');
 // นับเป็นหน่วยใหญ่แต่ยังไม่ได้บอกว่ามีกี่ชิ้น (0 = เจ้าหน้าที่ตั้งว่าไม่มี)
@@ -1213,7 +1218,7 @@ function renderRequestForm(page) {
     // หน่วยเดียวกันทั้งหมด = บอกหน่วยนั้น (เช่น 2 กล่อง) · ปนกัน = "หน่วย" (ไม่ให้เข้าใจว่า 2 กล่องคือ 2 ชิ้น)
     const units = [...new Set(chosen.map((x) => x.item.unit))];
     $('#rf-count').textContent = chosen.length ? `${chosen.length} รายการ · ${fmtNum(chosen.reduce((s, x) => s + x.q, 0))} ${units.length === 1 ? units[0] : 'หน่วย'}` : 'ยังไม่ได้เลือกพัสดุ';
-    const money = round2(chosen.reduce((s, x) => s + x.q * (x.item.price || 0), 0));
+    const money = round2(chosen.reduce((s, x) => s + paidQty(x.item, x.q) * (x.item.price || 0), 0));
     $('#rf-money').hidden = !money;
     $('#rf-money').textContent = `ราคารวม ${fmtMoney(money)} บาท`;
     $('#rf-detail').textContent = chosen.length ? chosen.map((x) => `${x.item.name} ${fmtNum(x.q)} ${x.item.unit}${hasPack(x.item) ? ` (${pcsText(x.item, x.q)})` : ''}`).join(', ') : 'เลือกพัสดุที่ต้องการเบิกจากรายการด้านบน';
@@ -1222,7 +1227,7 @@ function renderRequestForm(page) {
     // ใบเบิกด้านขวา (จอกว้าง): รายการที่เลือกพร้อมปุ่มปรับจำนวน
     $('#rf-slip').innerHTML = chosen.length
       ? `<ul class="slip-list">${chosen.map(({ item: i, q }) => `<li>
-          <div class="slip-name"><span>${esc(i.name)}</span><small>${esc(i.code)} · ${esc(i.unit)}${hasPack(i) ? ` · <b class="pcs">${fmtNum(q)} ${esc(i.unit)} = ${esc(pcsText(i, q))}</b>` : ''}${i.price > 0 ? ` · ${fmtMoney(i.price)} × ${fmtNum(q)} = <b>${fmtMoney(i.price * q)}</b> บาท` : ''}${q > i.available_qty ? ' · <em class="neg">ยอดจะติดลบ</em>' : ''}</small></div>
+          <div class="slip-name"><span>${esc(i.name)}</span><small>${esc(i.code)} · ${esc(i.unit)}${hasPack(i) ? ` · <b class="pcs">${fmtNum(q)} ${esc(i.unit)} = ${esc(pcsText(i, q))}</b>` : ''}${i.price > 0 ? ` · ${fmtMoney(i.price)} × ${fmtNum(paidQty(i, q))} = <b>${fmtMoney(i.price * paidQty(i, q))}</b> บาท` : ''}${q > i.available_qty ? ` · ${i.price > 0 ? shortNote(q - paidQty(i, q), i.unit) : '<em class="neg">ยอดจะติดลบ</em>'}` : ''}</small></div>
           <div class="mini-step">
             <button type="button" data-dec="${i.id}" aria-label="${q === 1 ? 'นำออก' : 'ลด'} ${esc(i.name)}">${q === 1 ? IC.trash : IC.minus}</button>
             <b>${fmtNum(q)}</b>
@@ -1277,7 +1282,7 @@ function renderRequestForm(page) {
           <div class="pick-name">${esc(i.name)}</div>
           <div class="pick-meta"><span class="code">${esc(i.code)}</span>${stockBadge(i)}${i.price > 0 ? `<span class="price">${fmtMoney(i.price)} บาท / ${esc(i.unit)}</span>` : ''}</div>
           ${hasPack(i) ? `<div class="pick-pack">${packChip(i)}</div>` : ''}
-          ${n && (hasPack(i) || i.price > 0) ? `<div class="pick-sum">เบิก <b>${fmtNum(n)} ${esc(i.unit)}</b>${hasPack(i) ? ` <b class="pcs">= ${esc(pcsText(i, n))}</b>` : ''}${i.price > 0 ? ` · รวม ${fmtMoney(i.price * n)} บาท` : ''}</div>` : ''}
+          ${n && (hasPack(i) || i.price > 0) ? `<div class="pick-sum">เบิก <b>${fmtNum(n)} ${esc(i.unit)}</b>${hasPack(i) ? ` <b class="pcs">= ${esc(pcsText(i, n))}</b>` : ''}${i.price > 0 ? ` · รวม ${fmtMoney(i.price * paidQty(i, n))} บาท${paidQty(i, n) < n ? ` <small class="neg">(ส่วนที่ติดลบไม่คิด)</small>` : ''}` : ''}</div>` : ''}
         </div>
         ${n ? `<div class="step-col"><div class="stepper">
             <button type="button" data-dec="${i.id}" class="${n === 1 ? 'rm' : ''}" aria-label="${n === 1 ? 'นำออก' : 'ลด'}">${n === 1 ? IC.trash : IC.minus}</button>
@@ -1459,7 +1464,8 @@ function itemLines(lines, max = 5) {
 function confirmWithdraw(data, items, onOk) {
   const lines = items.map(({ item_id, qty }) => {
     const i = itemById(item_id);
-    return { name: i.name, code: i.code, unit: i.unit, qty, price: i.price || 0, value: round2(qty * (i.price || 0)), neg: qty > i.available_qty, pcs: pcsText(i, qty) };
+    const short = qty - paidQty(i, qty);
+    return { name: i.name, code: i.code, unit: i.unit, qty, price: i.price || 0, short, value: round2((qty - short) * (i.price || 0)), neg: qty > i.available_qty, pcs: pcsText(i, qty) };
   });
   const total = round2(lines.reduce((s, l) => s + l.value, 0));
   const qty = lines.reduce((s, l) => s + l.qty, 0);
@@ -1473,7 +1479,7 @@ function confirmWithdraw(data, items, onOk) {
     html: `<p class="wd-who"><b>${esc(data.borrower_name.trim())}</b> · ${esc(deptFull(data.department))}${data.head_name ? `<br><span class="muted small">หัวหน้าแผนก (ผู้เบิกในใบเบิก): ${esc(data.head_name)}</span>` : ''}</p>
       <div class="wd-lines"><table>
         <thead><tr><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">รวม (บาท)</th></tr></thead>
-        <tbody>${lines.map((l) => `<tr><td>${esc(l.name)}<div class="muted small">${esc(l.code)}${l.price ? ` · ${fmtMoney(l.price)} บาท / ${esc(l.unit)}` : ''}${l.neg ? ' · <em class="neg">ยอดจะติดลบ</em>' : ''}</div></td>
+        <tbody>${lines.map((l) => `<tr><td>${esc(l.name)}<div class="muted small">${esc(l.code)}${l.price ? ` · ${fmtMoney(l.price)} บาท / ${esc(l.unit)}` : ''}${l.neg ? ` · ${l.price ? shortNote(l.short, l.unit) : '<em class="neg">ยอดจะติดลบ</em>'}` : ''}</div></td>
           <td class="num">${fmtNum(l.qty)} ${esc(l.unit)}${l.pcs ? `<div class="pcs-tag">= ${esc(l.pcs)}</div>` : ''}</td><td class="num">${l.price ? fmtMoney(l.value) : '-'}</td></tr>`).join('')}</tbody>
       </table></div>
       <div class="wd-total"><span>${fmtNum(lines.length)} รายการ · ${fmtNum(qty)} หน่วย</span><span>ราคารวม <b>${fmtMoney(total)}</b> บาท</span></div>
@@ -2364,7 +2370,7 @@ function showRequest(id) {
     <div class="sub-card table-wrap"><table class="slip-table">
       <thead><tr><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย</th><th class="num">รวม (บาท)</th></tr></thead>
       <tbody>${r.items.map((l) => `<tr>
-        <td>${esc(l.name)}<div class="muted small">${esc(l.code)}</div></td>
+        <td>${esc(l.name)}<div class="muted small">${esc(l.code)}${l.short && l.price > 0 ? ` · ${shortNote(l.short, l.unit)}` : ''}</div></td>
         <td class="num">${fmtNum(l.qty)} ${esc(l.unit)}${l.pcs ? `<div class="pcs-tag">= ${esc(l.pcs)}</div>` : ''}</td>
         <td class="num">${l.price > 0 ? fmtMoney(l.price) : '-'}</td>
         <td class="num">${l.price > 0 ? fmtMoney(l.value) : '-'}</td>
@@ -2464,6 +2470,14 @@ function editRequestForm(r) {
   // จำนวนในใบ: item_id → { qty, price } (รายการเดิมคงราคา ณ วันที่เบิก)
   const orig = new Map(r.items.map((l) => [l.item_id, l.qty]));
   const lines = new Map(r.items.map((l) => [l.item_id, { qty: l.qty, price: l.price }]));
+  const origShort = new Map(r.items.map((l) => [l.item_id, l.short || 0]));
+  // ส่วนที่ติดลบหลังแก้ (เหมือน editRequest ใน BorrowCore): เพิ่มจำนวน = นับส่วนที่เกินยอดคงเหลือเพิ่ม · ลดจำนวน = หักส่วนที่ติดลบออกก่อน
+  const shortAfter = (id, q) => {
+    const s = origShort.get(id) || 0;
+    const d = q - (orig.get(id) || 0);
+    const i = itemById(id);
+    return Math.min(q, d > 0 ? s + (i ? BorrowCore.shortOf(i.available_qty, d) : 0) : Math.max(0, s + d));
+  };
   const body = openModal(`แก้ไขใบเบิก ${r.request_no}`, `
     <form id="er-form" class="fields">
       ${nameFields(...splitName(r.borrower_name), r.head_name || deptHead(r.department), r.department,
@@ -2489,7 +2503,7 @@ function editRequestForm(r) {
       const d = l.qty - was;
       const tag = !was ? '<span class="pill soon">ใหม่</span>' : d ? `<span class="pill ${d > 0 ? 'soon' : 'low'}">${d > 0 ? '+' : ''}${fmtNum(d)}</span>` : '';
       return `<li data-id="${id}">
-        <div class="er-name"><b>${esc(i.name)}</b> ${tag}<span class="muted small">${esc(i.code)}${l.price > 0 ? ` · ${fmtMoney(l.price)} บาท/${esc(i.unit)}` : ''}${was ? ` · เดิม ${fmtNum(was)}` : ''}</span></div>
+        <div class="er-name"><b>${esc(i.name)}</b> ${tag}<span class="muted small">${esc(i.code)}${l.price > 0 ? ` · ${fmtMoney(l.price)} บาท/${esc(i.unit)}` : ''}${was ? ` · เดิม ${fmtNum(was)}` : ''}${l.price > 0 && shortAfter(id, l.qty) ? ` · ${shortNote(shortAfter(id, l.qty), i.unit)}` : ''}</span></div>
         <div class="stepper">
           <button type="button" data-dec="${id}" class="${l.qty === 1 ? 'rm' : ''}" aria-label="${l.qty === 1 ? 'ลบรายการ' : 'ลด'}">${l.qty === 1 ? IC.trash : IC.minus}</button>
           <input type="number" min="1" max="${MAX_QTY}" value="${l.qty}" data-qty="${id}" aria-label="จำนวน">
@@ -2498,7 +2512,7 @@ function editRequestForm(r) {
         <span class="er-unit">${esc(i.unit)}</span>
       </li>`;
     }).join('') || '<li class="empty">ยังไม่มีรายการ — ค้นหาเพื่อเพิ่มพัสดุด้านล่าง</li>';
-    const total = [...lines].reduce((s, [, l]) => s + l.qty * (l.price || 0), 0);
+    const total = [...lines].reduce((s, [id, l]) => s + (l.qty - shortAfter(id, l.qty)) * (l.price || 0), 0);
     const qty = [...lines].reduce((s, [, l]) => s + l.qty, 0);
     const removed = [...orig.keys()].filter((id) => !lines.has(id)).map((id) => itemById(id)?.name || '(ลบแล้ว)');
     $('#er-sum', body).innerHTML = `<span>${fmtNum(lines.size)} รายการ · ${fmtNum(qty)} หน่วย</span><span>ราคารวม <b>${fmtMoney(total)}</b> บาท</span>

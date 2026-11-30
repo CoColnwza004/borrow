@@ -153,6 +153,63 @@ test('core: withdrawing more than stock goes negative; receiving new stock offse
   assert.equal(paper.available_qty, -1);
 });
 
+test('core: the part withdrawn beyond stock (negative) has no value on the slip or in reports', () => {
+  const db = Core.seed(new Date('2026-10-01T08:00:00'), FIXTURE);
+  const gauze = db.items.find((i) => i.code === 'MD-006'); // คงเหลือ 3
+  const paper = db.items.find((i) => i.code === 'OF-001'); // คงเหลือ 120
+  Core.run(db, 'saveItem', { ...gauze, price: 10 }, admin);
+  Core.run(db, 'saveItem', { ...paper, price: 100 }, admin);
+  const at = (d) => ({ isAdmin: true, now: new Date(d + 'T09:00:00') });
+  // เหลือ 3 เบิก 5: คิดเงิน 3 ห่อ ส่วนที่ติดลบ 2 ห่อไม่คิด · กระดาษมีของพอ คิดเต็ม
+  const a = Core.run(db, 'createRequest', { ...person, items: [{ item_id: gauze.id, qty: 5 }, { item_id: paper.id, qty: 1 }] }, at('2026-10-02'));
+  assert.equal(gauze.available_qty, -2);
+  const line = (id, item) => Core.lines(db, id).find((l) => l.item_id === item.id);
+  assert.deepEqual([line(a, gauze).short_qty, line(a, paper).short_qty], [2, 0]);
+  assert.equal(Core.requestValue(db, a), 130);
+  // ติดลบอยู่แล้ว: ทั้งรายการไม่คิดมูลค่า
+  const b = Core.run(db, 'createRequest', { ...person, items: [{ item_id: gauze.id, qty: 4 }] }, at('2026-10-03'));
+  assert.equal(Core.requestValue(db, b), 0);
+  // รายงานใช้มูลค่าเดียวกัน
+  const m = Core.monthlySummary(db, '2026-10');
+  assert.equal(m.totals.withdraw_value, 130);
+  assert.equal(Core.stockSummary(db, '2026-10').items.find((x) => x.code === 'MD-006').issued_value, 30);
+  const L = Core.ledgerSummary(db, '2026-10-01', '2026-10-31').items.find((x) => x.code === 'MD-006');
+  assert.deepEqual([L.open_value, L.out_qty, L.out_value, L.close_qty, L.close_value], [30, 9, 30, -6, 0]);
+  const log = Core.sheetData(db).log.rows.find((r) => r[1] === db.requests[0].request_no && r[4] === 'MD-006');
+  assert.equal(log[9], 30);
+  // แก้ใบ: ลดจาก 5 เหลือ 4 = คืนส่วนที่ติดลบก่อน (ยังคิด 3 ห่อ) · ลดเหลือ 2 = คิด 2 ห่อ
+  Core.run(db, 'editRequest', { id: a, ...person, items: [{ item_id: gauze.id, qty: 4 }, { item_id: paper.id, qty: 1 }] }, admin);
+  assert.equal(line(a, gauze).short_qty, 1);
+  assert.equal(Core.requestValue(db, a), 130);
+  Core.run(db, 'editRequest', { id: a, ...person, items: [{ item_id: gauze.id, qty: 2 }, { item_id: paper.id, qty: 1 }] }, admin);
+  assert.equal(Core.requestValue(db, a), 120);
+  // เพิ่มจำนวนตอนยอดติดลบ = ส่วนที่เพิ่มไม่คิดมูลค่า · เพิ่มกระดาษที่มีของ = คิดเต็ม
+  Core.run(db, 'editRequest', { id: a, ...person, items: [{ item_id: gauze.id, qty: 3 }, { item_id: paper.id, qty: 2 }] }, admin);
+  assert.deepEqual([line(a, gauze).short_qty, line(a, paper).short_qty], [1, 0]);
+  assert.equal(Core.requestValue(db, a), 220);
+  // รวมใบ: คงส่วนที่ติดลบของรายการที่เลือกไว้
+  Core.run(db, 'mergeRequests', { id: a, ids: [b] }, admin);
+  assert.equal(Core.requestValue(db, a), 220);
+  // บันทึกลงชีตแล้วโหลดกลับ: ค่าเดิม
+  const back = Core.normalize(JSON.parse(JSON.stringify(db)));
+  assert.equal(Core.requestValue(back, a), 220);
+});
+
+test('core: slips saved before the short_qty column get it from stock history', () => {
+  const db = Core.seed(new Date('2026-10-01T08:00:00'), FIXTURE);
+  const gauze = db.items.find((i) => i.code === 'MD-006'); // คงเหลือ 3
+  Core.run(db, 'saveItem', { ...gauze, price: 10 }, admin);
+  const a = Core.run(db, 'createRequest', { ...person, items: [{ item_id: gauze.id, qty: 5 }] }, user);
+  const b = Core.run(db, 'createRequest', { ...person, items: [{ item_id: gauze.id, qty: 1 }] }, user);
+  Core.run(db, 'editRequest', { id: a, ...person, items: [{ item_id: gauze.id, qty: 4 }] }, admin);
+  const old = JSON.parse(JSON.stringify(db));
+  old.request_items.forEach((l) => { delete l.short_qty; });
+  const back = Core.normalize(old);
+  assert.deepEqual(back.request_items.map((l) => l.short_qty), [1, 1]);
+  assert.equal(Core.requestValue(back, a), 30);
+  assert.equal(Core.requestValue(back, b), 0);
+});
+
 test('core: rows from the old borrow system still load as withdrawals', () => {
   const db = Core.normalize({
     items: [{ id: 1, code: 'X', name: 'old', total_qty: 5, available_qty: 2, active: 1, kind: 'borrow' }],
@@ -162,7 +219,7 @@ test('core: rows from the old borrow system still load as withdrawals', () => {
   assert.deepEqual(db.items[0], { id: 1, code: 'X', name: 'old', category: '', unit: 'ชิ้น', available_qty: 2, min_qty: 0, location: '', active: 1, price: 0, pack_qty: '', pack_unit: '' });
   assert.equal(db.requests[0].status, 'issued');
   assert.equal(db.requests[0].due_date, undefined);
-  assert.deepEqual(db.request_items[0], { request_id: 1, item_id: 1, qty: 3, price: 0 });
+  assert.deepEqual(db.request_items[0], { request_id: 1, item_id: 1, qty: 3, price: 0, short_qty: 0 });
   assert.equal(Core.fieldOf('requests', 'ผู้เบิก/ผู้ยืม'), 'borrower_name'); // หัวคอลัมน์เดิมในชีต
   assert.equal(Core.fieldOf('requests', 'ผู้เบิก'), 'borrower_name');
 });
@@ -635,6 +692,7 @@ test('core: lookups stay correct as rows are added and removed (indexes)', () =>
   const c = Core.run(db, 'createRequest', { ...person, items: [{ item_id: paper.id, qty: 3 }] }, user);
   assert.equal(Core.requestValue(db, c), 30);
   const nid = Core.run(db, 'saveItem', { name: 'ใหม่', price: 5 }, admin);
+  Core.run(db, 'stock', { item_id: nid, type: 'receive', qty: 5 }, admin);
   const d = Core.run(db, 'createRequest', { ...person, items: [{ item_id: nid, qty: 2 }] }, user);
   assert.equal(Core.requestValue(db, d), 10);
 });
@@ -825,7 +883,7 @@ test('Apps Script: an old borrow-system sheet is cleaned up and keeps its data',
   assert.equal(sheets['รายการเบิก'].data.length, 3);
   assert.deepEqual(sheets['อุปกรณ์'].data[0], [...Core.TABLES.items, 'เบิกไปแล้วรวม']);
   assert.equal(sheets['อุปกรณ์'].data[1][Core.TABLES.items.indexOf('available_qty')], '9');
-  assert.deepEqual(sheets['รายการในคำขอ'].data[0], ['request_id', 'item_id', 'qty', 'price', 'เลขที่', 'รหัสพัสดุ', 'ชื่อพัสดุ', 'หน่วย', 'รวมเงิน (บาท)']);
+  assert.deepEqual(sheets['รายการในคำขอ'].data[0], ['request_id', 'item_id', 'qty', 'price', 'short_qty', 'เลขที่', 'รหัสพัสดุ', 'ชื่อพัสดุ', 'หน่วย', 'รวมเงิน (บาท)']);
   const hdr = sheets['ประวัติการเบิก'].data[0];
   assert.ok(!hdr.some((h) => /ยืม|คืน|ประเภท|due|return|type|approved|borrow_date|สถานะ/.test(h)), hdr.join());
   assert.ok(sheets['ประวัติการเบิก'].cleared, 'สีหัวตารางเดิมถูกล้าง');
