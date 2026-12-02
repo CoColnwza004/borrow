@@ -95,6 +95,7 @@ const ICON = {
   cal: '<svg viewBox="0 0 24 24"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2ZM5 9v10h14V9H5Zm2 2h4v4H7v-4Z"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M12 3C6.5 3 2 6.6 2 11c0 3.9 3.5 7.2 8.3 7.9.3.1.8.2.9.5.1.3.1.7 0 1l-.1.9c0 .3-.2 1 .9.5s6-3.5 8.2-6.1C21.6 14.1 22 12.6 22 11c0-4.4-4.5-8-10-8Z"/></svg>',
+  scan: '<svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3V3Zm12 0h6v6h-2V5h-4V3ZM3 15h2v4h4v2H3v-6Zm16 0h2v6h-6v-2h4v-4ZM7 11h10v2H7v-2Z"/></svg>',
   bell: '<svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>',
 };
 
@@ -130,6 +131,7 @@ async function remote(action, payload) {
   }
   if (data.sheet) state.sheet = data.sheet; // ลิงก์ Google Sheet ส่งมาเฉพาะคำขอที่มี PIN เจ้าหน้าที่
   if (data.line) state.line = data.line; // สถานะแจ้งเตือน LINE OA (เจ้าหน้าที่)
+  if (data.scan) state.scan = data.scan; // สแกนใบส่งของด้วย AI: ตั้งคีย์แล้วหรือยัง (เจ้าหน้าที่)
   // Apps Script เวอร์ชันเก่า (ก่อนมีแท็บหน่วยนับ / สถานที่เก็บ / ราคา) ส่งข้อมูลเจ้าหน้าที่มาโดยไม่มี units
   if (state.pin && data.state) { state.oldServer = !('units' in data.state); state.noBudget = !('budgets' in data.state); }
   if (data.state?.items?.length) state.noPack = !('pack_qty' in data.state.items[0]);
@@ -3673,11 +3675,51 @@ function receiptForm(id, back) {
 }
 
 // รับพัสดุเข้าหลายรายการตามใบส่งของ 1 ใบ: บริษัท เลขใบส่งของ วันที่รับ · แต่ละรายการมี จำนวน ราคาต่อหน่วยของล็อต วันหมดอายุ
+// ข้อความใต้ชื่อพัสดุ: สิ่งที่อ่านได้จากใบส่งของ (สีส้ม = AI ไม่แน่ใจ ควรตรวจ)
+function scanLineNote(x) {
+  const parts = [x.printed_name, x.qty_printed != null ? `${fmtNum(x.qty_printed)} ${x.unit_printed}`.trim() : '', x.price_printed != null ? `@ ${fmtMoney(x.price_printed)}` : '', x.lot ? 'ล็อต ' + x.lot : ''].filter(Boolean);
+  return `<span class="scan-note">ในใบ: ${esc(parts.join(' · '))}${x.note ? ` — ${esc(x.note)}` : ''}</span>`;
+}
+// รูปจากกล้องย่อเหลือด้านยาวไม่เกิน 2400 px (JPEG) ส่งเร็วและพอให้อ่านตัวเลขในตาราง · PDF ส่งตามเดิม
+const blobToB64 = (blob) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(String(r.result).split(',')[1] || '');
+  r.onerror = () => reject(new Error('อ่านไฟล์ไม่สำเร็จ'));
+  r.readAsDataURL(blob);
+});
+async function scanFilePayload(f) {
+  if (f.type === 'application/pdf') {
+    if (f.size > 8 * 1024 * 1024) throw new Error(`ไฟล์ ${f.name} ใหญ่เกิน 8 MB — สแกนทีละหน้า`);
+    return { type: f.type, data: await blobToB64(f) };
+  }
+  if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|webp)$/i.test(f.name)) throw new Error(`ไฟล์ ${f.name} ไม่ใช่รูปหรือ PDF`);
+  let img;
+  try { img = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch {
+    img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error(`เปิดรูป ${f.name} ไม่ได้ — ถ่ายเป็น JPG แล้วลองใหม่`)); i.src = URL.createObjectURL(f); });
+  }
+  const w = img.width, h = img.height, k = Math.min(1, 2400 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.85));
+  if (!blob) throw new Error(`ย่อรูป ${f.name} ไม่สำเร็จ`);
+  return { type: 'image/jpeg', data: await blobToB64(blob) };
+}
+
 function receiveBatchForm(supplier) {
-  const lines = new Map(); // item_id → { qty, price, expiry }
+  const lines = new Map(); // item_id → { qty, price, expiry, scan? (สิ่งที่อ่านได้จากใบส่งของ) }
+  const scan = { total: null, unmatched: [], pending: null }; // ผลสแกนใบส่งของ: ยอดรวมในใบ · รายการที่ยังไม่ได้จับคู่ · รายการที่กำลังเลือกพัสดุให้
   const body = openModal(supplier ? `รับพัสดุเข้า · ${supplier}` : 'รับพัสดุเข้าตามใบส่งของ', `
     <form id="rb-form" class="fields">
       ${oldServerNote()}
+      <div class="scan-box full">
+        <span class="scan-ic" aria-hidden="true">${ICON.scan}</span>
+        <div class="scan-txt"><b>สแกนใบส่งของ</b><span>ถ่ายรูปหรือเลือกไฟล์ (รูป / PDF ได้หลายหน้า) ระบบอ่านแล้วกรอกให้ · ตรวจทุกช่องก่อนกดบันทึก</span></div>
+        <label class="btn primary scan-btn" id="rb-scan-btn">ถ่ายรูป / เลือกไฟล์<input type="file" id="rb-file" accept="image/*,application/pdf" multiple hidden></label>
+      </div>
+      <div class="scan-out full" id="rb-scan-out" hidden></div>
       ${masterField('suppliers', 'supplier', { label: 'บริษัท / ผู้จำหน่าย', selected: supplier || lsGet('last-supplier'), blank: '- ไม่ระบุ -', cls: '' })}
       <label class="field">เลขใบส่งของ<input name="delivery_no" placeholder="เช่น IV-2569/0012" autocomplete="off"></label>
       <label class="field">วันที่รับเข้า <span class="req">*</span> <span class="hint">(วว/ดด/ปปปป)</span>${dateInput('date', today())}</label>
@@ -3713,13 +3755,16 @@ function receiveBatchForm(supplier) {
   const sum = () => {
     let qty = 0, value = 0;
     lines.forEach((l, id) => { const q = Number(l.qty) || 0; qty += q; value += q * (l.price === '' ? itemById(id)?.price || 0 : Number(l.price) || 0); });
-    $('#rb-sum', body).innerHTML = `<span>${fmtNum(lines.size)} รายการ · ${fmtNum(qty)} หน่วย</span><span>มูลค่ารับเข้า <b>${fmtMoney(round2(value))}</b> บาท</span>`;
+    const ok = scan.total == null || Math.abs(round2(value) - scan.total) < 1;
+    $('#rb-sum', body).innerHTML = `<span>${fmtNum(lines.size)} รายการ · ${fmtNum(qty)} หน่วย</span><span>มูลค่ารับเข้า <b>${fmtMoney(round2(value))}</b> บาท</span>` +
+      (scan.total == null ? '' : `<span class="scan-total ${ok ? 'ok' : 'bad'}">ยอดรวมในใบส่งของ ${fmtMoney(scan.total)} บาท${ok ? ' · ตรงกัน' : ' · ไม่ตรง ตรวจจำนวน/ราคาอีกครั้ง (หรือราคาในใบรวม/ไม่รวม VAT)'}</span>`);
   };
   const draw = () => {
     $('#rb-lines', body).innerHTML = [...lines].map(([id, l]) => {
       const i = itemById(id);
-      return `<li data-id="${id}">
-        <div class="rb-name"><b>${esc(i.name)}</b><span class="muted small">${esc(i.code)} · คงเหลือ ${fmtNum(i.available_qty)} ${esc(i.unit)}${i.price > 0 ? ` · ราคาปัจจุบัน ${fmtMoney(i.price)}` : ''}</span></div>
+      const sc = l.scan;
+      return `<li data-id="${id}" class="${sc && sc.confidence !== 'high' ? 'scan-check' : ''}">
+        <div class="rb-name"><b>${esc(i.name)}</b><span class="muted small">${esc(i.code)} · คงเหลือ ${fmtNum(i.available_qty)} ${esc(i.unit)}${i.price > 0 ? ` · ราคาปัจจุบัน ${fmtMoney(i.price)}` : ''}</span>${sc ? scanLineNote(sc) : ''}</div>
         <label class="rb-f">จำนวน (${esc(i.unit)})<input data-k="qty" type="number" min="1" inputmode="numeric" value="${l.qty}"></label>
         <label class="rb-f">ราคา/หน่วย (บาท)<input data-k="price" type="number" min="0" step="0.01" inputmode="decimal" value="${l.price}" placeholder="${i.price > 0 ? i.price : '0.00'}"></label>
         <label class="rb-f">วันหมดอายุ${dateInput('', '', { cls: 'rb-exp', attrs: 'data-k="expiry"', text: l.expiry })}</label>
@@ -3778,7 +3823,7 @@ function receiveBatchForm(supplier) {
     const id = await store.act('saveItem', { name, unit: v.rb_unit || 'ชิ้น', category: $('#rb-n-cat', body).value, location: v.rb_loc || '',
       min_qty: $('#rb-n-min', body).value || 0, price, active: true },
       { busy: ['กำลังเพิ่มพัสดุใหม่', name], done: (nid) => ['เพิ่มพัสดุใหม่เรียบร้อย', `${itemById(nid)?.code || ''} ${name} · ใส่จำนวนที่รับเข้าได้เลย`] });
-    lines.set(Number(id), { qty: '', price: price || '', expiry: '' });
+    lines.set(Number(id), takePending() || { qty: '', price: price || '', expiry: '' });
     $('#rb-q', body).value = '';
     closeNew();
     draw();
@@ -3789,12 +3834,121 @@ function receiveBatchForm(supplier) {
     const b = e.target.closest('[data-add]');
     if (!b) return;
     const id = Number(b.dataset.add);
-    if (!lines.has(id)) lines.set(id, { qty: '', price: '', expiry: '' });
+    const fromScan = takePending();
+    if (fromScan) addLine(id, fromScan);
+    else if (!lines.has(id)) lines.set(id, { qty: '', price: '', expiry: '' });
     $('#rb-q', body).value = '';
     results.hidden = true;
     draw();
     $(`#rb-lines li[data-id="${id}"] [data-k="qty"]`, body)?.focus();
   });
+  // ===== สแกนใบส่งของ (AI อ่านแล้วกรอกให้ เจ้าหน้าที่ตรวจก่อนบันทึก) =====
+  const out = $('#rb-scan-out', body);
+  // รวมรายการเดียวกันที่อยู่หลายบรรทัดในใบ (บวกจำนวน)
+  const addLine = (id, l) => {
+    const cur = lines.get(id);
+    if (cur && cur.qty !== '' && l.qty !== '') l = { ...cur, qty: String((Number(cur.qty) || 0) + (Number(l.qty) || 0)) };
+    lines.set(id, l);
+  };
+  const lineFromScan = (x, matched) => ({
+    qty: (matched ? x.qty : x.qty_printed) == null ? '' : String(matched ? x.qty : x.qty_printed),
+    price: (matched ? x.price : x.price_printed) == null ? '' : String(matched ? x.price : x.price_printed),
+    expiry: thDate(x.expiry),
+    scan: matched ? x : { ...x, confidence: 'low', note: x.note || 'เลือกพัสดุเอง · ตรวจหน่วยและราคาให้ตรงกับหน่วยในระบบ' },
+  });
+  // รายการที่จับคู่ไม่ได้: กด "ค้นหา" หรือ "+ พัสดุใหม่" แล้วรายการที่เลือกจะได้จำนวน/ราคา/วันหมดอายุจากใบ
+  function takePending() {
+    if (scan.pending == null) return null;
+    const x = scan.unmatched[scan.pending];
+    scan.unmatched.splice(scan.pending, 1);
+    scan.pending = null;
+    renderScanOut();
+    return x ? lineFromScan(x, false) : null;
+  }
+  let scanInfo = '';
+  function renderScanOut() {
+    const um = scan.unmatched;
+    out.hidden = !scanInfo && !um.length;
+    out.innerHTML = scanInfo + (um.length ? `<div class="scan-um"><b>รายการในใบที่ยังไม่ได้เลือกพัสดุ (${fmtNum(um.length)})</b>
+      <ul>${um.map((x, k) => `<li class="${scan.pending === k ? 'on' : ''}"><span><b>${esc(x.printed_name)}</b><span class="muted small">${[x.printed_code, x.qty_printed != null ? `${fmtNum(x.qty_printed)} ${x.unit_printed}` : '', x.price_printed != null ? `@ ${fmtMoney(x.price_printed)} บาท` : '', x.expiry ? 'หมดอายุ ' + thDate(x.expiry) : ''].filter(Boolean).map(esc).join(' · ')}</span></span>
+        <span class="scan-acts"><button type="button" class="btn sm" data-scan-find="${k}">ค้นหา</button><button type="button" class="btn sm" data-scan-new="${k}">+ พัสดุใหม่</button><button type="button" class="link" data-scan-skip="${k}">ข้าม</button></span></li>`).join('')}</ul></div>` : '');
+  }
+  out.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-scan-find],[data-scan-new],[data-scan-skip],[data-scan-sup]');
+    if (!b) return;
+    if (b.dataset.scanSup != null) {
+      const sel = form.supplier;
+      sel.value = ADD_NEW;
+      sel.dispatchEvent(new Event('change'));
+      const inp = $('.add-master[data-for="supplier"] input', form);
+      inp.value = b.dataset.scanSup;
+      inp.focus();
+      return;
+    }
+    const k = Number(b.dataset.scanFind ?? b.dataset.scanNew ?? b.dataset.scanSkip);
+    const x = scan.unmatched[k];
+    if (b.dataset.scanSkip != null) { scan.unmatched.splice(k, 1); scan.pending = null; renderScanOut(); return; }
+    scan.pending = k;
+    renderScanOut();
+    const q = $('#rb-q', body);
+    q.value = x.printed_name;
+    if (b.dataset.scanNew != null) {
+      openNew();
+      if (x.price_printed != null) $('#rb-n-price', body).value = x.price_printed;
+    } else {
+      q.dispatchEvent(new Event('input'));
+      q.focus();
+      q.scrollIntoView({ block: 'center', behavior: motionOK() ? 'smooth' : 'auto' });
+    }
+  });
+  const applyScan = (r) => {
+    const notes = [];
+    if (r.supplier) form.supplier.value = r.supplier;
+    else if (r.supplier_printed) notes.push(`<li>บริษัทในใบ: <b>${esc(r.supplier_printed)}</b> ยังไม่มีในรายชื่อ <button type="button" class="link" data-scan-sup="${esc(r.supplier_printed)}">เพิ่มบริษัทนี้</button></li>`);
+    if (r.delivery_no) {
+      form.delivery_no.value = r.delivery_no;
+      const key = (v) => String(v || '').replace(/\s/g, '').toUpperCase();
+      const dup = state.db.movements.find((m) => m.type === 'receive' && m.delivery_no && key(m.delivery_no) === key(r.delivery_no));
+      if (dup) notes.push(`<li class="bad">ใบส่งของเลข <b>${esc(r.delivery_no)}</b> ลงรับเข้าแล้วเมื่อ ${fmtDate(dup.created_at)} — ตรวจก่อนบันทึก จะได้ไม่รับซ้ำ</li>`);
+    }
+    if (r.date && r.date <= today()) form.date.value = thDate(r.date);
+    let n = 0;
+    r.lines.forEach((x) => {
+      if (x.item_id && itemById(x.item_id)) { addLine(x.item_id, lineFromScan(x, true)); n++; } else scan.unmatched.push(x);
+    });
+    scan.total = r.lines_total;
+    const check = r.lines.filter((x) => x.item_id && x.confidence !== 'high').length;
+    r.warnings.forEach((w) => notes.push(`<li>${esc(w)}</li>`));
+    scanInfo = `<div class="scan-head"><b>อ่านใบส่งของแล้ว</b><span>จับคู่พัสดุได้ ${fmtNum(n)} จาก ${fmtNum(r.lines.length)} รายการ${check ? ` · <em>${fmtNum(check)} รายการสีส้มควรตรวจเป็นพิเศษ</em>` : ''} · ตรวจทุกช่องก่อนกดบันทึก</span></div>` +
+      (notes.length ? `<ul class="scan-notes">${notes.join('')}</ul>` : '');
+    renderScanOut();
+    draw();
+    return n;
+  };
+  $('#rb-scan-btn', body).addEventListener('click', (e) => {
+    if (DEMO) { e.preventDefault(); toast('สแกนใบส่งของใช้ได้เมื่อเชื่อม Google Sheets แล้ว (โหมดทดลองใช้ไม่ได้)', true); return; }
+    if (state.scan && !state.scan.configured) {
+      e.preventDefault();
+      scanInfo = `<div class="scan-head"><b>ยังไม่ได้ตั้งคีย์ AI</b><span>Apps Script → ตั้งค่าโปรเจ็กต์ (⚙) → คุณสมบัติของสคริปต์ → เพิ่ม <code>CLAUDE_API_KEY</code> = คีย์จาก console.anthropic.com แล้วโหลดหน้านี้ใหม่</span></div>`;
+      renderScanOut();
+    }
+  });
+  $('#rb-file', body).addEventListener('change', safe(async (e) => {
+    const picked = [...e.target.files];
+    e.target.value = '';
+    if (!picked.length) return;
+    const hud = progressHud('กำลังอ่านใบส่งของ', `${picked.length > 1 ? picked.length + ' หน้า · ' : ''}AI กำลังอ่านและจับคู่พัสดุ ประมาณ 10–60 วินาที`);
+    try {
+      const files = await Promise.all(picked.map(scanFilePayload));
+      const data = await remote('scanDelivery', { files });
+      const n = applyScan(data.result);
+      hud.success('อ่านใบส่งของแล้ว', `จับคู่ได้ ${n} รายการ · ตรวจทุกช่องก่อนกดบันทึก`, { ms: 2200 });
+    } catch (err) {
+      await hud.fail(err.message, 'อ่านใบส่งของไม่สำเร็จ');
+      err.shown = true;
+      throw err;
+    }
+  }));
   draw();
   form.addEventListener('submit', safe(async (e) => {
     e.preventDefault();
