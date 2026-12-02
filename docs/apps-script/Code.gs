@@ -205,6 +205,12 @@ function doPost(e) {
 
 function handle_(body) {
   var isAdmin = String(body.pin || '') === adminPin_();
+  // สแกนใบส่งของด้วย AI (Scan.gs): อ่านอย่างเดียว ไม่บันทึกลงชีต ไม่ต้องเข้าคิว · เฉพาะเจ้าหน้าที่
+  if (body.action === 'scanDelivery') {
+    if (!isAdmin) return json_({ ok: false, error: 'เฉพาะเจ้าหน้าที่ (ใส่รหัส PIN ก่อน)' });
+    if (typeof scanDelivery_ !== 'function') return json_({ ok: false, error: 'ไม่รู้จักคำสั่ง scanDelivery' });
+    try { return json_({ ok: true, result: scanDelivery_(loadDb_(), body.payload) }); } catch (err) { return json_({ ok: false, error: err.message }); }
+  }
   if (body.action === 'load' && !isAdmin) {
     var c = cache_();
     var hit = c && c.get(PUBLIC_CACHE_KEY);
@@ -236,6 +242,7 @@ function handle_(body) {
       var ss = SpreadsheetApp.getActiveSpreadsheet();
       out.sheet = { url: ss.getUrl(), name: ss.getName() };
       try { if (typeof lineStatus_ === 'function') out.line = lineStatus_(); } catch (e) { /* ยังไม่อนุญาตสิทธิ์ใหม่ */ }
+      try { if (typeof scanStatus_ === 'function') out.scan = scanStatus_(); } catch (e) { /* ติดตั้งแบบแยกไฟล์ไม่มี Scan.gs */ }
     }
     return json_(out);
   } catch (err) {

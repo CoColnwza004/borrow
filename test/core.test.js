@@ -1674,3 +1674,51 @@ test('core: department head position is set by staff and saved on each slip', ()
   assert.equal(db.requests.find((x) => x.id === other).head_position, '');
   assert.ok(Core.sheetData(db).departments.header.includes('head_position'));
 });
+
+test('Apps Script: scanning a delivery note asks Claude for structured JSON and maps codes to items (staff only, nothing saved)', () => {
+  const { ctx, props, sheets } = mockAppsScript();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/apps-script/AllInOne.gs'), 'utf8'), ctx);
+  ctx.setup();
+  const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).body);
+  const files = [{ type: 'image/jpeg', data: Buffer.from('img').toString('base64') }];
+  // ยังไม่ตั้งคีย์ / ไม่ใช่เจ้าหน้าที่
+  assert.equal(post({ action: 'load', pin: '1234' }).scan.configured, false);
+  assert.match(post({ action: 'scanDelivery', payload: { files }, pin: '1234' }).error, /CLAUDE_API_KEY/);
+  props.set('CLAUDE_API_KEY', 'test-key');
+  assert.match(post({ action: 'scanDelivery', payload: { files } }).error, /เจ้าหน้าที่/);
+  assert.equal(post({ action: 'load', pin: '1234' }).scan.configured, true);
+  const st = post({ action: 'load', pin: '1234' }).state;
+  const item = st.items.find((i) => i.active);
+  const calls = [];
+  const answer = {
+    supplier_printed: 'บริษัท ทดสอบ จำกัด', supplier: 'ไม่มีในรายชื่อ', delivery_no: 'IV-001', date: '2026-11-30', lines_total: 250, warnings: ['มีแก้ด้วยลายมือ'],
+    lines: [
+      { printed_name: 'Gauze', printed_code: null, qty_printed: 10, unit_printed: 'ห่อ', price_printed: 25, amount: 250, expiry: '2027-12-31', lot: 'L1', item_code: item.code.toLowerCase(), qty: 10, price: 25, confidence: 'high', note: null },
+      { printed_name: 'ของแปลก', printed_code: null, qty_printed: 1, unit_printed: null, price_printed: null, amount: null, expiry: 'bad', lot: null, item_code: 'NOPE-1', qty: 1, price: 5, confidence: 'high', note: null },
+    ],
+  };
+  ctx.UrlFetchApp.fetch = (url, opt) => {
+    calls.push({ url, opt, body: JSON.parse(opt.payload) });
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }], usage: { input_tokens: 100, output_tokens: 50 } }) };
+  };
+  const writes = Object.values(sheets).reduce((s, sh) => s + (sh.writes || 0), 0);
+  const res = post({ action: 'scanDelivery', payload: { files: [...files, { type: 'application/pdf', data: 'JVBERi0=' }] }, pin: '1234' });
+  assert.equal(res.ok, true, res.error);
+  assert.equal(Object.values(sheets).reduce((s, sh) => s + (sh.writes || 0), 0), writes, 'ไม่เขียนชีต');
+  const { url, opt, body } = calls[0];
+  assert.equal(url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(opt.headers['x-api-key'], 'test-key');
+  assert.equal(opt.headers['anthropic-version'], '2026-10-21');
+  assert.equal(body.model, 'claude-opus-5-5');
+  assert.equal(body.output_config.format.type, 'json_schema');
+  assert.deepEqual(body.messages[0].content.map((c) => c.type), ['image', 'document', 'text']);
+  assert.match(body.messages[0].content[2].text, new RegExp(item.code));
+  const r = res.result;
+  assert.deepEqual([r.supplier, r.supplier_printed, r.delivery_no, r.date, r.lines_total], ['', 'บริษัท ทดสอบ จำกัด', 'IV-001', '2026-11-30', 250]);
+  assert.deepEqual([r.lines[0].item_id, r.lines[0].qty, r.lines[0].price, r.lines[0].expiry], [item.id, 10, 25, '2027-12-31']);
+  // รหัสที่ไม่มีในระบบ = ยังไม่จับคู่ ให้เจ้าหน้าที่เลือกเอง
+  assert.deepEqual([r.lines[1].item_id, r.lines[1].qty, r.lines[1].confidence, r.lines[1].expiry], [null, null, 'low', '']);
+  // คีย์ผิด
+  ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 401, getContentText: () => '{"error":{"message":"invalid x-api-key"}}' });
+  assert.match(post({ action: 'scanDelivery', payload: { files }, pin: '1234' }).error, /คีย์ AI ไม่ถูกต้อง/);
+});
