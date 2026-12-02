@@ -845,15 +845,49 @@ test('core: annual material ledger (fiscal year) — opening, received = closing
   Core.run(db, 'createRequest', { ...person, items: [{ item_id: paper.id, qty: 7 }] }, at('2026-10-02')); // ปีงบ 2570
   const L = Core.ledgerSummary(db, '2025-10-01', '2026-09-30');
   const r = L.items.find((x) => x.code === 'OF-001');
-  assert.deepEqual([r.open_qty, r.in_qty, r.out_qty, r.close_qty], [100, 45, 30, 115]);
+  // รับ = รับเข้าจริง 50 · ชำรุด 5 นับรวมในยอดยกมา (ไม่ใช่การซื้อหรือการเบิก)
+  assert.deepEqual([r.open_qty, r.in_qty, r.out_qty, r.close_qty], [95, 50, 30, 115]);
   assert.equal(r.open_qty + r.in_qty - r.out_qty, r.close_qty);
-  assert.deepEqual([r.open_value, r.in_value, r.out_value, r.close_value], [10000, 4500, 3000, 11500]);
+  assert.deepEqual([r.open_value, r.in_value, r.out_value, r.close_value], [9500, 5000, 3000, 11500]);
+  assert.deepEqual(L.adjustments, { carry: 0, return: 0, void: 0, adjust: 1 });
   assert.equal(L.totals.close_value, 11500);
   assert.equal(L.items.length, 3);
   // ยอดตั้งต้นของระบบเป็นยอดยกมา ไม่ใช่ยอดรับ
   const L0 = Core.ledgerSummary(db, '2024-10-01', '2025-09-30');
   const g = L0.items.find((x) => x.code === 'MD-005');
   assert.deepEqual([g.open_qty, g.in_qty, g.close_qty], [6, 0, 6]);
+});
+
+test('core: ledger "received" = delivery-note receipts only, at the lot price; carry-forward, returns and duplicates count as opening', () => {
+  const db = Core.seed(new Date('2026-10-01T08:00:00'), FIXTURE); // กระดาษ 120 ถุงมือ 6 ผ้าก๊อซ 3
+  const [paper, gloves, gauze] = ['OF-001', 'MD-005', 'MD-006'].map((c) => db.items.find((i) => i.code === c));
+  Core.run(db, 'saveItem', { ...paper, price: 100 }, admin);
+  Core.run(db, 'saveItem', { ...gloves, price: 50 }, admin);
+  const at = (d) => ({ isAdmin: true, now: new Date(d + 'T09:00:00') });
+  const recv = (item, qty, extra, d) => Core.run(db, 'stock', { item_id: item.id, type: 'receive', qty, ...extra }, at(d));
+  recv(paper, 10, { supplier: 'บ.ก', delivery_no: 'INV-1', price: 90 }, '2026-10-05'); // ใบส่งของจริง ราคาล็อต 90
+  recv(gloves, 4, { note: 'ยกยอด69', supplier: 'กลุ่มการพยาบาล', price: 50 }, '2026-10-06'); // ยอดยกมาที่ลงเป็นรับเข้า
+  recv(paper, 1, { note: 'คืนจากการเบิกเกิน' }, '2026-10-07'); // คืนของ
+  recv(gauze, 5, { note: '5721017111' }, '2026-10-08'); // ลงซ้ำ (เจ้าหน้าที่เลือก "ลงซ้ำ")
+  Core.run(db, 'stock', { item_id: gauze.id, type: 'adjust', counted_qty: 3 }, at('2026-10-09')); // ตรวจนับแก้กลับ
+  const dup = db.movements.find((m) => m.note === '5721017111');
+  assert.equal(Core.receiveKind(dup), 'receipt');
+  Core.run(db, 'editReceipt', { id: dup.id, receive_kind: 'void' }, admin);
+  assert.deepEqual(db.movements.filter((m) => m.type === 'receive').map(Core.receiveKind), ['carry', 'carry', 'carry', 'receipt', 'carry', 'return', 'void']);
+  Core.run(db, 'createRequest', { ...person, items: [{ item_id: paper.id, qty: 20 }] }, at('2026-10-10'));
+  // รายงานรับเข้า / หน้าบริษัท: เฉพาะใบส่งของจริง
+  const flow = Core.flowSummary(db, '2026-10');
+  assert.deepEqual([flow.totals.in_qty, flow.totals.in_value], [10, 900]);
+  const L = Core.ledgerSummary(db, '2026-10-01', '2026-10-31');
+  const row = (it) => L.items.find((x) => x.code === it.code);
+  assert.deepEqual([row(paper).open_qty, row(paper).in_qty, row(paper).in_value, row(paper).out_qty, row(paper).close_qty], [121, 10, 900, 20, 111]);
+  assert.deepEqual([row(gloves).open_qty, row(gloves).in_qty, row(gloves).close_qty], [10, 0, 10]);
+  assert.deepEqual([row(gauze).open_qty, row(gauze).in_qty, row(gauze).close_qty], [3, 0, 3]);
+  assert.equal(L.totals.in_value, 900);
+  assert.deepEqual(L.adjustments, { carry: 1, return: 1, void: 1, adjust: 1 });
+  // บันทึกลงชีตแล้วโหลดกลับ: ประเภทที่เลือกไว้ยังอยู่
+  const back = Core.normalize(JSON.parse(JSON.stringify(db)));
+  assert.equal(Core.receiveKind(back.movements.find((m) => m.id === dup.id)), 'void');
 });
 
 test('Apps Script: an old borrow-system sheet is cleaned up and keeps its data', () => {
@@ -931,7 +965,7 @@ test('core: sheet tables add readable Thai columns (withdraw only, time to the s
   assert.equal(req[col('requests', 'รายการพัสดุ')], 'ถุงมือ M ×2 กล่อง');
   assert.equal(d.request_items.rows[1][col('request_items', 'ชื่อพัสดุ')], 'ถุงมือ M');
   assert.equal(d.items.rows.find((r) => r[1] === 'OF-001')[col('items', 'เบิกไปแล้วรวม')], 3);
-  assert.ok(!JSON.stringify([d.items.header, d.request_items.header, d.movements.header, d.log.header]).match(/ยืม|คืน|total|kind/));
+  assert.ok(!JSON.stringify([d.items.header, d.request_items.header, d.movements.header, d.log.header]).match(/ยืม|คืน|total|"kind"/));
   // แท็บรายการเบิก: ชื่อพัสดุ + จำนวน ล่าสุดอยู่บน
   const lc = (name) => d.log.header.indexOf(name);
   assert.deepEqual(d.log.rows.map((r) => [r[lc('ชื่อพัสดุ')], r[lc('จำนวน')], r[lc('หน่วย')]]), [['ถุงมือ M', 2, 'กล่อง'], ['กระดาษ A4', 3, 'รีม']]);
