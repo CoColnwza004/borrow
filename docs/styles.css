@@ -575,6 +575,7 @@ textarea { resize: vertical; min-height: 80px; }
 .pill.in { background: var(--green-soft); color: var(--green); }
 .pill.pending, .pill.low { background: var(--orange-soft); color: var(--orange); }
 .pill.out { background: var(--red-soft); color: var(--red); }
+.pill.kind-carry, .pill.kind-return, .pill.kind-void { background: var(--fill); color: var(--text-2); margin-right: 4px; }
 
 /* ============ Tables ============ */
 .table-wrap { overflow-x: auto; }

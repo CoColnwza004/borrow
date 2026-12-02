@@ -453,7 +453,8 @@ const PdfDoc = (() => {
       </table>
       <p class="lg-count pdf-keep">ถูกต้องครบถ้วน จำนวน ......${num(L.items.length)}...... รายการ &nbsp;&nbsp;&nbsp; เสื่อมสภาพ จำนวน ............ รายการ &nbsp;&nbsp;&nbsp; สูญหาย จำนวน ............ รายการ</p>
       <div class="lg-notes pdf-keep"><b>หมายเหตุ</b> 1. ช่องรวมบรรทัดสุดท้ายคิดเฉพาะยอดเงินเท่านั้น<br>
-        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2. วิธีการคิดยอดรวมราคาคงเหลือ (1) ยอดยกมา + (2) ยอดจัดซื้อหรือรับจากกรม − (3) ยอดจ่ายไป = (4) ยอดคงเหลือประจำปีงบประมาณ</div>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2. วิธีการคิดยอดรวมราคาคงเหลือ (1) ยอดยกมา + (2) ยอดจัดซื้อหรือรับจากกรม − (3) ยอดจ่ายไป = (4) ยอดคงเหลือประจำปีงบประมาณ<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;3. (2) รับ คิดตามใบส่งของจากบริษัท · ยอดยกมาที่บันทึกระหว่างปี การตรวจนับ/ปรับยอด และของคืน รวมอยู่ใน (1) ยอดยกมา</div>
       <div class="pdf-pagefoot lg-signs">
         ${sign('ประธานกรรมการ', f.chair)}${sign('กรรมการ', members[0])}${sign('กรรมการ', members[1])}${sign('กรรมการ', members[2])}
         ${sign('กรรมการ', members[3])}${sign('กรรมการ', members[4])}${sign('กรรมการ', members[5])}

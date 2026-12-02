@@ -1909,7 +1909,10 @@ function lotData(form) {
 }
 // บริษัท · เลขใบส่งของ · วันหมดอายุ ของรายการรับเข้า (แสดงใต้ประวัติสต็อก)
 function lotInfo(m) {
-  const parts = [m.supplier && esc(m.supplier), m.delivery_no && 'ใบส่งของ ' + esc(m.delivery_no), m.expiry_date && 'หมดอายุ ' + fmtDate(m.expiry_date),
+  // รับเข้าที่ไม่ใช่การรับจากบริษัท (ยอดยกมา / คืนของ / ลงซ้ำ) ไม่นับในรายงานรับเข้าและช่อง "รับ" ของรายงานบัญชีวัสดุ
+  const k = BorrowCore.receiveKind(m);
+  const kind = k && k !== 'receipt' && m.note !== BorrowCore.OPENING ? `<span class="pill kind-${k}">${esc(BorrowCore.RECEIVE_KIND[k].replace(/ \(.*\)$/, ''))} · ไม่นับเป็นรับ</span>` : '';
+  const parts = [kind,m.supplier && esc(m.supplier), m.delivery_no && 'ใบส่งของ ' + esc(m.delivery_no), m.expiry_date && 'หมดอายุ ' + fmtDate(m.expiry_date),
     m.type === 'receive' && m.price > 0 && `${fmtMoney(m.price)} บาท/หน่วย`].filter(Boolean);
   return parts.length ? `<div class="muted small lot">${parts.join(' · ')}</div>` : '';
 }
@@ -2188,7 +2191,9 @@ function stockForm(item, type) {
     <form id="stock-form" class="fields">
       ${field}
       ${type === 'receive' ? `<label class="field full">ราคาต่อหน่วยของล็อตนี้ (บาท) <span class="hint">(ไม่ใส่ = ราคาปัจจุบัน ${item.price > 0 ? fmtMoney(item.price) : '0.00'} บาท / ${esc(item.unit)})</span>
-        <input name="price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="${item.price > 0 ? item.price : '0.00'}"></label>${lotFields({ date: true })}` : ''}
+        <input name="price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="${item.price > 0 ? item.price : '0.00'}"></label>
+        <label class="field full">ประเภทการรับเข้า<select name="receive_kind">${Object.entries(BorrowCore.RECEIVE_KIND).filter(([k]) => k !== 'void').map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+          <span class="hint">ยอดยกมาจากปีก่อน / ของคืน เลือกให้ตรง จะไม่ไปปนกับยอดรับจากใบส่งของในรายงาน</span></label>${lotFields({ date: true })}` : ''}
       <label class="field full">หมายเหตุ${type === 'receive' ? '' : ' / เลขที่เอกสาร'}<input name="note"></label>
       <div class="actions full"><button class="btn primary lg">บันทึก</button></div>
     </form>`);
@@ -2768,6 +2773,12 @@ function ledgerPeriod(be, fiscal) {
   const y = be - 543;
   return fiscal ? { start: `${y - 1}-10-01`, end: `${y}-09-30` } : { start: `${y}-01-01`, end: `${y}-12-31` };
 }
+// รายการที่ไม่ใช่การซื้อหรือการเบิก (ยอดยกมาที่ลงเป็นรับเข้า ของคืน ลงซ้ำ ตรวจนับ/ปรับยอด) นับรวมในยอดยกมา
+function ledgerAdjNote(a) {
+  const parts = [[a.carry, 'ยอดยกมาที่ลงเป็นรับเข้า'], [a.return, 'คืนของเข้าคลัง'], [a.void, 'ลงซ้ำ/ลงผิด'], [a.adjust, 'ตรวจนับ/ปรับยอด/ชำรุด']]
+    .filter(([n]) => n).map(([n, t]) => `${t} ${fmtNum(n)} ครั้ง`);
+  return parts.length ? ` · (1) ยกมา รวม ${parts.join(', ')} ไว้แล้ว (ดูได้ที่ประวัติสต็อก)` : '';
+}
 function showLedgerReport() {
   let saved = {};
   try { saved = JSON.parse(lsGet(LEDGER_KEY) || '{}'); } catch { /* ใช้ค่าตั้งต้น */ }
@@ -2827,12 +2838,13 @@ function showLedgerReport() {
     const f = read();
     const p = ledgerPeriod(f.year, f.fiscal);
     const L = BorrowCore.ledgerSummary(state.db, p.start, p.end);
-    $('#lg-period', body).textContent = `ช่วงข้อมูล: ${fmtDate(p.start)} – ${fmtDate(p.end)} · ยอดยกมา = ยอด ณ ${fmtDate(p.start)} · ยอดคงเหลือ = ยอด ณ ${fmtDate(p.end)}`;
+    $('#lg-period', body).textContent = `ช่วงข้อมูล: ${fmtDate(p.start)} – ${fmtDate(p.end)} · ยอดยกมา = ยอด ณ ${fmtDate(p.start)} (รวมการปรับยอดระหว่างปี) · ยอดคงเหลือ = ยอด ณ ${fmtDate(p.end)}`;
     $('#lg-preview', body).innerHTML = `<div class="stats lg-stats">
       <div class="card stat"><span class="label">(1) ยอดยกมา</span><span class="value money">${fmtMoney(L.totals.open_value)}</span><span class="sub">บาท</span></div>
       <div class="card stat"><span class="label">(2) รับ / จัดซื้อ</span><span class="value money">${fmtMoney(L.totals.in_value)}</span><span class="sub">บาท</span></div>
       <div class="card stat"><span class="label">(3) จ่าย / ใช้ไป</span><span class="value money">${fmtMoney(L.totals.out_value)}</span><span class="sub">บาท</span></div>
-      <div class="card stat"><span class="label">(4) ยอดคงเหลือ</span><span class="value money">${fmtMoney(L.totals.close_value)}</span><span class="sub">บาท · ${fmtNum(L.items.length)} รายการ</span></div></div>`;
+      <div class="card stat"><span class="label">(4) ยอดคงเหลือ</span><span class="value money">${fmtMoney(L.totals.close_value)}</span><span class="sub">บาท · ${fmtNum(L.items.length)} รายการ</span></div></div>
+      <p class="muted small">(2) รับ = รับเข้าจากบริษัทตามใบส่งของเท่านั้น มูลค่าตามราคาในใบส่งของ · (3) จ่าย = ใบเบิก${ledgerAdjNote(L.adjustments)}</p>`;
     return { f, L };
   };
   $$('#lg-kind button', body).forEach((b) => b.addEventListener('click', () => {
@@ -3637,6 +3649,8 @@ function receiptForm(id, back) {
       <label class="field">เลขใบส่งของ<input name="delivery_no" value="${esc(m.delivery_no)}" autocomplete="off"></label>
       <label class="field">วันหมดอายุ <span class="hint">(วว/ดด/ปปปป · ไม่มีเว้นว่าง)</span>${dateInput('expiry_date', m.expiry_date)}</label>
       <label class="field">หมายเหตุ<input name="note" value="${esc(m.note)}"></label>
+      <label class="field full">ประเภทการรับเข้า<select name="receive_kind">${Object.entries(BorrowCore.RECEIVE_KIND).map(([k, v]) => `<option value="${k}" ${BorrowCore.receiveKind(m) === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <span class="hint">นับในรายงานรับเข้า หน้าบริษัท และช่อง "รับ" ของรายงานบัญชีวัสดุ เฉพาะ "รับจากบริษัท" · ประเภทอื่นนับรวมในยอดยกมา</span></label>
       <label class="check wrap full"><input type="checkbox" name="set_price"> ตั้งเป็นราคาต่อหน่วยปัจจุบันของพัสดุด้วย <span class="muted small">(ตอนนี้ ${i.price > 0 ? fmtMoney(i.price) : '0.00'} บาท/${esc(i.unit)} ใช้คิดมูลค่าใบเบิกใหม่และรายงาน)</span></label>
       <p class="muted small full">แก้จำนวน: ใช้ปุ่ม "แก้ยอด / ตรวจนับ" ที่หน้าพัสดุ · มูลค่ารับเข้าในรายงานและหน้าบริษัทคำนวณใหม่ตามราคาและวันที่ที่แก้</p>
       <div class="actions full"><button type="button" class="btn" data-close>ยกเลิก</button><span class="spacer"></span><button class="btn primary lg">บันทึก</button></div>
@@ -3651,7 +3665,7 @@ function receiptForm(id, back) {
     if (date > today()) { flag(form.date); throw new Error('วันที่รับเข้าต้องไม่เกินวันนี้'); }
     const v = formValues(form);
     await store.act('editReceipt', { id: m.id, price: form.price.value, date, supplier: v.supplier || '', delivery_no: form.delivery_no.value.trim(),
-      expiry_date: dateValue(form.expiry_date, 'วันหมดอายุ'), note: form.note.value, set_price: form.set_price.checked },
+      expiry_date: dateValue(form.expiry_date, 'วันหมดอายุ'), note: form.note.value, set_price: form.set_price.checked, receive_kind: form.receive_kind.value },
       { done: () => ['แก้ไขล็อตเรียบร้อย', `${i.name} · ${thDate(date)}`] });
     refresh();
     if (back) back(); else closeModal();

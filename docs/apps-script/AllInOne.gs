@@ -646,7 +646,9 @@ var BorrowCore = (function () {
     request_items: ['request_id', 'item_id', 'qty', 'price', 'short_qty'],
     // รับเข้า: บริษัทผู้จำหน่าย วันหมดอายุ (YYYY-MM-DD) และเลขใบส่งของ ของล็อตนั้น
     // price = ราคาต่อหน่วยของล็อตที่รับเข้า (บาท) ใช้สรุปมูลค่ารับเข้า
-    movements: ['id', 'created_at', 'item_id', 'type', 'qty', 'available_after', 'request_no', 'note', 'supplier', 'expiry_date', 'delivery_no', 'price'],
+    // receive_kind = ประเภทของการรับเข้า (เฉพาะ receive): receipt = รับจากบริษัทตามใบส่งของ · carry = ยอดยกมา (ไม่ได้ซื้อ/รับจากบริษัท)
+    //   return = คืนของเข้าคลัง · void = ลงซ้ำ/ลงผิด (ไม่นับเป็นการรับ) · ว่าง = ระบบดูจากหมายเหตุ (ดู receiveKind)
+    movements: ['id', 'created_at', 'item_id', 'type', 'qty', 'available_after', 'request_no', 'note', 'supplier', 'expiry_date', 'delivery_no', 'price', 'receive_kind'],
     // head_name = ชื่อหัวหน้าแผนก (เจ้าหน้าที่ตั้งในหน้าตั้งค่า) ระบบใส่ให้ใบเบิกใหม่ของแผนกนั้นอัตโนมัติ
     // head_position = ตำแหน่งของหัวหน้าแผนก เช่น พยาบาลวิชาชีพชำนาญการ (พิมพ์ในวงเล็บใต้ชื่อผู้เบิก)
     departments: ['name', 'full_name', 'head_name', 'head_position'],
@@ -872,6 +874,7 @@ var BorrowCore = (function () {
       available_after: available, request_no: o.request_no || '', note: str(o.note),
       supplier: str(o.supplier), expiry_date: str(o.expiry_date), delivery_no: str(o.delivery_no),
       price: o.type === 'receive' ? (o.price === undefined || str(o.price) === '' ? item.price || 0 : money(o.price, 'ราคาต่อหน่วย')) : 0,
+      receive_kind: o.type === 'receive' && RECEIVE_KIND[o.receive_kind] ? o.receive_kind : '',
     });
   }
 
@@ -892,7 +895,19 @@ var BorrowCore = (function () {
   }
   // ยอดยกมาตอนตั้งระบบ / ใส่ไฟล์สต็อกใหม่ (ไม่นับเป็นการรับเข้าในรายงาน)
   var OPENING = 'ยอดยกมาเริ่มต้น';
-  function isReceipt(m) { return m.type === 'receive' && m.note !== OPENING; }
+  // ประเภทการรับเข้า: เจ้าหน้าที่เลือกเองได้ (receive_kind) · ไม่ได้เลือก = ดูจากหมายเหตุ
+  // "ยอดยกมา…/ยกยอด…/ยกจากปี…" ที่ไม่มีเลขใบส่งของ = ยอดยกมา · "คืน…" = คืนของ · นอกนั้น = รับจากบริษัท
+  var RECEIVE_KIND = { receipt: 'รับจากบริษัท (ตามใบส่งของ)', carry: 'ยอดยกมา (ไม่ได้รับจากบริษัท)', return: 'คืนของเข้าคลัง', void: 'ลงซ้ำ / ลงผิด (ไม่นับเป็นการรับ)' };
+  function receiveKind(m) {
+    if (m.type !== 'receive') return '';
+    if (RECEIVE_KIND[m.receive_kind]) return m.receive_kind;
+    var note = str(m.note);
+    if (note === OPENING || (/ยกมา|ยกยอด|ยกจาก/.test(note) && !str(m.delivery_no))) return 'carry';
+    if (/^คืน/.test(note)) return 'return';
+    return 'receipt';
+  }
+  // รับเข้าจริงจากบริษัท: ใช้ในรายงานรับเข้า หน้าบริษัท และช่อง "รับ" ของรายงานบัญชีวัสดุ
+  function isReceipt(m) { return receiveKind(m) === 'receipt'; }
   // มูลค่ารับเข้าของรายการ: ราคาของล็อตนั้น (ไม่ได้ใส่ = ราคาปัจจุบันของพัสดุ)
   function movePrice(db, m) {
     if (m.price > 0) return m.price;
@@ -1033,7 +1048,7 @@ var BorrowCore = (function () {
       var q;
       if (p.type === 'receive') {
         q = int(p.qty, 'จำนวน', 1);
-        moveStock(db, ctx, withLot({ item_id: item.id, type: 'receive', delta: q, note: p.note, price: p.price, at: receiveDate(p.date, ctx) }, p));
+        moveStock(db, ctx, withLot({ item_id: item.id, type: 'receive', delta: q, note: p.note, price: p.price, at: receiveDate(p.date, ctx), receive_kind: p.receive_kind }, p));
       } else if (p.type === 'lost') {
         q = int(p.qty, 'จำนวน', 1);
         // ตัดชำรุดได้เกินยอดในระบบ (ยอดติดลบ = ต้องตรวจนับ/รับเข้าเพิ่ม)
@@ -1089,6 +1104,7 @@ var BorrowCore = (function () {
       m.expiry_date = l.expiry_date;
       m.delivery_no = l.delivery_no;
       if (p.note !== undefined) m.note = str(p.note);
+      if (p.receive_kind !== undefined) m.receive_kind = RECEIVE_KIND[p.receive_kind] ? p.receive_kind : '';
       var item = byId(db.items, m.item_id);
       if (p.set_price && item && m.price > 0) item.price = m.price;
       return m.id;
@@ -2086,46 +2102,52 @@ var BorrowCore = (function () {
   }
 
   // รายงานบัญชีวัสดุประจำปี (แบบฟอร์มตรวจสอบพัสดุ) ช่วง start..end ('YYYY-MM-DD' เช่น ปีงบประมาณ 1 ต.ค. – 30 ก.ย.)
-  // ยกมา = ยอด ณ ต้นงวด · จ่าย (ใช้ไป) = ใบเบิกในงวด · คงเหลือ = ยอด ณ สิ้นงวด · รับ = คงเหลือ + จ่าย − ยกมา (ตามสูตรในแบบฟอร์ม)
-  // ยอดยกมาเริ่มต้นตอนตั้งระบบนับเป็นยอดยกมา · มูลค่าทุกช่อง = จำนวน × ราคาต่อหน่วยปัจจุบัน
+  // (2) รับ = รับเข้าจากบริษัทตามใบส่งของในงวด (มูลค่าตามราคาของล็อต = ตรงกับใบส่งของ)
+  // (3) จ่าย = ใบเบิกในงวด · (4) คงเหลือ = ยอด ณ สิ้นงวด
+  // (1) ยกมา = (4) − (2) + (3) · รวมยอดยกมาที่ลงเป็นรับเข้า การตรวจนับ/ปรับยอด และของคืน (ไม่ใช่การซื้อหรือการเบิก) ไว้ในยอดยกมา
+  // ตามสูตรในแบบฟอร์ม (1) + (2) − (3) = (4) · มูลค่าช่องอื่น = จำนวน × ราคาต่อหน่วยปัจจุบัน · ยอดติดลบไม่คิดมูลค่า
   function ledgerSummary(db, start, end) {
     var round = function (x) { return Math.round(x * 100) / 100; };
     var rows = {};
     db.items.forEach(function (i) {
       rows[i.id] = { item_id: i.id, code: i.code, name: i.name, unit: i.unit, price: i.price || 0, active: i.active,
-        open_qty: i.available_qty, close_qty: i.available_qty, out_qty: 0, out_short: 0, moved: false };
+        close_qty: i.available_qty, in_qty: 0, in_value: 0, out_qty: 0, out_short: 0, adjusted: 0, moved: false };
     });
+    var adj = { carry: 0, return: 0, void: 0, adjust: 0 };
     db.movements.forEach(function (m) {
       var r = rows[m.item_id];
       if (!r) return;
       var d = m.created_at.slice(0, 10);
-      // ยอดตั้งต้นของระบบ และการปรับตามรายงานบัญชีวัสดุ (แก้ยอดยกมา) นับเป็นยอดยกมา ไม่ใช่ยอดรับ
-      if ((m.type === 'receive' && m.note === OPENING) || /^ปรับตามรายงานบัญชีวัสดุ/.test(m.note)) return;
-      if (d >= start) r.open_qty -= m.qty;
       if (d > end) r.close_qty -= m.qty;
-      if (d >= start && d <= end) r.moved = true;
+      if (d < start || d > end) return;
+      r.moved = true;
+      var k = receiveKind(m);
+      if (k === 'receipt') { r.in_qty += m.qty; r.in_value = round(r.in_value + m.qty * movePrice(db, m)); return; }
+      // รายการที่ไม่ใช่การรับจากบริษัทหรือการเบิก: นับรวมในยอดยกมา
+      if (k) { if (m.note !== OPENING) { adj[k]++; r.adjusted++; } } else if (m.type === 'adjust' || m.type === 'lost') { if (m.qty) { adj.adjust++; r.adjusted++; } }
     });
     db.requests.forEach(function (rq) {
       var d = rq.created_at.slice(0, 10);
       if (d < start || d > end) return;
-      lines(db, rq.id).forEach(function (l) { var r = rows[l.item_id]; if (r) { r.out_qty += l.qty; r.out_short += l.qty - paidQty(l); } });
+      lines(db, rq.id).forEach(function (l) { var r = rows[l.item_id]; if (r) { r.out_qty += l.qty; r.out_short += l.qty - paidQty(l); r.moved = true; } });
     });
-    var t = { open_value: 0, in_value: 0, out_value: 0, close_value: 0 };
+    var t = { open_value: 0, in_value: 0, out_value: 0, close_value: 0, in_qty: 0 };
     var list = Object.keys(rows).map(function (k) { return rows[k]; })
+      .map(function (r) { r.open_qty = r.close_qty - r.in_qty + r.out_qty; return r; })
       .filter(function (r) { return r.active || r.moved || r.open_qty || r.close_qty; })
       .sort(function (a, b) { return a.code.localeCompare(b.code); });
     list.forEach(function (r) {
-      r.in_qty = r.close_qty + r.out_qty - r.open_qty;
       // ยอดติดลบ / ส่วนที่เบิกเกินยอดคงเหลือ ไม่คิดมูลค่า
-      var valued = { open: Math.max(0, r.open_qty), in: Math.max(0, r.in_qty), out: r.out_qty - r.out_short, close: Math.max(0, r.close_qty) };
-      ['open', 'in', 'out', 'close'].forEach(function (k) {
-        r[k + '_value'] = round(valued[k] * r.price);
-        t[k + '_value'] = round(t[k + '_value'] + r[k + '_value']);
-      });
+      r.open_value = round(Math.max(0, r.open_qty) * r.price);
+      r.out_value = round((r.out_qty - r.out_short) * r.price);
+      r.close_value = round(Math.max(0, r.close_qty) * r.price);
+      ['open', 'in', 'out', 'close'].forEach(function (k) { t[k + '_value'] = round(t[k + '_value'] + r[k + '_value']); });
+      t.in_qty += r.in_qty;
       delete r.moved;
       delete r.out_short;
     });
-    return { start: start, end: end, items: list, totals: t };
+    t.adjusted_items = list.filter(function (r) { return r.adjusted; }).length;
+    return { start: start, end: end, items: list, totals: t, adjustments: adj };
   }
 
   // ปรับราคา/ยอดตามรายงานบัญชีวัสดุ (เช่น REPORT_2569) และเพิ่มรายชื่อบริษัท — รันซ้ำได้ (รายการที่ตรงแล้วไม่เปลี่ยน)
@@ -2212,7 +2234,7 @@ var BorrowCore = (function () {
     return before;
   }
 
-  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, RECEIVE_KIND: RECEIVE_KIND, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;
