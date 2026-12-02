@@ -21,7 +21,7 @@ var BorrowCore = (function () {
     // head_position = ตำแหน่งของหัวหน้าแผนก ณ วันที่เบิก (เปลี่ยนตำแหน่งในหน้าตั้งค่าภายหลัง ใบเดิมไม่เปลี่ยน)
     requests: ['id', 'request_no', 'borrower_name', 'phone', 'department', 'purpose', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'merged_from', 'head_position'],
     // price = ราคาต่อหน่วย ณ วันที่เบิก (ราคาพัสดุเปลี่ยนภายหลัง ใบเบิกเดิมไม่เปลี่ยน)
-    // short_qty = จำนวนที่เบิกเกินยอดคงเหลือ (ส่วนที่ทำให้ยอดติดลบ) ส่วนนี้ไม่คิดมูลค่าในใบเบิกและรายงาน
+    // short_qty = จำนวนที่เบิกเกินยอดคงเหลือ (ส่วนที่ทำให้ยอดติดลบ = จ่ายไปก่อน รอรับเข้า) เก็บไว้เป็นข้อมูล · มูลค่ายังคิดเต็มจำนวนที่เบิก
     request_items: ['request_id', 'item_id', 'qty', 'price', 'short_qty'],
     // รับเข้า: บริษัทผู้จำหน่าย วันหมดอายุ (YYYY-MM-DD) และเลขใบส่งของ ของล็อตนั้น
     // price = ราคาต่อหน่วยของล็อตที่รับเข้า (บาท) ใช้สรุปมูลค่ารับเข้า
@@ -234,9 +234,8 @@ var BorrowCore = (function () {
     var item = byId(db.items, l.item_id);
     return item ? item.price || 0 : 0;
   }
-  // มูลค่า = (จำนวน − ส่วนที่เบิกเกินยอดคงเหลือ) × ราคา · ส่วนที่ติดลบไม่คิดมูลค่า
-  function paidQty(l) { return Math.max(0, l.qty - (Number(l.short_qty) || 0)); }
-  function lineValue(db, l) { return Math.round(paidQty(l) * linePrice(db, l) * 100) / 100; }
+  // มูลค่า = จำนวนที่เบิกทั้งหมด × ราคา · รวมส่วนที่เบิกเกินยอดคงเหลือ (ยอดติดลบ) ด้วย
+  function lineValue(db, l) { return Math.round(l.qty * linePrice(db, l) * 100) / 100; }
   function requestValue(db, requestId) {
     return Math.round(lines(db, requestId).reduce(function (s, l) { return s + lineValue(db, l); }, 0) * 100) / 100;
   }
@@ -1484,13 +1483,14 @@ var BorrowCore = (function () {
   // (2) รับ = รับเข้าจากบริษัทตามใบส่งของในงวด (มูลค่าตามราคาของล็อต = ตรงกับใบส่งของ)
   // (3) จ่าย = ใบเบิกในงวด · (4) คงเหลือ = ยอด ณ สิ้นงวด
   // (1) ยกมา = (4) − (2) + (3) · รวมยอดยกมาที่ลงเป็นรับเข้า การตรวจนับ/ปรับยอด และของคืน (ไม่ใช่การซื้อหรือการเบิก) ไว้ในยอดยกมา
-  // ตามสูตรในแบบฟอร์ม (1) + (2) − (3) = (4) · มูลค่าช่องอื่น = จำนวน × ราคาต่อหน่วยปัจจุบัน · ยอดติดลบไม่คิดมูลค่า
+  // ตามสูตรในแบบฟอร์ม (1) + (2) − (3) = (4) · มูลค่าช่องอื่น = จำนวน × ราคาต่อหน่วยปัจจุบัน
+  // (3) จ่าย คิดเต็มจำนวนที่เบิก (รวมส่วนที่เบิกตอนยอดติดลบ) · ยอดคงเหลือติดลบ = มูลค่าติดลบ (จ่ายไปก่อน รอรับเข้า) สูตรจึงลงตัวเสมอ
   function ledgerSummary(db, start, end) {
     var round = function (x) { return Math.round(x * 100) / 100; };
     var rows = {};
     db.items.forEach(function (i) {
       rows[i.id] = { item_id: i.id, code: i.code, name: i.name, unit: i.unit, price: i.price || 0, active: i.active,
-        close_qty: i.available_qty, in_qty: 0, in_value: 0, out_qty: 0, out_short: 0, adjusted: 0, moved: false };
+        close_qty: i.available_qty, in_qty: 0, in_value: 0, out_qty: 0, adjusted: 0, moved: false };
     });
     var adj = { carry: 0, return: 0, void: 0, adjust: 0 };
     db.movements.forEach(function (m) {
@@ -1508,7 +1508,7 @@ var BorrowCore = (function () {
     db.requests.forEach(function (rq) {
       var d = rq.created_at.slice(0, 10);
       if (d < start || d > end) return;
-      lines(db, rq.id).forEach(function (l) { var r = rows[l.item_id]; if (r) { r.out_qty += l.qty; r.out_short += l.qty - paidQty(l); r.moved = true; } });
+      lines(db, rq.id).forEach(function (l) { var r = rows[l.item_id]; if (r) { r.out_qty += l.qty; r.moved = true; } });
     });
     var t = { open_value: 0, in_value: 0, out_value: 0, close_value: 0, in_qty: 0 };
     var list = Object.keys(rows).map(function (k) { return rows[k]; })
@@ -1516,14 +1516,12 @@ var BorrowCore = (function () {
       .filter(function (r) { return r.active || r.moved || r.open_qty || r.close_qty; })
       .sort(function (a, b) { return a.code.localeCompare(b.code); });
     list.forEach(function (r) {
-      // ยอดติดลบ / ส่วนที่เบิกเกินยอดคงเหลือ ไม่คิดมูลค่า
-      r.open_value = round(Math.max(0, r.open_qty) * r.price);
-      r.out_value = round((r.out_qty - r.out_short) * r.price);
-      r.close_value = round(Math.max(0, r.close_qty) * r.price);
+      r.open_value = round(r.open_qty * r.price);
+      r.out_value = round(r.out_qty * r.price);
+      r.close_value = round(r.close_qty * r.price);
       ['open', 'in', 'out', 'close'].forEach(function (k) { t[k + '_value'] = round(t[k + '_value'] + r[k + '_value']); });
       t.in_qty += r.in_qty;
       delete r.moved;
-      delete r.out_short;
     });
     t.adjusted_items = list.filter(function (r) { return r.adjusted; }).length;
     return { start: start, end: end, items: list, totals: t, adjustments: adj };

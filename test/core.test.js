@@ -153,46 +153,64 @@ test('core: withdrawing more than stock goes negative; receiving new stock offse
   assert.equal(paper.available_qty, -1);
 });
 
-test('core: the part withdrawn beyond stock (negative) has no value on the slip or in reports', () => {
+test('core: withdrawing beyond stock (negative) is charged in full on the slip and in reports', () => {
   const db = Core.seed(new Date('2026-10-01T08:00:00'), FIXTURE);
   const gauze = db.items.find((i) => i.code === 'MD-006'); // คงเหลือ 3
   const paper = db.items.find((i) => i.code === 'OF-001'); // คงเหลือ 120
   Core.run(db, 'saveItem', { ...gauze, price: 10 }, admin);
   Core.run(db, 'saveItem', { ...paper, price: 100 }, admin);
   const at = (d) => ({ isAdmin: true, now: new Date(d + 'T09:00:00') });
-  // เหลือ 3 เบิก 5: คิดเงิน 3 ห่อ ส่วนที่ติดลบ 2 ห่อไม่คิด · กระดาษมีของพอ คิดเต็ม
+  // เหลือ 3 เบิก 5: คิดเงินครบ 5 ห่อ (บันทึกว่าเกินยอดคงเหลือ 2 ห่อ) · กระดาษมีของพอ
   const a = Core.run(db, 'createRequest', { ...person, items: [{ item_id: gauze.id, qty: 5 }, { item_id: paper.id, qty: 1 }] }, at('2026-10-02'));
   assert.equal(gauze.available_qty, -2);
   const line = (id, item) => Core.lines(db, id).find((l) => l.item_id === item.id);
   assert.deepEqual([line(a, gauze).short_qty, line(a, paper).short_qty], [2, 0]);
-  assert.equal(Core.requestValue(db, a), 130);
-  // ติดลบอยู่แล้ว: ทั้งรายการไม่คิดมูลค่า
+  assert.equal(Core.requestValue(db, a), 150);
+  // ติดลบอยู่แล้ว: ยังคิดเงินเต็ม
   const b = Core.run(db, 'createRequest', { ...person, items: [{ item_id: gauze.id, qty: 4 }] }, at('2026-10-03'));
-  assert.equal(Core.requestValue(db, b), 0);
+  assert.equal(Core.requestValue(db, b), 40);
   // รายงานใช้มูลค่าเดียวกัน
   const m = Core.monthlySummary(db, '2026-10');
-  assert.equal(m.totals.withdraw_value, 130);
-  assert.equal(Core.stockSummary(db, '2026-10').items.find((x) => x.code === 'MD-006').issued_value, 30);
+  assert.equal(m.totals.withdraw_value, 190);
+  assert.equal(Core.stockSummary(db, '2026-10').items.find((x) => x.code === 'MD-006').issued_value, 90);
   const L = Core.ledgerSummary(db, '2026-10-01', '2026-10-31').items.find((x) => x.code === 'MD-006');
-  assert.deepEqual([L.open_value, L.out_qty, L.out_value, L.close_qty, L.close_value], [30, 9, 30, -6, 0]);
+  assert.deepEqual([L.open_value, L.out_qty, L.out_value, L.close_qty, L.close_value], [30, 9, 90, -6, -60]);
+  // (1) + (2) − (3) = (4)
+  assert.equal(L.open_value + L.in_value - L.out_value, L.close_value);
   const log = Core.sheetData(db).log.rows.find((r) => r[1] === db.requests[0].request_no && r[4] === 'MD-006');
-  assert.equal(log[9], 30);
-  // แก้ใบ: ลดจาก 5 เหลือ 4 = คืนส่วนที่ติดลบก่อน (ยังคิด 3 ห่อ) · ลดเหลือ 2 = คิด 2 ห่อ
+  assert.equal(log[9], 50);
+  // แก้ใบ: ลดจาก 5 เหลือ 4 = คืนส่วนที่ติดลบก่อน (คิดเงินตามจำนวนใหม่)
   Core.run(db, 'editRequest', { id: a, ...person, items: [{ item_id: gauze.id, qty: 4 }, { item_id: paper.id, qty: 1 }] }, admin);
   assert.equal(line(a, gauze).short_qty, 1);
-  assert.equal(Core.requestValue(db, a), 130);
+  assert.equal(Core.requestValue(db, a), 140);
   Core.run(db, 'editRequest', { id: a, ...person, items: [{ item_id: gauze.id, qty: 2 }, { item_id: paper.id, qty: 1 }] }, admin);
   assert.equal(Core.requestValue(db, a), 120);
-  // เพิ่มจำนวนตอนยอดติดลบ = ส่วนที่เพิ่มไม่คิดมูลค่า · เพิ่มกระดาษที่มีของ = คิดเต็ม
+  // เพิ่มจำนวนตอนยอดติดลบ = บันทึกส่วนที่เกินยอด แต่คิดเงินเต็ม
   Core.run(db, 'editRequest', { id: a, ...person, items: [{ item_id: gauze.id, qty: 3 }, { item_id: paper.id, qty: 2 }] }, admin);
   assert.deepEqual([line(a, gauze).short_qty, line(a, paper).short_qty], [1, 0]);
-  assert.equal(Core.requestValue(db, a), 220);
-  // รวมใบ: คงส่วนที่ติดลบของรายการที่เลือกไว้
+  assert.equal(Core.requestValue(db, a), 230);
+  // รวมใบ: คงรายการที่เลือกไว้
   Core.run(db, 'mergeRequests', { id: a, ids: [b] }, admin);
-  assert.equal(Core.requestValue(db, a), 220);
+  assert.equal(Core.requestValue(db, a), 230);
   // บันทึกลงชีตแล้วโหลดกลับ: ค่าเดิม
   const back = Core.normalize(JSON.parse(JSON.stringify(db)));
-  assert.equal(Core.requestValue(back, a), 220);
+  assert.equal(Core.requestValue(back, a), 230);
+});
+
+test('core: material ledger balances when a negative balance is refilled in the same period', () => {
+  const db = Core.seed(new Date('2026-10-01T08:00:00'), FIXTURE);
+  const gauze = db.items.find((i) => i.code === 'MD-006'); // คงเหลือ 3
+  Core.run(db, 'saveItem', { ...gauze, price: 25 }, admin);
+  const at = (d) => ({ isAdmin: true, now: new Date(d + 'T09:00:00') });
+  // เหลือ 3 เบิก 5 = 125 บาท (ไม่ใช่ 75) · รับเข้า 10 @25 = 250 · คงเหลือ 8 = 200
+  const a = Core.run(db, 'createRequest', { ...person, items: [{ item_id: gauze.id, qty: 5 }] }, at('2026-10-02'));
+  assert.equal(Core.requestValue(db, a), 125);
+  Core.run(db, 'stock', { item_id: gauze.id, type: 'receive', qty: 10, price: 25, supplier: 'บริษัท ก', delivery_no: 'D1' }, at('2026-10-05'));
+  const L = Core.ledgerSummary(db, '2026-10-01', '2026-10-31');
+  const r = L.items.find((x) => x.code === 'MD-006');
+  assert.deepEqual([r.open_value, r.in_value, r.out_value, r.close_value], [75, 250, 125, 200]);
+  const t = L.totals;
+  assert.equal(Math.round((t.open_value + t.in_value - t.out_value) * 100) / 100, t.close_value);
 });
 
 test('core: slips saved before the short_qty column get it from stock history', () => {
@@ -206,8 +224,8 @@ test('core: slips saved before the short_qty column get it from stock history', 
   old.request_items.forEach((l) => { delete l.short_qty; });
   const back = Core.normalize(old);
   assert.deepEqual(back.request_items.map((l) => l.short_qty), [1, 1]);
-  assert.equal(Core.requestValue(back, a), 30);
-  assert.equal(Core.requestValue(back, b), 0);
+  assert.equal(Core.requestValue(back, a), 40);
+  assert.equal(Core.requestValue(back, b), 10);
 });
 
 test('core: rows from the old borrow system still load as withdrawals', () => {
