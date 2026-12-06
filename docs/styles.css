@@ -2162,3 +2162,6 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .temp-dn-note { background: var(--orange-soft); border-radius: var(--r-md); padding: 10px 14px; font-size: 14px; line-height: 1.6; }
 .temp-dn-act { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; background: var(--orange-soft); border-radius: var(--r-md); margin: 6px 0; }
 .hint.warn-t { color: var(--orange); }
+.speed-sub { list-style: none; padding: 0 14px 10px; margin-top: -6px; line-height: 1.5; }
+.line-card > .muted.small { margin: 10px 24px 0; }
+.line-row > span:first-child:not(.line-dot) { flex: 1; min-width: 0; }
