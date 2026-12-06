@@ -1199,6 +1199,37 @@ test('Apps Script: budgets saved in the งบประมาณแผนก tab
   assert.equal(post({ action: 'load' }).state.budgets, undefined);
 });
 
+test('core: temporary delivery note gets a ชั่วคราว-N number, counts as a receipt, and becomes real once the number is entered', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const at = { ...admin, now: new Date('2026-11-01T10:20:30') };
+  const [paper, gloves] = [db.items[0], db.items[1]];
+  const before = paper.available_qty;
+  const r = Core.run(db, 'receiveBatch', { supplier: 'บริษัท เอ', delivery_no: 'ignored', temp: true, date: '2026-10-28',
+    items: [{ item_id: paper.id, qty: 10, price: '50' }, { item_id: gloves.id, qty: 2, price: '20' }] }, at);
+  assert.deepEqual(r, { count: 2, delivery_no: 'ชั่วคราว-1' });
+  assert.equal(paper.available_qty, before + 10, 'ยอดเข้าสต็อกทันที');
+  const r2 = Core.run(db, 'receiveBatch', { temp: true, date: '2026-10-29', items: [{ item_id: paper.id, qty: 1, price: '50' }] }, at);
+  assert.equal(r2.delivery_no, 'ชั่วคราว-2');
+  let t = Core.tempDeliveries(db);
+  assert.deepEqual(t.map((d) => [d.delivery_no, d.supplier, d.lines.length, d.value]), [['ชั่วคราว-1', 'บริษัท เอ', 2, 540], ['ชั่วคราว-2', '', 1, 50]]);
+  assert.equal(Core.supplierSummary(db, '2026').find((s) => s.name === 'บริษัท เอ').docs[0].delivery_no, 'ชั่วคราว-1', 'นับเป็นการรับจากบริษัท');
+  // ใส่เลขจริง: ทุกรายการในใบเปลี่ยน + แก้บริษัทได้
+  assert.throws(() => Core.run(db, 'finalizeDelivery', { from: 'ชั่วคราว-1', delivery_no: '' }, at), /เลขใบส่งของจริง/);
+  assert.throws(() => Core.run(db, 'finalizeDelivery', { from: 'ชั่วคราว-1', delivery_no: 'ชั่วคราว-9' }, at), /เลขใบส่งของจริง/);
+  assert.throws(() => Core.run(db, 'finalizeDelivery', { from: 'IV-1', delivery_no: 'IV-2' }, at), /ไม่ใช่ใบส่งของชั่วคราว/);
+  assert.throws(() => Core.run(db, 'finalizeDelivery', { from: 'ชั่วคราว-1', delivery_no: 'IV-77' }, user), /PIN/);
+  assert.equal(Core.run(db, 'finalizeDelivery', { from: 'ชั่วคราว-1', delivery_no: 'IV-77', supplier: 'บริษัท บี' }, at), 2);
+  const real = db.movements.filter((m) => m.delivery_no === 'IV-77');
+  assert.deepEqual(real.map((m) => m.supplier), ['บริษัท บี', 'บริษัท บี']);
+  assert.throws(() => Core.run(db, 'finalizeDelivery', { from: 'ชั่วคราว-1', delivery_no: 'IV-78' }, at), /ไม่พบใบส่งของชั่วคราว/);
+  // แก้ทีละล็อตด้วยเลขจริงก็เป็นใบจริงเหมือนกัน
+  const last = db.movements.find((m) => m.delivery_no === 'ชั่วคราว-2');
+  Core.run(db, 'editReceipt', { id: last.id, date: '2026-10-29', delivery_no: 'IV-80' }, at);
+  t = Core.tempDeliveries(db);
+  assert.equal(t.length, 0);
+  assert.equal(paper.available_qty, before + 11, 'ใส่เลขจริงไม่กระทบยอดสต็อก');
+});
+
 test('core: receive a whole delivery note, backdate it, and edit a lot price/date afterwards', () => {
   const db = Core.seed(new Date(), FIXTURE);
   const at = { ...admin, now: new Date('2026-11-01T10:20:30') };

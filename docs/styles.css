@@ -2149,3 +2149,16 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .checkout .thai-block-note { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 8px); text-align: center; background: var(--surface); border: 1px solid var(--red); box-shadow: var(--shadow-lg); }
 @media (min-width: 1000px) { .slip .checkout .thai-block-note { position: static; box-shadow: none; } }
 .ask-actions > .btn:only-child { grid-column: 1 / -1; flex: 1; width: 100%; }
+
+/* ใบส่งของชั่วคราว: เตือนให้ใส่เลขจริง */
+.temp-dn-banner { border-left: 4px solid var(--orange); background: var(--orange-soft); padding: 14px 16px; margin-bottom: 16px; }
+.temp-dn-head { display: flex; gap: 10px; align-items: flex-start; }
+.temp-dn-head svg { width: 22px; height: 22px; fill: var(--orange); flex: none; margin-top: 2px; }
+.temp-dn-head > span { display: flex; flex-direction: column; gap: 2px; }
+.temp-dn-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.temp-dn-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface, #fff); border-radius: var(--r-md); padding: 8px 12px; }
+.temp-dn-list li > span { min-width: 0; }
+.temp-dn-list .btn { flex: none; }
+.temp-dn-note { background: var(--orange-soft); border-radius: var(--r-md); padding: 10px 14px; font-size: 14px; line-height: 1.6; }
+.temp-dn-act { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; background: var(--orange-soft); border-radius: var(--r-md); margin: 6px 0; }
+.hint.warn-t { color: var(--orange); }

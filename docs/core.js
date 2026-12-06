@@ -284,6 +284,31 @@ var BorrowCore = (function () {
     if (/^คืน/.test(note)) return 'return';
     return 'receipt';
   }
+  // ใบส่งของชั่วคราว: ของมาถึงแล้วแต่ยังไม่มีเลขใบส่งของ → ระบบตั้งเลข "ชั่วคราว-N" ให้ (นับเป็นการรับจากบริษัทตามปกติ)
+  // ใส่เลขใบส่งของจริงภายหลัง (finalizeDelivery หรือแก้ล็อต) = กลายเป็นใบจริงทันที
+  var TEMP_DN = 'ชั่วคราว-';
+  function isTempDelivery(no) { return str(no).indexOf(TEMP_DN) === 0; }
+  function nextTempDelivery(db) {
+    var n = 0;
+    db.movements.forEach(function (m) { if (isTempDelivery(m.delivery_no)) n = Math.max(n, Number(str(m.delivery_no).slice(TEMP_DN.length)) || 0); });
+    return TEMP_DN + (n + 1);
+  }
+  // ใบชั่วคราวที่ยังไม่ได้ใส่เลขจริง (เก่าสุดอยู่บน) · lines = ล็อตในใบนั้น
+  function tempDeliveries(db) {
+    var docs = {};
+    db.movements.forEach(function (m) {
+      if (m.type !== 'receive' || !isTempDelivery(m.delivery_no)) return;
+      var item = byId(db.items, m.item_id) || { code: '', name: '(ลบแล้ว)', unit: '' };
+      var d = docs[m.delivery_no] || (docs[m.delivery_no] = { delivery_no: m.delivery_no, supplier: m.supplier, date: m.created_at, lines: [], value: 0 });
+      if (m.created_at < d.date) d.date = m.created_at;
+      if (!d.supplier) d.supplier = m.supplier;
+      var price = movePrice(db, m);
+      var v = Math.round(m.qty * price * 100) / 100;
+      d.lines.push({ id: m.id, item_id: m.item_id, code: item.code, name: item.name, unit: item.unit, qty: m.qty, price: price, value: v });
+      d.value = Math.round((d.value + v) * 100) / 100;
+    });
+    return Object.keys(docs).map(function (k) { return docs[k]; }).sort(function (a, b) { return a.date.localeCompare(b.date); });
+  }
   // รับเข้าจริงจากบริษัท: ใช้ในรายงานรับเข้า หน้าบริษัท และช่อง "รับ" ของรายงานบัญชีวัสดุ
   function isReceipt(m) { return receiveKind(m) === 'receipt'; }
   // มูลค่ารับเข้าของรายการ: ราคาของล็อตนั้น (ไม่ได้ใส่ = ราคาปัจจุบันของพัสดุ)
@@ -294,7 +319,7 @@ var BorrowCore = (function () {
   }
 
   var MASTERS = { departments: 1, categories: 1, suppliers: 1, units: 1, locations: 1 };
-  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment'];
+  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'finalizeDelivery', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment'];
 
   // ข้อมูลล็อตที่รับเข้า (ไม่บังคับ): บริษัท วันหมดอายุ เลขใบส่งของ
   function lot(p) {
@@ -454,7 +479,8 @@ var BorrowCore = (function () {
     receiveBatch: function (db, p, ctx) {
       if (!p.items || !p.items.length) fail('กรุณาเพิ่มพัสดุอย่างน้อย 1 รายการ');
       var at = receiveDate(p.date, ctx);
-      var head = { supplier: p.supplier, delivery_no: p.delivery_no };
+      // temp = ใบส่งของชั่วคราว: ระบบตั้งเลขให้ ใส่เลขจริงภายหลัง
+      var head = { supplier: p.supplier, delivery_no: p.temp ? nextTempDelivery(db) : p.delivery_no };
       lot(head);
       var rows = p.items.map(function (x) {
         var item = byId(db.items, x.item_id) || fail('ไม่พบรายการพัสดุ');
@@ -467,7 +493,23 @@ var BorrowCore = (function () {
           { supplier: head.supplier, delivery_no: head.delivery_no, expiry_date: r.expiry_date }));
         if (p.set_price && r.price !== '' && r.price > 0) r.item.price = r.price;
       });
-      return rows.length;
+      return p.temp ? { count: rows.length, delivery_no: head.delivery_no } : rows.length;
+    },
+
+    // ใส่เลขใบส่งของจริงให้ใบชั่วคราว (from) ทุกรายการในใบ → กลายเป็นใบจริง · supplier = แก้บริษัทพร้อมกันได้
+    finalizeDelivery: function (db, p) {
+      var from = str(p.from);
+      if (!isTempDelivery(from)) fail('ใบนี้ไม่ใช่ใบส่งของชั่วคราว');
+      var no = str(p.delivery_no);
+      if (!no) fail('กรุณาใส่เลขใบส่งของจริง');
+      if (isTempDelivery(no)) fail('กรุณาใส่เลขใบส่งของจริงตามเอกสารของบริษัท');
+      var ms = db.movements.filter(function (m) { return m.type === 'receive' && m.delivery_no === from; });
+      if (!ms.length) fail('ไม่พบใบส่งของชั่วคราว ' + from + ' (อาจใส่เลขจริงไปแล้ว)');
+      ms.forEach(function (m) {
+        m.delivery_no = no;
+        if (p.supplier !== undefined) m.supplier = str(p.supplier);
+      });
+      return ms.length;
     },
 
     // แก้ข้อมูลล็อตที่รับเข้าแล้ว: ราคาต่อหน่วยของล็อต วันที่รับ วันหมดอายุ บริษัท เลขใบส่งของ (จำนวนแก้ด้วย "แก้ยอด / ตรวจนับ")
@@ -1611,7 +1653,7 @@ var BorrowCore = (function () {
     return before;
   }
 
-  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, RECEIVE_KIND: RECEIVE_KIND, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;

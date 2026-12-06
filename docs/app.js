@@ -776,6 +776,12 @@ function renderNav() {
 
 // ===================== กระดิ่งแจ้งเตือน (เจ้าหน้าที่): ใกล้หมดสต็อก / ใกล้หมดอายุ =====================
 const EXPIRY_MONTHS = Math.max(1, Number(CONFIG.EXPIRY_ALERT_MONTHS) || 8);
+// ใบส่งของชั่วคราวที่ยังไม่ได้ใส่เลขจริง (เตือนในกระดิ่ง ภาพรวม และหน้าบริษัท)
+let tempCache = { db: null };
+function tempDeliveriesView() {
+  if (tempCache.db !== state.db) tempCache = { db: state.db, list: BorrowCore.tempDeliveries(state.db) };
+  return tempCache.list;
+}
 let alertCache = { db: null };
 function alertsView() {
   if (alertCache.db !== state.db) {
@@ -783,6 +789,7 @@ function alertsView() {
       db: state.db,
       low: itemsView().filter((i) => i.active && isLow(i)).sort((a, b) => a.available_qty - a.min_qty - (b.available_qty - b.min_qty) || a.code.localeCompare(b.code)),
       exp: BorrowCore.expiryAlerts(state.db, today(), EXPIRY_MONTHS),
+      temp: tempDeliveriesView(),
     };
   }
   return alertCache;
@@ -791,13 +798,13 @@ function updateBell() {
   const b = $('#btn-bell');
   b.hidden = !isAdmin() || !state.db;
   if (b.hidden) return;
-  const { low, exp } = alertsView();
-  const n = low.length + exp.length;
+  const { low, exp, temp } = alertsView();
+  const n = low.length + exp.length + temp.length;
   const badge = $('.bell-badge', b);
   badge.hidden = !n;
   badge.textContent = n > 99 ? '99+' : n;
   b.classList.toggle('urgent', exp.some((x) => x.days <= 30));
-  b.setAttribute('aria-label', `การแจ้งเตือน: ใกล้หมดอายุ ${exp.length} ล็อต · ใกล้หมดสต็อก ${low.length} รายการ`);
+  b.setAttribute('aria-label', `การแจ้งเตือน: ใกล้หมดอายุ ${exp.length} ล็อต · ใกล้หมดสต็อก ${low.length} รายการ · ใบส่งของชั่วคราว ${temp.length} ใบ`);
   // ครั้งแรกที่เข้าโหมดเจ้าหน้าที่ในแท็บนี้ กระดิ่งสั่นให้เห็นว่ามีของใกล้หมดอายุ
   if (exp.length && !ssGet('bell-rang')) {
     ssSet('bell-rang', '1');
@@ -807,8 +814,8 @@ function updateBell() {
 $('#btn-bell').addEventListener('click', () => showAlerts());
 
 function showAlerts(tab) {
-  const { low, exp } = alertsView();
-  tab ||= exp.length || !low.length ? 'exp' : 'low';
+  const { low, exp, temp } = alertsView();
+  tab ||= temp.length ? 'temp' : exp.length || !low.length ? 'exp' : 'low';
   const expRow = (x) => {
     const tone = x.expired || x.days <= 30 ? 'out' : x.days <= 90 ? 'low' : 'soon';
     const when = x.expired ? `หมดอายุแล้ว ${fmtNum(-x.days)} วัน` : x.days === 0 ? 'หมดอายุวันนี้' : `อีก ${fmtNum(x.days)} วัน`;
@@ -833,10 +840,16 @@ function showAlerts(tab) {
     <div class="segmented alert-tabs" id="al-tabs" role="tablist">
       <button type="button" data-t="exp">ใกล้หมดอายุ <span class="seg-count">${fmtNum(exp.length)}</span></button>
       <button type="button" data-t="low">ใกล้หมดสต็อก <span class="seg-count">${fmtNum(low.length)}</span></button>
+      ${temp.length ? `<button type="button" data-t="temp">ใบชั่วคราว <span class="seg-count">${fmtNum(temp.length)}</span></button>` : ''}
     </div>
     <div id="al-body"></div>`, { wide: true });
   const draw = () => {
     $$('#al-tabs button', body).forEach((b) => b.classList.toggle('active', b.dataset.t === tab));
+    if (tab === 'temp') {
+      $('#al-body', body).innerHTML = tempDeliveryBanner() || '<p class="muted">ไม่มีใบส่งของชั่วคราวค้าง</p>';
+      $('.temp-dn-banner', body)?.addEventListener('click', (e) => { const b = e.target.closest('[data-finalize]'); if (b) finalizeDeliveryForm(b.dataset.finalize, () => showAlerts('temp')); });
+      return;
+    }
     $('#al-body', body).innerHTML = tab === 'exp'
       ? `<p class="muted small alert-note">ล็อตที่จะหมดอายุภายใน ${EXPIRY_MONTHS} เดือน (ถึง ${fmtDate(BorrowCore.ymd(new Date(new Date().getFullYear(), new Date().getMonth() + EXPIRY_MONTHS, new Date().getDate())))}) และล็อตที่หมดอายุแล้ว
           · จำนวนคงเหลือของแต่ละล็อตประมาณแบบเข้าก่อนออกก่อน · ใส่วันหมดอายุได้ตอนรับเข้าสต็อก</p>
@@ -3127,6 +3140,7 @@ function renderDashboard(page) {
       <div class="page-head"><h1>ภาพรวม</h1><p class="lead">สรุปสต็อกและการเบิกพัสดุ</p></div>
 
     </div>
+    ${tempDeliveryBanner()}
     ${stockValueCard()}
     <div class="shortcuts">
       <a class="card shortcut" href="#/board"><span class="sc-ic tv">${ICON.tv}</span><span><b>Live board</b><small>เปิดบนจอทีวีห้องพัสดุ</small></span></a>
@@ -3171,7 +3185,8 @@ function renderDashboard(page) {
       </table></div>
     </section>`);
   const al = alertsView();
-  $('#dash-alerts-sub').textContent = `ใกล้หมดอายุ ${fmtNum(al.exp.length)} · ใกล้หมดสต็อก ${fmtNum(al.low.length)}`;
+  $('#dash-alerts-sub').textContent = `ใกล้หมดอายุ ${fmtNum(al.exp.length)} · ใกล้หมดสต็อก ${fmtNum(al.low.length)}${al.temp.length ? ` · ใบชั่วคราว ${fmtNum(al.temp.length)}` : ''}`;
+  bindTempBanner(page);
   $('#dash-alerts').addEventListener('click', () => showAlerts());
   bindRowClicks(page);
 }
@@ -3539,9 +3554,10 @@ function renderSuppliers(page) {
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
       <div class="page-head"><h1>บริษัทผู้จำหน่าย</h1><p class="lead">ข้อมูลติดต่อ ประวัติการส่งของ และยอดซื้อรวมของแต่ละบริษัท</p></div>
-      <div class="head-actions"><button class="btn" id="sup-add">+ เพิ่มบริษัท</button><button class="btn primary" id="sup-recv">${ICON.truck} รับพัสดุเข้า (ตามใบส่งของ)</button></div>
+      <div class="head-actions"><button class="btn" id="sup-add">+ เพิ่มบริษัท</button><button class="btn" id="sup-recv-temp">${ICON.truck} รับเข้าแบบใบชั่วคราว</button><button class="btn primary" id="sup-recv">${ICON.truck} รับพัสดุเข้า (ตามใบส่งของ)</button></div>
     </div>
     ${oldServerNote()}
+    ${tempDeliveryBanner()}
     <div class="toolbar">
       <div class="search">${ICON.search}<input type="search" id="sup-q" placeholder="ค้นหาชื่อบริษัท ผู้ติดต่อ หรือเบอร์โทร" value="${esc(params.get('q') || '')}"></div>
       <label class="month-pick">${ICON.cal}<select id="sup-year" aria-label="ยอดซื้อของปี">${years.map((y) => `<option value="${y}">ยอดซื้อปี พ.ศ. ${Number(y) + 543}</option>`).join('')}</select></label>
@@ -3578,6 +3594,8 @@ function renderSuppliers(page) {
   $('#sup-year').addEventListener('change', (e) => { year = e.target.value; draw(); });
   $('#sup-add').addEventListener('click', () => supplierForm(null));
   $('#sup-recv').addEventListener('click', () => receiveBatchForm(''));
+  $('#sup-recv-temp').addEventListener('click', () => receiveBatchForm('', { temp: true }));
+  bindTempBanner(page);
   $('#sup-csv').addEventListener('click', () => downloadCsv('suppliers-' + (Number(year) + 543),
     ['บริษัท', 'ผู้ติดต่อ', 'เบอร์โทร', 'อีเมล', 'หมายเหตุ', 'ส่งของ (ครั้ง)', `ยอดซื้อปี ${Number(year) + 543}`, 'ยอดซื้อรวม', 'ส่งล่าสุด'],
     suppliersView(year).map((s) => [s.name, s.contact, s.phone, s.email, s.note, s.deliveries, s.year_value, s.value, s.last_date.slice(0, 10)])));
@@ -3599,7 +3617,7 @@ function showSupplier(name, year = today().slice(0, 4)) {
       <div class="card stat"><span class="label">ยอดซื้อปี ${Number(year) + 543}</span><span class="value money">${fmtMoney(s.year_value)}</span><span class="sub">บาท</span></div>
       <div class="card stat"><span class="label">ยอดซื้อรวม</span><span class="value money">${fmtMoney(s.value)}</span><span class="sub">บาท</span></div>
     </div>
-    <div class="toolbar"><button class="btn primary" id="sup-recv1">${ICON.truck} รับพัสดุเข้าจากบริษัทนี้</button><button class="btn" id="sup-edit">แก้ไขข้อมูลบริษัท</button>${s.listed ? `<span class="spacer"></span><button class="btn danger-soft" id="sup-del">${IC.trash} ลบออกจากรายชื่อ</button>` : ''}</div>
+    <div class="toolbar"><button class="btn primary" id="sup-recv1">${ICON.truck} รับพัสดุเข้าจากบริษัทนี้</button><button class="btn" id="sup-recv1t">รับเข้าแบบใบชั่วคราว</button><button class="btn" id="sup-edit">แก้ไขข้อมูลบริษัท</button>${s.listed ? `<span class="spacer"></span><button class="btn danger-soft" id="sup-del">${IC.trash} ลบออกจากรายชื่อ</button>` : ''}</div>
     <h4>พัสดุที่ส่ง</h4>
     <div class="sub-card table-wrap"><table>
       <thead><tr><th>พัสดุ</th><th class="num">จำนวนรวม</th><th class="num">ราคาล่าสุด</th><th class="num">มูลค่ารวม</th></tr></thead>
@@ -3610,8 +3628,9 @@ function showSupplier(name, year = today().slice(0, 4)) {
     <h4>ประวัติการส่งของ <span class="muted small">(แยกตามใบส่งของ ล่าสุดอยู่บน · แตะรายการเพื่อแก้ราคา/วันที่)</span></h4>
     <div class="sup-docs">${s.docs.map((d, k) => `
       <details class="sub-card sup-doc"${k ? '' : ' open'}><summary>
-        <span><b>${d.delivery_no ? 'ใบส่งของ ' + esc(d.delivery_no) : 'ไม่ระบุเลขใบส่งของ'}</b><span class="muted small"> · ${fmtDate(d.date)} · ${fmtNum(d.lines.length)} รายการ</span></span>
+        <span><b>${d.delivery_no ? 'ใบส่งของ ' + esc(d.delivery_no) : 'ไม่ระบุเลขใบส่งของ'}</b>${BorrowCore.isTempDelivery(d.delivery_no) ? ' <span class="pill low">ยังไม่ใส่เลขจริง</span>' : ''}<span class="muted small"> · ${fmtDate(d.date)} · ${fmtNum(d.lines.length)} รายการ</span></span>
         <b class="num">${fmtMoney(d.value)} บาท</b></summary>
+        ${BorrowCore.isTempDelivery(d.delivery_no) ? `<div class="temp-dn-act"><span class="muted small">ใบชั่วคราว · ได้ใบส่งของจริงแล้วกดใส่เลข จะกลายเป็นใบจริงทันที</span><button type="button" class="btn primary sm" data-finalize="${esc(d.delivery_no)}">ใส่เลขใบส่งของจริง</button></div>` : ''}
         <ul class="item-lines lot-lines">${d.lines.map((l) => `<li><button type="button" class="lot-line" data-receipt="${l.id}" title="แก้ราคา / วันที่ของล็อตนี้">
           <span>${esc(l.name)}<span class="muted small"> ${fmtMoney(l.price)} บาท/${esc(l.unit)}${l.expiry_date ? ` · หมดอายุ ${fmtDate(l.expiry_date)}` : ''}</span></span>
           <b>×${fmtNum(l.qty)} ${esc(l.unit)} · ${fmtMoney(l.value)}</b><span class="lot-edit">แก้ไข</span></button></li>`).join('')}</ul>
@@ -3619,6 +3638,8 @@ function showSupplier(name, year = today().slice(0, 4)) {
   bindRowClicks(body);
   $('#sup-edit', body).addEventListener('click', () => supplierForm(s));
   $('#sup-recv1', body).addEventListener('click', () => receiveBatchForm(s.name));
+  $('#sup-recv1t', body).addEventListener('click', () => receiveBatchForm(s.name, { temp: true }));
+  body.addEventListener('click', (e) => { const b = e.target.closest('[data-finalize]'); if (b) finalizeDeliveryForm(b.dataset.finalize, () => showSupplier(name, year)); });
   body.addEventListener('click', (e) => { const b = e.target.closest('[data-receipt]'); if (b) receiptForm(Number(b.dataset.receipt), () => showSupplier(name, year)); });
   $('#sup-del', body)?.addEventListener('click', () => confirmBox({
     title: `ลบ "${s.name}" ออกจากรายชื่อ?`,
@@ -3646,7 +3667,7 @@ function receiptForm(id, back) {
       <label class="field">ราคาต่อหน่วยของล็อตนี้ (บาท)<input name="price" type="number" min="0" step="0.01" inputmode="decimal" value="${m.price > 0 ? m.price : ''}" placeholder="${i.price > 0 ? i.price : '0.00'}"></label>
       <label class="field">วันที่รับเข้า <span class="hint">(วว/ดด/ปปปป)</span>${dateInput('date', m.created_at.slice(0, 10))}</label>
       ${masterField('suppliers', 'supplier', { label: 'บริษัท / ผู้จำหน่าย', selected: m.supplier, blank: '- ไม่ระบุ -' })}
-      <label class="field">เลขใบส่งของ<input name="delivery_no" value="${esc(m.delivery_no)}" autocomplete="off"></label>
+      <label class="field">เลขใบส่งของ<input name="delivery_no" value="${esc(m.delivery_no)}" autocomplete="off">${BorrowCore.isTempDelivery(m.delivery_no) ? '<span class="hint warn-t">ใบชั่วคราว · พิมพ์เลขจริงแทน = เป็นใบจริง (ล็อตนี้ล็อตเดียว · ทั้งใบใช้ปุ่ม "ใส่เลขใบส่งของจริง")</span>' : ''}</label>
       <label class="field">วันหมดอายุ <span class="hint">(วว/ดด/ปปปป · ไม่มีเว้นว่าง)</span>${dateInput('expiry_date', m.expiry_date)}</label>
       <label class="field">หมายเหตุ<input name="note" value="${esc(m.note)}"></label>
       <label class="field full">ประเภทการรับเข้า<select name="receive_kind">${Object.entries(BorrowCore.RECEIVE_KIND).map(([k, v]) => `<option value="${k}" ${BorrowCore.receiveKind(m) === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -3673,13 +3694,17 @@ function receiptForm(id, back) {
 }
 
 // รับพัสดุเข้าหลายรายการตามใบส่งของ 1 ใบ: บริษัท เลขใบส่งของ วันที่รับ · แต่ละรายการมี จำนวน ราคาต่อหน่วยของล็อต วันหมดอายุ
-function receiveBatchForm(supplier) {
+// temp = ใบส่งของชั่วคราว (ของมาแล้วแต่ยังไม่มีเลขใบส่งของ): ระบบตั้งเลข "ชั่วคราว-N" ให้ แล้วเตือนให้ใส่เลขจริงภายหลัง
+function receiveBatchForm(supplier, { temp = false } = {}) {
   const lines = new Map(); // item_id → { qty, price, expiry }
-  const body = openModal(supplier ? `รับพัสดุเข้า · ${supplier}` : 'รับพัสดุเข้าตามใบส่งของ', `
+  const title = temp ? 'รับพัสดุเข้า · ใบส่งของชั่วคราว' : supplier ? `รับพัสดุเข้า · ${supplier}` : 'รับพัสดุเข้าตามใบส่งของ';
+  const body = openModal(title, `
     <form id="rb-form" class="fields">
       ${oldServerNote()}
+      ${temp ? `<div class="full temp-dn-note"><b>ใบส่งของชั่วคราว</b> ใช้ตอนของมาถึงแล้วแต่ยังไม่ได้ใบส่งของ / ยังไม่รู้เลข · ระบบตั้งเลข <b>${esc(BorrowCore.TEMP_DN)}…</b> ให้ และยอดเข้าสต็อกทันที
+        <br>ได้ใบส่งของจริงแล้ว กด <b>"ใส่เลขใบส่งของจริง"</b> (เตือนอยู่ที่หน้าบริษัท ภาพรวม และกระดิ่ง) ใบนี้จะกลายเป็นใบจริงเลย</div>` : ''}
       ${masterField('suppliers', 'supplier', { label: 'บริษัท / ผู้จำหน่าย', selected: supplier || lsGet('last-supplier'), blank: '- ไม่ระบุ -', cls: '' })}
-      <label class="field">เลขใบส่งของ<input name="delivery_no" placeholder="เช่น IV-2569/0012" autocomplete="off"></label>
+      ${temp ? '<label class="field">เลขใบส่งของ<input value="ระบบตั้งเลขชั่วคราวให้" disabled></label>' : '<label class="field">เลขใบส่งของ<input name="delivery_no" placeholder="เช่น IV-2569/0012" autocomplete="off"></label>'}
       <label class="field">วันที่รับเข้า <span class="req">*</span> <span class="hint">(วว/ดด/ปปปป)</span>${dateInput('date', today())}</label>
       <label class="field">หมายเหตุ<input name="note" placeholder="ไม่บังคับ"></label>
       <div class="full">
@@ -3710,6 +3735,7 @@ function receiveBatchForm(supplier) {
   const form = $('#rb-form', body);
   bindMasterFields(form);
   $('[data-close]', body).addEventListener('click', () => (supplier ? showSupplier(supplier) : closeModal()));
+  $('#rb-form button.primary.lg', body).textContent = temp ? 'บันทึกรับเข้า (ใบชั่วคราว)' : 'บันทึกรับเข้า';
   const sum = () => {
     let qty = 0, value = 0;
     lines.forEach((l, id) => { const q = Number(l.qty) || 0; qty += q; value += q * (l.price === '' ? itemById(id)?.price || 0 : Number(l.price) || 0); });
@@ -3812,11 +3838,58 @@ function receiveBatchForm(supplier) {
     });
     const v = formValues(form);
     if (v.supplier) lsSet('last-supplier', v.supplier);
-    const n = await store.act('receiveBatch', { supplier: v.supplier || '', delivery_no: form.delivery_no.value.trim(), date, note: form.note.value, set_price: form.set_price.checked, items },
-      { done: (c) => ['รับพัสดุเข้าเรียบร้อย', `${c} รายการ${form.delivery_no.value.trim() ? ' · ใบส่งของ ' + form.delivery_no.value.trim() : ''} · ${thDate(date)}`] });
+    const no = temp ? '' : form.delivery_no.value.trim();
+    const n = await store.act('receiveBatch', { supplier: v.supplier || '', delivery_no: no, temp, date, note: form.note.value, set_price: form.set_price.checked, items },
+      { done: (c) => (temp ? ['บันทึกใบส่งของชั่วคราวแล้ว', `${c?.count ?? ''} รายการ · ${c?.delivery_no || ''} · อย่าลืมใส่เลขใบส่งของจริงภายหลัง`]
+        : ['รับพัสดุเข้าเรียบร้อย', `${c} รายการ${no ? ' · ใบส่งของ ' + no : ''} · ${thDate(date)}`]) });
     refresh();
     if (v.supplier) showSupplier(v.supplier); else closeModal();
     return n;
+  }));
+}
+
+// ===================== ใบส่งของชั่วคราว: เตือนให้ใส่เลขจริง =====================
+const tempAge = (d) => Math.max(0, Math.round((new Date(today()) - new Date(d.date.slice(0, 10))) / 864e5));
+function tempDeliveryBanner() {
+  const list = tempDeliveriesView();
+  if (!list.length) return '';
+  return `<section class="card temp-dn-banner" role="alert">
+    <div class="temp-dn-head">${ICON.bell}<span><b>มีใบส่งของชั่วคราว ${fmtNum(list.length)} ใบ ที่ยังไม่ได้ใส่เลขใบส่งของจริง</b>
+      <span class="muted small">ได้ใบส่งของจากบริษัทแล้ว กด "ใส่เลขจริง" ใบจะกลายเป็นใบจริงทันที</span></span></div>
+    <ul class="temp-dn-list">${list.map((d) => `<li><span><b>${esc(d.delivery_no)}</b><span class="muted small"> · ${esc(d.supplier || 'ไม่ระบุบริษัท')} · รับ ${fmtDate(d.date)}${tempAge(d) ? ` (${fmtNum(tempAge(d))} วันแล้ว)` : ''} · ${fmtNum(d.lines.length)} รายการ · ${fmtMoney(d.value)} บาท</span></span>
+      <button type="button" class="btn primary sm" data-finalize="${esc(d.delivery_no)}">ใส่เลขจริง</button></li>`).join('')}</ul>
+  </section>`;
+}
+function bindTempBanner(root) {
+  $('.temp-dn-banner', root)?.addEventListener('click', (e) => { const b = e.target.closest('[data-finalize]'); if (b) finalizeDeliveryForm(b.dataset.finalize); });
+}
+// ใส่เลขใบส่งของจริงให้ใบชั่วคราวทั้งใบ · back = เปิดหน้าต่างเดิมกลับหลังบันทึก
+function finalizeDeliveryForm(from, back) {
+  const d = tempDeliveriesView().find((x) => x.delivery_no === from);
+  if (!d) { toast('ใบนี้ใส่เลขจริงไปแล้ว', true); return; }
+  const body = openModal(`ใส่เลขใบส่งของจริง · ${from}`, `
+    <form id="fd-form" class="fields">
+      <div class="full sub-card rc-head"><b>${esc(from)}</b><span class="muted small">รับเข้า ${fmtDate(d.date)} · ${fmtNum(d.lines.length)} รายการ · ${fmtMoney(d.value)} บาท</span>
+        <ul class="item-lines">${d.lines.map((l) => `<li><span>${esc(l.name)}<span class="muted small"> ${fmtMoney(l.price)} บาท/${esc(l.unit)}</span></span><b>×${fmtNum(l.qty)} ${esc(l.unit)}</b></li>`).join('')}</ul></div>
+      <label class="field">เลขใบส่งของจริง <span class="req">*</span><input name="delivery_no" required autocomplete="off" placeholder="เช่น IV-2569/0012"></label>
+      ${masterField('suppliers', 'supplier', { label: 'บริษัท / ผู้จำหน่าย', selected: d.supplier, blank: '- ไม่ระบุ -', cls: '' })}
+      <p class="muted small full">ทุกรายการในใบนี้จะใช้เลขนี้ และนับเป็นใบส่งของจริงทันที · ราคา/จำนวนไม่ตรงกับใบจริง แก้ทีละรายการได้ที่หน้าบริษัท (แตะรายการในประวัติการส่งของ)</p>
+      <div class="actions full"><button type="button" class="btn" data-close>ยกเลิก</button><span class="spacer"></span><button class="btn primary lg">บันทึกเป็นใบจริง</button></div>
+    </form>`);
+  const form = $('#fd-form', body);
+  bindMasterFields(form);
+  form.delivery_no.focus();
+  $('[data-close]', body).addEventListener('click', () => (back ? back() : closeModal()));
+  form.addEventListener('submit', safe(async (e) => {
+    e.preventDefault();
+    const no = form.delivery_no.value.trim();
+    if (!no) { flag(form.delivery_no); throw new Error('กรุณาใส่เลขใบส่งของจริง'); }
+    if (BorrowCore.isTempDelivery(no)) { flag(form.delivery_no); throw new Error('กรุณาใส่เลขตามใบส่งของของบริษัท'); }
+    const v = formValues(form);
+    await store.act('finalizeDelivery', { from, delivery_no: no, supplier: v.supplier || '' },
+      { done: () => ['เปลี่ยนเป็นใบส่งของจริงแล้ว', `${from} → ${no}`] });
+    refresh();
+    if (back) back(); else closeModal();
   }));
 }
 
