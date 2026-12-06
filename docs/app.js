@@ -102,8 +102,11 @@ const ICON = {
 // โหมดทดลอง: เก็บใน localStorage / โหมดจริง: เรียก Google Apps Script
 // ข้อความบอกสาเหตุที่พบบ่อยเมื่อเชื่อม Apps Script ไม่ได้ ให้เจ้าหน้าที่แก้ได้เอง
 const DEPLOY_HINT = 'ตรวจใน Apps Script: Deploy → Manage deployments → "ดำเนินการในฐานะ" = ฉัน (Me) และ "ผู้ที่มีสิทธิ์เข้าถึง" = ทุกคน (Anyone)';
+// เวลาที่ใช้ล่าสุดต่อประเภทคำขอ (โหลด / บันทึก) แสดงในหน้า Google Sheet ของเจ้าหน้าที่
+const timings = {};
 async function remote(action, payload) {
   let res;
+  const t0 = performance.now();
   try {
     res = await fetch(API_URL, {
       method: 'POST',
@@ -128,6 +131,7 @@ async function remote(action, payload) {
     const msg = data.error || 'เกิดข้อผิดพลาด';
     throw new Error(/ไม่รู้จักคำสั่ง/.test(msg) ? msg + ' — Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → Manage deployments → New version' : msg);
   }
+  if (data.ms) timings[action === 'load' || action === 'checkPin' ? 'load' : 'save'] = { ...data.ms, all: Math.round(performance.now() - t0), action, at: new Date() };
   if (data.sheet) state.sheet = data.sheet; // ลิงก์ Google Sheet ส่งมาเฉพาะคำขอที่มี PIN เจ้าหน้าที่
   if (data.line) state.line = data.line; // สถานะแจ้งเตือน LINE OA (เจ้าหน้าที่)
   // Apps Script เวอร์ชันเก่า (ก่อนมีแท็บหน่วยนับ / สถานที่เก็บ / ราคา) ส่งข้อมูลเจ้าหน้าที่มาโดยไม่มี units
@@ -1536,6 +1540,7 @@ function renderSheet(page) {
       </div>
     </section>
     ${lineCard()}
+    ${speedCard()}
     <section class="card">
       <div class="card-head"><h3>แท็บในชีต</h3></div>
       <ul class="rows sheet-tabs">${SHEET_TABS.map(([n, d, k]) => `<li><div class="sheet-tab"><b>${esc(n)}</b>${tag[k]}</div><p>${esc(d)}</p></li>`).join('')}</ul>
@@ -1546,6 +1551,23 @@ function renderSheet(page) {
     await navigator.clipboard.writeText(url);
     toast('คัดลอกลิงก์แล้ว');
   }));
+}
+
+// ความเร็วการเชื่อมต่อล่าสุด: เวลาที่ Apps Script ใช้แต่ละขั้น + เวลาเดินทางของข้อมูล (ไว้หาว่าช้าตรงไหน)
+function speedCard() {
+  if (DEMO) return '';
+  const sec = (n) => (n == null ? '-' : (n / 1000).toFixed(1) + ' วิ');
+  const row = (label, t) => {
+    if (!t) return `<li class="line-row"><span>${label}</span><b class="muted">ยังไม่มีข้อมูล</b></li>`;
+    const parts = [t.wait > 50 && 'รอคิว ' + sec(t.wait), 'อ่านชีต ' + sec(t.read), t.run != null && 'คำนวณ ' + sec(t.run), t.write != null && 'เขียนชีต ' + sec(t.write),
+      t.line != null && 'LINE ' + sec(t.line), 'เน็ต/Google ' + sec(Math.max(0, t.all - (t.total || 0)))].filter(Boolean);
+    return `<li class="line-row"><span>${label}</span><b>${sec(t.all)}</b></li><li class="speed-sub muted small">${parts.join(' · ')}</li>`;
+  };
+  return `<section class="card line-card">
+    <div class="card-head"><h3>ความเร็วการเชื่อมต่อ</h3><span class="muted small">ครั้งล่าสุดในแท็บนี้</span></div>
+    <ul class="line-rows">${row('โหลดข้อมูล', timings.load)}${row('บันทึก', timings.save)}</ul>
+    <p class="muted small">ถ้าช้า ส่วนใหญ่อยู่ที่ "อ่านชีต / เขียนชีต" (Google Sheets) หรือ "เน็ต/Google" (อินเทอร์เน็ต + เปิดสคริปต์)</p>
+  </section>`;
 }
 
 // สถานะแจ้งเตือน LINE OA (ตั้งค่าที่ Apps Script · ดู README หัวข้อ "แจ้งเตือนผ่าน LINE OA")

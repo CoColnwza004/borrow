@@ -305,7 +305,7 @@ function mockAppsScript() {
     deleteSheet: (sh) => { delete sheets[Object.keys(sheets).find((k) => sheets[k] === sh)]; },
     getUrl: () => 'https://docs.google.com/spreadsheets/d/TEST/edit', getName: () => 'พัสดุ รพ.' };
   const ctx = vm.createContext({
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush: () => {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ScriptApp,
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ body: s, setMimeType() { return this; } }) },
@@ -372,6 +372,34 @@ test('Apps Script: old "คำขอยืม" tab is renamed to "ประว�
   post({ action: 'createRequest', payload: { borrower_name: 'คนใหม่', department: 'ER', items: [{ item_id: 2, qty: 1 }] } });
   assert.equal(sheets['ประวัติการเบิก'].data[0][0], 'เลขที่');
   assert.equal(post({ action: 'load', pin: '1234' }).state.requests.length, 2);
+});
+
+test('Apps Script: public load reads only the items/departments/categories tabs, staff load and saves read everything and report timings', () => {
+  const { sheets, ctx, cache } = mockAppsScript();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/core.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/apps-script/Code.gs'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/seed-data.js'), 'utf8'), ctx);
+  ctx.setup();
+  const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).body);
+  const made = post({ action: 'createRequest', payload: { borrower_name: 'ก', department: 'ICU', items: [{ item_id: 2, qty: 1 }, { item_id: 200, qty: 1 }] } });
+  assert.equal(made.ok, true);
+  assert.deepEqual(Object.keys(made.ms).sort(), ['read', 'run', 'total', 'wait', 'write']);
+  assert.equal(made.sheet, undefined, 'บันทึกไม่ต้องส่งลิงก์ชีต/สถานะ LINE');
+  cache.clear();
+  Object.values(sheets).forEach((sh) => { sh.reads = 0; });
+  const pub = post({ action: 'load' });
+  assert.equal(pub.ok, true);
+  assert.equal(pub.state.items.length, N);
+  assert.ok(pub.state.departments.length > 0);
+  assert.deepEqual(pub.state.requests, []);
+  assert.deepEqual(Object.keys(sheets).filter((n) => sheets[n].reads).sort(), ['หน่วยงาน', 'หมวดหมู่', 'อุปกรณ์'].sort());
+  const staff = post({ action: 'load', pin: '1234' });
+  assert.equal(staff.state.requests.length, 1);
+  assert.equal(staff.sheet.name, 'พัสดุ รพ.');
+  // แก้หลายแถวที่อยู่ห่างกันในแท็บพัสดุ = เขียนเป็นช่วงเดียว
+  const before = sheets['อุปกรณ์'].writes;
+  post({ action: 'createRequest', payload: { borrower_name: 'ข', department: 'ICU', items: [3, 50, 150, 250].map((id) => ({ item_id: id, qty: 1 })) } });
+  assert.equal(sheets['อุปกรณ์'].writes - before, 1);
 });
 
 test('Apps Script: setup + doPost round-trip through mocked Google Sheets', () => {

@@ -48,12 +48,17 @@ var LEGACY_NAMES = { requests: ['คำขอยืม'], log: ['รายกา
 // แท็บของระบบยืมเดิม (เลิกใช้แล้ว) ลบทิ้งให้อัตโนมัติตอนบันทึกครั้งถัดไป
 var OBSOLETE_SHEETS = ['พัสดุที่ถูกยืมอยู่'];
 
+// จำแท็บที่หาเจอไว้ตลอดคำขอนี้ (โหลดแล้วบันทึกไม่ต้องค้นแท็บซ้ำ · ทุกการเรียกชีตใช้เวลา)
+var SHEET_MEMO_ = {};
 function sheet_(ss, t) {
+  if (SHEET_MEMO_[t]) return SHEET_MEMO_[t];
   var sh = ss.getSheetByName(SHEET_NAMES[t]);
-  if (sh) return sh;
-  var old = (LEGACY_NAMES[t] || []).map(function (n) { return ss.getSheetByName(n); }).filter(Boolean)[0];
-  if (old) old.setName(SHEET_NAMES[t]);
-  return old || null;
+  if (!sh) {
+    sh = (LEGACY_NAMES[t] || []).map(function (n) { return ss.getSheetByName(n); }).filter(Boolean)[0] || null;
+    if (sh) sh.setName(SHEET_NAMES[t]);
+  }
+  if (sh) SHEET_MEMO_[t] = sh;
+  return sh;
 }
 
 /**
@@ -79,6 +84,7 @@ function updateSheet() {
   lock.waitLock(20000);
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
+    SHEET_MEMO_ = {};
     var missing = Object.keys(SHEET_NAMES).filter(function (t) { return !sheet_(ss, t); })
       .map(function (t) { return SHEET_NAMES[t]; });
     var db = loadDb_();
@@ -185,10 +191,12 @@ function doGet() {
   return handle_({ action: 'load' });
 }
 
-// ยอดสต็อกสำหรับผู้ใช้ทั่วไป (ไม่มีชื่อผู้เบิก) เก็บไว้ในแคช 20 วินาที: คนเปิดเว็บพร้อมกันหลายคน / หน้าพัสดุคงเหลือที่ดึงยอดทุก 45 วินาที
-// ไม่ต้องอ่านชีตทั้งไฟล์และไม่ต้องรอคิวกัน · บันทึกผ่านเว็บแล้วแคชอัปเดตทันที · แก้ในชีตเองเห็นบนเว็บภายใน 20 วินาที
+// ยอดสต็อกสำหรับผู้ใช้ทั่วไป (ไม่มีชื่อผู้เบิก) เก็บไว้ในแคช 60 วินาที: คนเปิดเว็บพร้อมกันหลายคน / หน้าพัสดุคงเหลือที่ดึงยอดทุก 45 วินาที
+// ไม่ต้องอ่านชีตทั้งไฟล์และไม่ต้องรอคิวกัน · บันทึกผ่านเว็บแล้วแคชอัปเดตทันที · แก้ในชีตเองเห็นบนเว็บภายใน 1 นาที
 var PUBLIC_CACHE_KEY = 'public-state-v2';
-var PUBLIC_CACHE_SEC = 20;
+var PUBLIC_CACHE_SEC = 60;
+// ผู้ใช้ทั่วไปเห็นเฉพาะพัสดุ แผนก หมวดหมู่ (BorrowCore.publicView) · โหลดข้อมูลอ่านเฉพาะ 3 แท็บนี้ ไม่ต้องอ่านประวัติทั้งหมด
+var PUBLIC_TABLES = ['items', 'departments', 'categories'];
 function cache_() {
   try { return typeof CacheService === 'undefined' ? null : CacheService.getScriptCache(); } catch (e) { return null; }
 }
@@ -214,6 +222,7 @@ function doPost(e) {
 }
 
 function handle_(body) {
+  var t0 = Date.now();
   var isAdmin = String(body.pin || '') === adminPin_();
   if (body.action === 'load' && !isAdmin) {
     var c = cache_();
@@ -225,14 +234,25 @@ function handle_(body) {
   var readOnly = body.action === 'load' || body.action === 'checkPin';
   var lock = readOnly ? null : LockService.getScriptLock();
   if (lock) lock.waitLock(20000);
+  // เวลาที่ใช้แต่ละขั้น (มิลลิวินาที) ส่งกลับไปให้เว็บ ดูได้ในหน้า Google Sheet ของเจ้าหน้าที่
+  var ms = { wait: Date.now() - t0 };
   try {
-    var db = loadDb_();
+    var t = Date.now();
+    var db = loadDb_(readOnly && !isAdmin ? PUBLIC_TABLES : null);
+    ms.read = Date.now() - t;
     var result = null;
     if (!readOnly) {
+      t = Date.now();
       result = BorrowCore.run(db, body.action, body.payload, { isAdmin: isAdmin });
+      ms.run = Date.now() - t;
+      t = Date.now();
       saveDb_(db);
+      SpreadsheetApp.flush();
+      ms.write = Date.now() - t;
+      // บันทึกเสร็จแล้ว ปล่อยคิวให้คำขออื่นก่อน แล้วค่อยส่งแจ้งเตือน LINE (ไม่ให้คนอื่นต้องรอ LINE)
+      if (lock) { lock.releaseLock(); lock = null; }
       // แจ้งเตือน LINE OA (ถ้าตั้งไว้ · ติดตั้งแบบแยกไฟล์โดยไม่มี Line.gs = ข้ามไป)
-      if (body.action === 'createRequest' && typeof lineOnRequest_ === 'function') lineOnRequest_(db, result);
+      if (body.action === 'createRequest' && typeof lineOnRequest_ === 'function') { t = Date.now(); lineOnRequest_(db, result); ms.line = Date.now() - t; }
     } else if (body.action === 'checkPin') {
       result = BorrowCore.run(db, 'checkPin', null, { isAdmin: isAdmin });
     } else {
@@ -241,12 +261,14 @@ function handle_(body) {
     // ประวัติการเบิกส่งให้เฉพาะเจ้าหน้าที่ (มี PIN) ผู้ใช้ทั่วไปได้เฉพาะสต็อกและใบที่เพิ่งส่ง
     var state = isAdmin ? db : BorrowCore.publicView(db, body.action === 'createRequest' ? result : 0);
     var out = { ok: true, result: result, state: state };
-    // ลิงก์ชีตให้เจ้าหน้าที่เท่านั้น (หน้า Google Sheet บนเว็บ)
-    if (isAdmin) {
+    // ลิงก์ชีตและสถานะ LINE ให้เจ้าหน้าที่เท่านั้น (หน้า Google Sheet บนเว็บ) · ส่งเฉพาะตอนโหลดข้อมูล ไม่ต้องทำทุกครั้งที่บันทึก
+    if (isAdmin && readOnly) {
       var ss = SpreadsheetApp.getActiveSpreadsheet();
       out.sheet = { url: ss.getUrl(), name: ss.getName() };
       try { if (typeof lineStatus_ === 'function') out.line = lineStatus_(); } catch (e) { /* ยังไม่อนุญาตสิทธิ์ใหม่ */ }
     }
+    ms.total = Date.now() - t0;
+    out.ms = ms;
     return json_(out);
   } catch (err) {
     return json_({ ok: false, error: err.message });
@@ -305,21 +327,28 @@ function writeChanged_(sh, cur, rows, d) {
   if (k === 0) {
     var changed = [];
     for (var i = 1; i < rows.length; i++) if (key(cur[i]) !== key(rows[i])) changed.push(i);
+    if (!changed.length) return true;
+    // เขียนช่วงแถวตั้งแต่แถวแรกถึงแถวสุดท้ายที่เปลี่ยนในครั้งเดียว (แถวระหว่างกลางเป็นค่าเดิม) เร็วกว่าเขียนทีละแถวมาก
+    var first = changed[0], last = changed[changed.length - 1];
+    if (last - first < 600) { put(first + 1, rows.slice(first, last + 1)); return true; }
     if (changed.length <= 20) { changed.forEach(function (i) { put(i + 1, [rows[i]]); }); return true; }
   }
   return false;
 }
 
-function loadDb_() {
+// only = อ่านเฉพาะแท็บเหล่านี้ (ใช้กับการโหลดแบบอ่านอย่างเดียวของผู้ใช้ทั่วไป ห้ามใช้ก่อนบันทึก)
+function loadDb_(only) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var tz = ss.getSpreadsheetTimeZone();
+  var tz = null; // อ่านเขตเวลาเฉพาะเมื่อเจอวันที่ที่พิมพ์ลงชีตเอง (ลดการเรียกชีต)
   var db = BorrowCore.emptyDb();
   RAW_ = {};
-  Object.keys(BorrowCore.TABLES).forEach(function (t) {
+  SHEET_MEMO_ = {}; // อ่านใหม่ทุกครั้ง (แท็บอาจถูกเปลี่ยนชื่อ/ลบในชีต)
+  (only || Object.keys(BorrowCore.TABLES)).forEach(function (t) {
     var sh = sheet_(ss, t);
-    if (!sh || sh.getLastRow() < 2) return;
+    if (!sh) return;
     var values = sh.getDataRange().getValues();
     RAW_[t] = values.map(function (r) { return r.map(String); });
+    if (values.length < 2) return;
     // หัวคอลัมน์ภาษาไทย (เช่น เลขที่, แผนก) แปลงกลับเป็นชื่อช่องในระบบ คอลัมน์ที่ระบบสร้างไว้อ่านอย่างเดียวข้ามไป
     var cols = BorrowCore.TABLES[t];
     var header = values.shift().map(function (h) { return BorrowCore.fieldOf(t, String(h)); });
@@ -329,7 +358,7 @@ function loadDb_() {
         if (cols.indexOf(h) < 0) return;
         var v = row[i];
         // ถ้ามีคนพิมพ์วันที่ลงในชีตเอง Sheets จะแปลงเป็น Date ให้แปลงกลับเป็นข้อความ
-        if (v instanceof Date) v = Utilities.formatDate(v, tz, /_at$/.test(h) ? 'yyyy-MM-dd HH:mm:ss' : 'yyyy-MM-dd');
+        if (v instanceof Date) v = Utilities.formatDate(v, tz || (tz = ss.getSpreadsheetTimeZone()), /_at$/.test(h) ? 'yyyy-MM-dd HH:mm:ss' : 'yyyy-MM-dd');
         o[h] = v;
       });
       return o;
