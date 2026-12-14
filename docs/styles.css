@@ -2165,3 +2165,8 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .speed-sub { list-style: none; padding: 0 14px 10px; margin-top: -6px; line-height: 1.5; }
 .line-card > .muted.small { margin: 10px 24px 0; }
 .line-row > span:first-child:not(.line-dot) { flex: 1; min-width: 0; }
+/* ปุ่มลบพัสดุบนการ์ด */
+.item-card .actions { display: inline-flex; align-items: center; gap: 6px; }
+.item-del { width: 34px; height: 34px; color: var(--red, #d70015); opacity: .75; }
+.item-del svg { width: 18px; height: 18px; fill: currentColor; }
+.item-del:hover, .item-del:focus-visible { opacity: 1; background: rgba(215, 0, 21, .1); }

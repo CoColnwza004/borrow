@@ -309,6 +309,16 @@ var BorrowCore = (function () {
     });
     return Object.keys(docs).map(function (k) { return docs[k]; }).sort(function (a, b) { return a.date.localeCompare(b.date); });
   }
+  // พัสดุนี้ถูกใช้ที่ไหนบ้าง: อยู่ในใบเบิกกี่ใบ · รับจากบริษัทกี่ครั้ง
+  // ไม่เคยใช้ = ลบถาวรได้ · เคยใช้ = ลบถาวรไม่ได้ (ใบเบิกเก่า งบแผนก และรายงานต้องใช้) ซ่อนแทน
+  function itemUsage(db, id) {
+    id = Number(id);
+    var reqs = {};
+    db.request_items.forEach(function (l) { if (l.item_id === id) reqs[l.request_id] = 1; });
+    var receipts = db.movements.filter(function (m) { return m.item_id === id && isReceipt(m); }).length;
+    var n = Object.keys(reqs).length;
+    return { requests: n, receipts: receipts, deletable: !n && !receipts };
+  }
   // รับเข้าจริงจากบริษัท: ใช้ในรายงานรับเข้า หน้าบริษัท และช่อง "รับ" ของรายงานบัญชีวัสดุ
   function isReceipt(m) { return receiveKind(m) === 'receipt'; }
   // มูลค่ารับเข้าของรายการ: ราคาของล็อตนั้น (ไม่ได้ใส่ = ราคาปัจจุบันของพัสดุ)
@@ -319,7 +329,7 @@ var BorrowCore = (function () {
   }
 
   var MASTERS = { departments: 1, categories: 1, suppliers: 1, units: 1, locations: 1 };
-  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'finalizeDelivery', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment'];
+  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'finalizeDelivery', 'deleteItem', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment'];
 
   // ข้อมูลล็อตที่รับเข้า (ไม่บังคับ): บริษัท วันหมดอายุ เลขใบส่งของ
   function lot(p) {
@@ -679,6 +689,17 @@ var BorrowCore = (function () {
       r.merged_from = nos.filter(function (n) { if (uniq[n] || n === r.request_no) return false; uniq[n] = true; return true; }).sort().join(', ');
       r.edited_at = stamp(ctx.now);
       return r.id;
+    },
+
+    // ลบพัสดุ: ไม่เคยถูกเบิก/รับจากบริษัท = ลบถาวร (รวมประวัติยอดยกมา/ตรวจนับของรายการนั้น)
+    // เคยใช้แล้ว = ซ่อน (ปิดใช้งาน) แทน ใบเบิกเก่าและรายงานยังถูกต้อง · เปิดกลับได้ที่ แก้ไข → เปิดใช้งาน
+    deleteItem: function (db, p) {
+      var item = byId(db.items, p.id) || fail('ไม่พบรายการพัสดุ (อาจถูกลบไปแล้ว)');
+      var u = itemUsage(db, item.id);
+      if (!u.deletable) { item.active = 0; return { hidden: true, requests: u.requests, receipts: u.receipts }; }
+      db.items = db.items.filter(function (i) { return i !== item; });
+      db.movements = db.movements.filter(function (m) { return m.item_id !== item.id; });
+      return { deleted: true };
     },
 
     deleteRequest: function (db, p, ctx) {
@@ -1653,7 +1674,7 @@ var BorrowCore = (function () {
     return before;
   }
 
-  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;
