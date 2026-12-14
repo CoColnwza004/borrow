@@ -1227,6 +1227,30 @@ test('Apps Script: budgets saved in the งบประมาณแผนก tab
   assert.equal(post({ action: 'load' }).state.budgets, undefined);
 });
 
+test('core: deleteItem removes an unused item for good, hides one that is on a slip or was received from a supplier', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const at = { ...admin, now: new Date('2026-11-01T10:00:00') };
+  const [unused, onSlip, bought] = [db.items[0], db.items[1], db.items[2]];
+  Core.run(db, 'stock', { item_id: unused.id, type: 'adjust', counted_qty: 7 }, at); // ตรวจนับอย่างเดียว ไม่นับเป็นการใช้
+  Core.run(db, 'createRequest', { ...person, items: [{ item_id: onSlip.id, qty: 1 }] }, user);
+  Core.run(db, 'receiveBatch', { supplier: 'บริษัท เอ', delivery_no: 'IV-1', date: '2026-10-30', items: [{ item_id: bought.id, qty: 3, price: '5' }] }, at);
+  assert.deepEqual(Core.itemUsage(db, unused.id), { requests: 0, receipts: 0, deletable: true });
+  assert.deepEqual(Core.itemUsage(db, onSlip.id), { requests: 1, receipts: 0, deletable: false });
+  assert.deepEqual(Core.itemUsage(db, bought.id), { requests: 0, receipts: 1, deletable: false });
+  assert.throws(() => Core.run(db, 'deleteItem', { id: unused.id }, user), /PIN/);
+  const n = db.items.length;
+  assert.deepEqual(Core.run(db, 'deleteItem', { id: unused.id }, at), { deleted: true });
+  assert.equal(db.items.length, n - 1);
+  assert.ok(!Core.byId(db.items, unused.id));
+  assert.equal(db.movements.filter((m) => m.item_id === unused.id).length, 0, 'ประวัติยอดยกมา/ตรวจนับของรายการนั้นหายไปด้วย');
+  assert.deepEqual(Core.run(db, 'deleteItem', { id: onSlip.id }, at), { hidden: true, requests: 1, receipts: 0 });
+  assert.equal(onSlip.active, 0);
+  assert.equal(Core.run(db, 'deleteItem', { id: bought.id }, at).hidden, true);
+  assert.equal(db.requests.length, 1, 'ใบเบิกเดิมอยู่ครบ');
+  assert.throws(() => Core.run(db, 'createRequest', { ...person, items: [{ item_id: onSlip.id, qty: 1 }] }, user), /ปิดใช้งาน/);
+  assert.throws(() => Core.run(db, 'deleteItem', { id: unused.id }, at), /ไม่พบรายการพัสดุ/);
+});
+
 test('core: temporary delivery note gets a ชั่วคราว-N number, counts as a receipt, and becomes real once the number is entered', () => {
   const db = Core.seed(new Date(), FIXTURE);
   const at = { ...admin, now: new Date('2026-11-01T10:20:30') };

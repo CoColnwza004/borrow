@@ -1755,6 +1755,7 @@ function renderItems(page) {
       <div class="search">${ICON.search}<input type="search" id="f-q" placeholder="ค้นหาชื่อ รหัส หรือสถานที่เก็บ" value="${esc(params.get('q') || '')}"></div>
       <select id="f-cat" style="width:auto">${options(state.db.categories, params.get('cat'), 'ทุกหมวดหมู่')}</select>
       <label class="check"><input type="checkbox" id="f-low" ${params.get('low') === '1' ? 'checked' : ''}> ใกล้หมด</label>
+      ${isAdmin() ? `<label class="check"><input type="checkbox" id="f-hidden" ${params.get('hidden') === '1' ? 'checked' : ''}> แสดงที่ซ่อน</label>` : ''}
       <span class="spacer"></span>
       ${isAdmin() ? `<button class="btn" id="btn-export">ส่งออก CSV</button><a class="btn" href="#/reports">${ICON.doc} รายงาน</a>` : ''}
     </div>
@@ -1764,17 +1765,19 @@ function renderItems(page) {
     const q = $('#f-q').value.trim().toLowerCase();
     const cat = $('#f-cat').value;
     const low = $('#f-low').checked;
+    const hidden = !!$('#f-hidden')?.checked;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (cat) qs.set('cat', cat);
     if (low) qs.set('low', '1');
+    if (hidden) qs.set('hidden', '1');
     history.replaceState(null, '', `#/items${qs.toString() ? '?' + qs : ''}`);
-    return itemsView().filter((i) => (i.active || isAdmin()) &&
+    return itemsView().filter((i) => (i.active || (isAdmin() && hidden)) &&
       (!q || [i.name, i.code, i.location].some((s) => s.toLowerCase().includes(q))) &&
       (!cat || i.category === cat) && (!low || isLow(i)));
   };
 
-  const actionBtns = (i) => `<a class="btn sm primary" href="#/request?item=${i.id}" ${i.active ? '' : 'hidden'}>เบิก</a>`;
+  const actionBtns = (i) => `<a class="btn sm primary" href="#/request?item=${i.id}" ${i.active ? '' : 'hidden'}>เบิก</a>${isAdmin() ? delItemBtn(i) : ''}`;
 
   // จำยอดที่แสดงอยู่ เมื่อดึงจาก Google Sheet แล้วยอดเปลี่ยน การ์ดนั้นจะกะพริบให้เห็น
   let shown = null;
@@ -1807,6 +1810,9 @@ function renderItems(page) {
   $('#f-q').addEventListener('input', draw);
   $('#f-cat').addEventListener('change', draw);
   $('#f-low').addEventListener('change', draw);
+  $('#f-hidden')?.addEventListener('change', draw);
+  // ปุ่มถังขยะบนการ์ด: ไม่เปิดรายละเอียดพัสดุ
+  $('#items-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-del-item]'); if (b) { e.stopPropagation(); deleteItemAsk(Number(b.dataset.delItem)); } }, true);
   $('#btn-export')?.addEventListener('click', () => downloadCsv('stock',
     ['รหัส', 'ชื่อ', 'หมวดหมู่', 'หน่วย', 'คงเหลือ', 'จุดสั่งซื้อขั้นต่ำ', 'สถานที่เก็บ', 'ราคาต่อหน่วย (บาท)', 'ขนาดบรรจุ'],
     filtered().map((i) => [i.code, i.name, i.category, i.unit, i.available_qty, i.min_qty, i.location, i.price || 0, packText(i)])));
@@ -1818,6 +1824,39 @@ function renderItems(page) {
   $('#live-refresh')?.addEventListener('click', () => syncFromSheet({ manual: true }));
   redrawItems = () => { draw(); if ($('#items-value')) $('#items-value').innerHTML = stockValueCard(); };
   draw();
+}
+
+// ปุ่มลบพัสดุ (ถังขยะ) · พัสดุที่ซ่อนอยู่แล้วและลบถาวรไม่ได้ ไม่ต้องมีปุ่ม
+function delItemBtn(i, label = false) {
+  if (!i.active && !BorrowCore.itemUsage(state.db, i.id).deletable) return '';
+  return label ? `<button type="button" class="btn danger-soft" data-del-item="${i.id}">${IC.trash} ลบ</button>`
+    : `<button type="button" class="icon-btn item-del" data-del-item="${i.id}" aria-label="ลบ ${esc(i.name)}" title="ลบพัสดุนี้">${IC.trash}</button>`;
+}
+function deleteItemAsk(id) {
+  const i = itemById(id);
+  if (!i) return;
+  const u = BorrowCore.itemUsage(state.db, id);
+  const used = [u.requests && `อยู่ในใบเบิก ${fmtNum(u.requests)} ใบ`, u.receipts && `รับเข้าจากบริษัท ${fmtNum(u.receipts)} ครั้ง`].filter(Boolean).join(' · ');
+  confirmBox(u.deletable ? {
+    title: `ลบ "${i.name}"?`,
+    html: `<p class="muted small">${esc(i.code)} · ลบออกจากรายการพัสดุถาวร (ยังไม่เคยถูกเบิกหรือรับเข้าจากบริษัท)${i.available_qty ? `<br>ยอดคงเหลือ ${fmtNum(i.available_qty)} ${esc(i.unit)} จะถูกลบไปด้วย` : ''}</p>`,
+    ok: 'ลบ',
+    onOk: async () => {
+      await store.act('deleteItem', { id }, { done: () => ['ลบพัสดุเรียบร้อย', `${i.code} ${i.name}`] });
+      closeModal();
+      refresh();
+    },
+  } : {
+    title: `ซ่อน "${i.name}" ออกจากรายการ?`,
+    html: `<p class="muted small">${esc(i.code)} · ${esc(used)} จึงลบถาวรไม่ได้ (ใบเบิกเก่า งบแผนก และรายงานยังต้องใช้ข้อมูลนี้)
+      <br>ระบบจะซ่อนออกจากหน้าพัสดุคงเหลือและหน้าเบิกแทน · ดูได้ที่ติ๊ก "แสดงที่ซ่อน" และเปิดกลับได้ที่ แก้ไข → เปิดใช้งาน</p>`,
+    ok: 'ซ่อนออกจากรายการ',
+    onOk: async () => {
+      await store.act('deleteItem', { id }, { done: () => ['ซ่อนพัสดุแล้ว', `${i.code} ${i.name} · ไม่แสดงในหน้าเบิกแล้ว`] });
+      closeModal();
+      refresh();
+    },
+  });
 }
 
 function showItem(id) {
@@ -1840,7 +1879,8 @@ function showItem(id) {
       ${isAdmin() ? `<span class="spacer"></span><button class="btn ok" data-stock="receive">รับเข้า</button>
         <button class="btn" data-stock="adjust">แก้ยอด / ตรวจนับ</button>
         <button class="btn" data-stock="lost">ตัดชำรุด</button>
-        <button class="btn" id="i-edit">แก้ไข</button>` : ''}
+        <button class="btn" id="i-edit">แก้ไข</button>
+        ${delItemBtn(i, true)}` : ''}
     </div>
     ${isAdmin() ? `<h4>ประวัติสต็อก</h4>
     <div class="sub-card table-wrap"><table>
@@ -1854,6 +1894,7 @@ function showItem(id) {
   bindRowClicks(body);
   if (isAdmin()) {
     $('#i-edit', body).addEventListener('click', () => itemForm(i));
+    $('[data-del-item]', body)?.addEventListener('click', () => deleteItemAsk(i.id));
     $$('[data-stock]', body).forEach((b) => b.addEventListener('click', () => stockForm(i, b.dataset.stock)));
     body.addEventListener('click', (e) => { const b = e.target.closest('[data-receipt]'); if (b) receiptForm(Number(b.dataset.receipt), () => showItem(id)); });
   }
