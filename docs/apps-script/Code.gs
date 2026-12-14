@@ -17,6 +17,31 @@ function adminPin_() {
   try { return PropertiesService.getScriptProperties().getProperty('ADMIN_PIN') || ADMIN_PIN; } catch (e) { return ADMIN_PIN; }
 }
 
+// บัญชีเจ้าหน้าที่ (ชื่อผู้ใช้ + PIN): เก็บใน Script Properties ชื่อ STAFF_ACCOUNTS (ไม่อยู่ในชีต · เก็บเฉพาะ hash ของรหัส)
+// เพิ่ม/ลบบัญชีในเว็บ: ตั้งค่า → บัญชีเจ้าหน้าที่ (ผู้ใช้ admin + ADMIN_PIN)
+function staffAccounts_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('STAFF_ACCOUNTS') || '[]'); } catch (e) { return []; }
+}
+function saveStaffAccounts_(accounts) {
+  PropertiesService.getScriptProperties().setProperty('STAFF_ACCOUNTS', JSON.stringify(accounts));
+}
+// ใส่รหัสผิดเกิน 10 ครั้งใน 15 นาที (ต่อชื่อผู้ใช้) = พักไว้ก่อน กันการสุ่มรหัส
+var LOGIN_FAIL_MAX = 10;
+// ผู้ใช้ที่ส่งคำขอนี้: { username, name, master } หรือ null (ผู้ใช้ทั่วไป / รหัสผิด)
+// ไม่ส่งชื่อผู้ใช้มา (เว็บเวอร์ชันก่อน / LINE) = ผู้ดูแลระบบ admin
+function whoIs_(body) {
+  var pin = String(body.pin || '');
+  if (!pin) return null;
+  var user = String(body.user || '').trim().toLowerCase() || BorrowCore.MASTER_USER;
+  var c = cache_();
+  var key = 'login-fail:' + user;
+  var fails = Number((c && c.get(key)) || 0);
+  if (fails >= LOGIN_FAIL_MAX) throw new Error('ใส่รหัสผิดหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่ (หรือให้ผู้ดูแลระบบช่วย)');
+  var who = BorrowCore.staffLogin(staffAccounts_(), user, pin, adminPin_());
+  if (!who && c) try { c.put(key, String(fails + 1), 900); } catch (e) { /* ignore */ }
+  return who;
+}
+
 // ชื่อแท็บคงไว้ตามเวอร์ชันก่อน เพื่อให้ชีตที่ใช้งานอยู่แล้วอ่านต่อได้
 var SHEET_NAMES = {
   items: 'อุปกรณ์',
@@ -213,7 +238,11 @@ function doPost(e) {
 
 function handle_(body) {
   var t0 = Date.now();
-  var isAdmin = String(body.pin || '') === adminPin_();
+  var who;
+  try { who = whoIs_(body); } catch (err) { return json_({ ok: false, error: err.message }); }
+  var isAdmin = !!who;
+  // จัดการบัญชีเจ้าหน้าที่: อยู่ใน Script Properties ไม่ต้องอ่าน/เขียนชีต
+  if (BorrowCore.STAFF_ACTIONS.indexOf(body.action) >= 0) return staffAction_(body, who);
   if (body.action === 'load' && !isAdmin) {
     var c = cache_();
     var hit = c && c.get(PUBLIC_CACHE_KEY);
@@ -233,7 +262,7 @@ function handle_(body) {
     var result = null;
     if (!readOnly) {
       t = Date.now();
-      result = BorrowCore.run(db, body.action, body.payload, { isAdmin: isAdmin });
+      result = BorrowCore.run(db, body.action, body.payload, { isAdmin: isAdmin, user: who ? who.name : '' });
       ms.run = Date.now() - t;
       t = Date.now();
       saveDb_(db);
@@ -242,7 +271,9 @@ function handle_(body) {
       // บันทึกเสร็จแล้ว ปล่อยคิวให้คำขออื่นก่อน แล้วค่อยส่งแจ้งเตือน LINE (ไม่ให้คนอื่นต้องรอ LINE)
       if (lock) { lock.releaseLock(); lock = null; }
       // แจ้งเตือน LINE OA (ถ้าตั้งไว้ · ติดตั้งแบบแยกไฟล์โดยไม่มี Line.gs = ข้ามไป)
-      if (body.action === 'createRequest' && typeof lineOnRequest_ === 'function') { t = Date.now(); lineOnRequest_(db, result); ms.line = Date.now() - t; }
+      // ใบเบิกที่เจ้าหน้าที่ลงย้อนหลัง ไม่ต้องแจ้งเตือน
+      var slip = body.action === 'createRequest' ? BorrowCore.byId(db.requests, result) : null;
+      if (slip && slip.created_at.slice(0, 10) >= BorrowCore.ymd(new Date()) && typeof lineOnRequest_ === 'function') { t = Date.now(); lineOnRequest_(db, result); ms.line = Date.now() - t; }
     } else if (body.action === 'checkPin') {
       result = BorrowCore.run(db, 'checkPin', null, { isAdmin: isAdmin });
     } else {
@@ -251,6 +282,7 @@ function handle_(body) {
     // ประวัติการเบิกส่งให้เฉพาะเจ้าหน้าที่ (มี PIN) ผู้ใช้ทั่วไปได้เฉพาะสต็อกและใบที่เพิ่งส่ง
     var state = isAdmin ? db : BorrowCore.publicView(db, body.action === 'createRequest' ? result : 0);
     var out = { ok: true, result: result, state: state };
+    if (who) out.me = who; // ชื่อเจ้าหน้าที่ที่เข้าสู่ระบบ (แสดงมุมขวาบน)
     // ลิงก์ชีตและสถานะ LINE ให้เจ้าหน้าที่เท่านั้น (หน้า Google Sheet บนเว็บ) · ส่งเฉพาะตอนโหลดข้อมูล ไม่ต้องทำทุกครั้งที่บันทึก
     if (isAdmin && readOnly) {
       var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -264,6 +296,22 @@ function handle_(body) {
     return json_({ ok: false, error: err.message });
   } finally {
     if (lock) lock.releaseLock();
+  }
+}
+
+function staffAction_(body, who) {
+  if (!who) return json_({ ok: false, error: 'รหัส PIN เจ้าหน้าที่ไม่ถูกต้อง' });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var accounts = staffAccounts_();
+    var result = BorrowCore.staffRun(accounts, body.action, body.payload, who, { now: new Date(), salt: Utilities.getUuid() });
+    if (body.action !== 'listStaff') saveStaffAccounts_(accounts);
+    return json_({ ok: true, result: result, me: who });
+  } catch (err) {
+    return json_({ ok: false, error: err.message });
+  } finally {
+    lock.releaseLock();
   }
 }
 

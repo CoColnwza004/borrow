@@ -28,6 +28,9 @@ const { STATUS, MOVE } = BorrowCore;
 const state = {
   db: null,
   pin: sessionStorage.getItem('pin') || '',
+  // ชื่อผู้ใช้ของเจ้าหน้าที่ (บัญชีแยกรายคน) · me = { username, name, master } ที่ Apps Script ตรวจแล้ว
+  user: ssGet('user'),
+  me: (() => { try { return JSON.parse(ssGet('me') || 'null'); } catch { return null; } })(),
   // ฟอร์มเบิก: จำนวนที่เลือกต่อพัสดุ { [item_id]: qty }
   picks: {},
 };
@@ -78,6 +81,9 @@ const TOAST_IC = {
   err: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z"/></svg>',
 };
 const ICON = {
+  user: '<svg viewBox="0 0 24 24"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7Z"/></svg>',
+  warn: '<svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21Zm12-3h-2v-2h2v2Zm0-4h-2v-4h2v4Z"/></svg>',
   truck: '<svg viewBox="0 0 24 24"><path d="M20 8h-3V4H3a2 2 0 0 0-2 2v11h2a3 3 0 0 0 6 0h6a3 3 0 0 0 6 0h2v-5l-3-4ZM6 18.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm13.5-9 1.96 2.5H17V9.5h2.5ZM18 18.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg>',
   tv: '<svg viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 14H3V5h18v12Z"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.2 15.2 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2Z"/></svg>',
@@ -111,7 +117,7 @@ async function remote(action, payload) {
     res = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // text/plain เพื่อไม่ให้ติด CORS preflight
-      body: JSON.stringify({ action, payload, pin: state.pin }),
+      body: JSON.stringify({ action, payload, pin: state.pin, user: state.user }),
     });
   } catch {
     // Google ส่งหน้าเข้าสู่ระบบแทนข้อมูล (สิทธิ์ไม่ใช่ Anyone) หรืออินเทอร์เน็ตหลุด
@@ -133,6 +139,7 @@ async function remote(action, payload) {
   }
   if (data.ms) timings[action === 'load' || action === 'checkPin' ? 'load' : 'save'] = { ...data.ms, all: Math.round(performance.now() - t0), action, at: new Date() };
   if (data.sheet) state.sheet = data.sheet; // ลิงก์ Google Sheet ส่งมาเฉพาะคำขอที่มี PIN เจ้าหน้าที่
+  if (data.me) setMe(data.me);
   if (data.line) state.line = data.line; // สถานะแจ้งเตือน LINE OA (เจ้าหน้าที่)
   // Apps Script เวอร์ชันเก่า (ก่อนมีแท็บหน่วยนับ / สถานที่เก็บ / ราคา) ส่งข้อมูลเจ้าหน้าที่มาโดยไม่มี units
   if (state.pin && data.state) { state.oldServer = !('units' in data.state); state.noBudget = !('budgets' in data.state); }
@@ -167,7 +174,24 @@ function demoSave(db) {
 
 // โหมดทดลอง: demoDb = ข้อมูลเต็ม ส่วน state.db = สิ่งที่ผู้ใช้คนนี้เห็น (เหมือนที่ Apps Script ส่งมา)
 let demoDb = null;
-const demoView = (keep) => structuredClone(state.pin === DEMO_PIN ? demoDb : BorrowCore.publicView(demoDb, keep));
+// บัญชีเจ้าหน้าที่ของโหมดทดลอง (เก็บในเบราว์เซอร์นี้) · admin ใช้รหัส 1234
+const DEMO_STAFF_KEY = 'supply-demo-staff-v1';
+const demoStaff = () => { try { return JSON.parse(lsGet(DEMO_STAFF_KEY) || '[]'); } catch { return []; } };
+const demoWho = () => BorrowCore.staffLogin(demoStaff(), state.user || BorrowCore.MASTER_USER, state.pin, DEMO_PIN);
+const demoView = (keep) => structuredClone(demoWho() ? demoDb : BorrowCore.publicView(demoDb, keep));
+function setMe(me) {
+  state.me = me;
+  ssSet('me', JSON.stringify(me));
+}
+// ออกจากโหมดเจ้าหน้าที่ (กดออก / รหัสถูกเปลี่ยน)
+function clearLogin() {
+  state.pin = '';
+  state.user = '';
+  state.me = null;
+  sessionStorage.removeItem('pin');
+  ssDel('user');
+  ssDel('me');
+}
 
 const store = {
   async load() {
@@ -198,15 +222,26 @@ const store = {
     }
   },
   async run(action, payload) {
+    // บัญชีเจ้าหน้าที่: ไม่ได้อยู่ในชีต ข้อมูลพัสดุไม่เปลี่ยน
+    const staff = BorrowCore.STAFF_ACTIONS.includes(action);
     if (DEMO) {
+      const who = demoWho();
+      if (who) setMe(who);
+      if (staff) {
+        const acc = demoStaff();
+        const out = BorrowCore.staffRun(acc, action, payload, who, { now: new Date(), salt: crypto.randomUUID?.() || String(Math.random()).slice(2) });
+        lsSet(DEMO_STAFF_KEY, JSON.stringify(acc));
+        return out;
+      }
       const db = structuredClone(demoDb); // ถ้า error กลางทาง ข้อมูลเดิมไม่เสีย
-      const result = BorrowCore.run(db, action, payload, { isAdmin: state.pin === DEMO_PIN });
+      const result = BorrowCore.run(db, action, payload, { isAdmin: !!who, user: who?.name || '' });
       demoDb = db;
       demoSave(db);
       state.db = demoView(action === 'createRequest' ? result : 0);
       return result;
     }
     const data = await remote(action, payload);
+    if (staff) return data.result;
     state.db = BorrowCore.normalize(data.state);
     state.syncedAt = new Date();
     if (state.pin) rememberDb(); // ผู้ใช้ทั่วไป: ไม่เก็บใบเบิกที่มีชื่อผู้เบิกไว้ในเครื่อง
@@ -525,7 +560,7 @@ function testBanner() {
   const built = BUILD.builtAt ? new Date(BUILD.builtAt).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const ver = [BUILD.commit && 'รุ่น ' + BUILD.commit, built && 'อัปเดต ' + built].filter(Boolean).join(' · ');
   return `<div class="banner test-banner"><b>เว็บทดสอบ</b> ${ver ? `<span class="test-ver">${esc(ver)}</span>` : ''}
-    <span>${DEMO ? 'ลองเบิก/ดาวน์โหลด PDF ได้เต็มที่ ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น <b>ไม่เข้า Google Sheet จริง</b> · หน้าเจ้าหน้าที่พัสดุใช้ PIN 1234'
+    <span>${DEMO ? 'ลองเบิก/ดาวน์โหลด PDF ได้เต็มที่ ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น <b>ไม่เข้า Google Sheet จริง</b> · หน้าเจ้าหน้าที่พัสดุใช้ชื่อผู้ใช้ admin รหัส 1234'
       : 'ข้อมูลบันทึกลง <b>Google Sheet สำหรับทดสอบ</b> ไม่ใช่ชีตจริง'}</span></div>`;
 }
 
@@ -533,17 +568,16 @@ function renderMode() {
   if (TEST_SITE && !$('.test-badge')) $('.brand').insertAdjacentHTML('beforeend', '<span class="test-badge">ทดสอบ</span>');
   const btn = $('#btn-admin');
   // จอแคบมาก (≤ 360px) ปุ่มเหลือแค่ "ออก"
-  btn.innerHTML = isAdmin() ? '<span class="adm-long">เจ้าหน้าที่พัสดุ · </span>ออก' : 'เจ้าหน้าที่พัสดุ';
+  btn.innerHTML = isAdmin() ? `<span class="adm-long">${state.me?.name ? `${ICON.user}${esc(state.me.name)}` : 'เจ้าหน้าที่พัสดุ'} · </span>ออก` : 'เจ้าหน้าที่พัสดุ';
   btn.classList.toggle('on', isAdmin());
-  btn.title = isAdmin() ? 'ออกจากโหมดเจ้าหน้าที่พัสดุ' : 'เข้าสู่โหมดเจ้าหน้าที่พัสดุ';
+  btn.title = isAdmin() ? `ออกจากระบบ${state.me ? ` (${state.me.name} · ${state.me.username})` : ''}` : 'เข้าสู่โหมดเจ้าหน้าที่พัสดุ';
   if (!isAdmin()) $('#btn-bell').hidden = true;
 }
 
 $('#btn-admin').addEventListener('click', safe(async () => {
   if (isAdmin()) {
-    state.pin = '';
+    clearLogin();
     state.sheet = null;
-    sessionStorage.removeItem('pin');
     ssDel(ADMIN_CACHE_KEY);
     renderMode();
     await store.load();
@@ -560,7 +594,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ถูก → หน้าใส่รหัสหายไป → ป๊อปอัป "กำลังเข้าสู่ระบบ" → "เข้าสู่ระบบสำเร็จ" · ผิด → เปิดหน้าใส่รหัสใหม่ จุดสั่น + แจ้งว่ารหัสไม่ถูกต้อง
 const PIN_LENGTH = Math.max(1, Math.min(12, Number(CONFIG.PIN_LENGTH) || 4));
 const PIN_KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'], ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ']];
-function pinForm(error = '') {
+function pinForm(error = '', user = '') {
   $('dialog.passcode')?.remove();
   const d = document.createElement('dialog');
   d.className = 'passcode';
@@ -569,8 +603,10 @@ function pinForm(error = '') {
   d.innerHTML = `
     <div class="pc-top">
       <span class="pc-lock" aria-hidden="true">${ICON.lock}</span>
-      <h2>ใส่รหัสเจ้าหน้าที่พัสดุ</h2>
-      <p class="pc-msg${error ? ' err' : ''}" role="alert">${error ? esc(error) : DEMO ? 'โหมดทดลอง: รหัส 1234' : 'สำหรับรับเข้า ตรวจนับ และจัดการพัสดุ'}</p>
+      <h2>เข้าสู่ระบบเจ้าหน้าที่พัสดุ</h2>
+      <p class="pc-msg${error ? ' err' : ''}" role="alert">${error ? esc(error) : DEMO ? 'โหมดทดลอง: ชื่อผู้ใช้ admin รหัส 1234' : 'ใส่ชื่อผู้ใช้ แล้วกดรหัส PIN'}</p>
+      <label class="pc-user">${ICON.user}<input id="pc-user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next"
+        placeholder="ชื่อผู้ใช้ (username)" aria-label="ชื่อผู้ใช้" value="${esc(user || lsGet('last-user'))}"></label>
       <div class="pc-dots${error ? ' shake' : ''}" aria-hidden="true">${'<i></i>'.repeat(PIN_LENGTH)}</div>
       <span class="vh" aria-live="polite" id="pc-count"></span>
     </div>
@@ -585,6 +621,7 @@ function pinForm(error = '') {
   let busy = false;
   const dots = $$('.pc-dots i', d);
   const right = $('[data-right]', d);
+  const userIn = $('#pc-user', d);
   const draw = () => {
     dots.forEach((x, i) => x.classList.toggle('on', i < pin.length));
     right.textContent = pin ? 'ลบ' : 'ยกเลิก';
@@ -608,37 +645,54 @@ function pinForm(error = '') {
     pin += k;
     draw();
     if (pin.length === PIN_LENGTH) {
+      const u = userIn.value.trim().toLowerCase();
+      if (!u) {
+        // ยังไม่ได้ใส่ชื่อผู้ใช้: ล้างรหัส ให้ใส่ชื่อก่อน
+        pin = '';
+        draw();
+        const msg = $('.pc-msg', d);
+        msg.textContent = 'กรุณาใส่ชื่อผู้ใช้ก่อน แล้วกดรหัสอีกครั้ง';
+        msg.classList.add('err');
+        userIn.focus();
+        return;
+      }
       busy = true;
       // ให้เห็นจุดสุดท้ายเต็มก่อนหน้าใส่รหัสหายไป
-      setTimeout(() => close(() => login(pin)), motionOK() ? 160 : 0);
+      setTimeout(() => close(() => login(pin, u)), motionOK() ? 160 : 0);
     }
   };
   const back = () => { if (busy) return; if (pin) { pin = pin.slice(0, -1); draw(); } else close(); };
   $$('.pc-key', d).forEach((b) => b.addEventListener('click', () => press(b.dataset.k)));
   right.addEventListener('click', back);
   d.addEventListener('keydown', (e) => {
+    // พิมพ์ในช่องชื่อผู้ใช้: Enter = ไปกดรหัส
+    if (e.target === userIn) { if (e.key === 'Enter') { e.preventDefault(); d.focus(); } return; }
     if (/^\d$/.test(e.key)) { e.preventDefault(); flash(e.key); press(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); back(); }
   });
   d.addEventListener('cancel', (e) => { e.preventDefault(); if (!busy) close(); });
   draw();
   d.showModal();
-  d.focus();
+  if (userIn.value) d.focus(); else userIn.focus();
   if (error && motionOK()) navigator.vibrate?.([70, 50, 70]);
 }
 
-async function login(pin) {
+async function login(pin, user) {
   const hud = loginHud();
   state.pin = pin;
+  state.user = user;
   try {
     // แสดง "กำลังเข้าสู่ระบบ" อย่างน้อยครู่หนึ่ง ไม่ให้กะพริบหายเร็วเกินไป
     await Promise.all([store.act('checkPin', undefined, { quiet: true }), sleep(700)]);
   } catch (err) {
-    state.pin = '';
-    await hud.fail(/PIN/.test(err.message) ? 'รหัสไม่ถูกต้อง ลองอีกครั้ง' : err.message);
-    pinForm(/PIN/.test(err.message) ? 'รหัสไม่ถูกต้อง ลองอีกครั้ง' : err.message);
+    clearLogin();
+    const msg = /PIN/.test(err.message) ? 'ชื่อผู้ใช้หรือรหัสไม่ถูกต้อง ลองอีกครั้ง' : err.message;
+    await hud.fail(msg);
+    pinForm(msg, user);
     return;
   }
   sessionStorage.setItem('pin', state.pin);
+  ssSet('user', user);
+  lsSet('last-user', user);
   renderMode();
   route();
   hud.success();
@@ -716,7 +770,7 @@ function loginHud() {
   const hud = progressHud('กำลังเข้าสู่ระบบ', 'กำลังตรวจสอบรหัส PIN…');
   return {
     success() {
-      hud.success('เข้าสู่ระบบสำเร็จ', 'ยินดีต้อนรับ เจ้าหน้าที่พัสดุ', {
+      hud.success('เข้าสู่ระบบสำเร็จ', `ยินดีต้อนรับ ${state.me?.name || 'เจ้าหน้าที่พัสดุ'}`, {
         ms: 5000,
         html: `<div class="hud-tags"><span>พัสดุคงเหลือ</span><span>ประวัติเบิก</span><span>ภาพรวม</span><span>Google Sheet</span><span>ตั้งค่า</span></div>
           <p class="hud-hint">${$('#nav-bar').classList.contains('compact') ? 'เปิดเมนูเจ้าหน้าที่พัสดุได้ที่ปุ่ม ☰ มุมขวาบน' : 'เมนูเจ้าหน้าที่พัสดุอยู่ที่แถบด้านบน'}</p>`,
@@ -1159,6 +1213,8 @@ function renderRequestForm(page) {
   // มาจากปุ่ม "เบิก" ในหน้าพัสดุคงเหลือ: เลือกรายการนั้นไว้ให้
   const pre = itemById(params.get('item'));
   if (pre && pre.active && !state.picks[pre.id]) state.picks[pre.id] = 1;
+  // มาจาก "เพิ่มประวัติย้อนหลัง → เบิกย้อนหลัง" ของหน้าพัสดุ: เปิดช่องวันที่ไว้ให้
+  const backDate = isAdmin() && /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') ? params.get('date') : '';
   if (params.toString()) history.replaceState(null, '', '#/request');
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -1180,6 +1236,8 @@ function renderRequestForm(page) {
             null, lsGet('last-dept'))}
           <label class="field full" id="rf-note">หมายเหตุ <span class="hint">(ไม่บังคับ)</span>
             <input name="note" placeholder="เช่น ใช้ทดแทนชั่วคราวระหว่างรอของ"></label>
+          ${isAdmin() ? `<label class="field full rf-date">วันที่เบิก <span class="hint">(เจ้าหน้าที่ · ลงใบเบิกย้อนหลังได้)</span>${dateInput('date', backDate || today())}
+            <span class="hint warn-t" id="rf-back" hidden>ลงย้อนหลัง: ใบนี้นับในรายงาน/งบของวันที่นี้ · เลขที่ใบเบิกตามปีของวันที่นี้ · ไม่แจ้งเตือน LINE</span></label>` : ''}
         </div>
         <div class="slip-items" id="rf-slip" aria-live="polite"></div>
         <div class="checkout">
@@ -1208,6 +1266,11 @@ function renderRequestForm(page) {
     </form>`);
 
   const form = $('#rf');
+  // วันที่เบิกย้อนหลัง: บอกว่าเป็นใบย้อนหลัง
+  const drawBack = () => { const d = form.date && parseThDate(form.date.value); $('#rf-back').hidden = !(d && d < today()); };
+  form.date?.addEventListener('input', drawBack);
+  if (form.date) drawBack();
+  if (backDate) setTimeout(() => form.date?.focus(), 300);
   // เปลี่ยนแผนก → แสดงชื่อหัวหน้าแผนกนั้น (ระบบใส่ให้ตอนบันทึก)
   form.department.addEventListener('change', () => { $('#rf-head').innerHTML = headNote(form.department.value); });
   const navH = () => $('#nav-bar').offsetHeight;
@@ -1428,6 +1491,13 @@ function renderRequestForm(page) {
     data.borrower_name = `${data.first_name} ${data.last_name}`;
     if (!data.department) { flag(form.department); throw new Error('กรุณาเลือกแผนก'); }
     data.head_name = deptHead(data.department);
+    delete data.date;
+    if (form.date) {
+      const d = dateValue(form.date, 'วันที่เบิก');
+      if (!d) { flag(form.date); throw new Error('กรุณาใส่วันที่เบิก'); }
+      if (d > today()) { flag(form.date); throw new Error('วันที่เบิกต้องไม่เกินวันนี้'); }
+      if (d < today()) data.date = d;
+    }
     const items = Object.entries(state.picks).map(([item_id, qty]) => ({ item_id: Number(item_id), qty }));
     if (!items.length) throw new Error('กรุณาเลือกพัสดุอย่างน้อย 1 รายการ');
     primeSound();
@@ -1456,6 +1526,7 @@ function renderRequestForm(page) {
       state.picks = {};
       lastSnapshot = JSON.stringify(state.db);
       form.note.value = '';
+      if (form.date) { form.date.value = thDate(today()); drawBack(); }
       $('#rf-q').value = '';
       drawList();
       showSuccess(id);
@@ -1493,6 +1564,7 @@ function confirmWithdraw(data, items, onOk) {
     cancel: 'กลับไปแก้ไข',
     ok: 'ยืนยันเบิก',
     html: `<p class="wd-who"><b>${esc(data.borrower_name.trim())}</b> · ${esc(deptFull(data.department))}${data.head_name ? `<br><span class="muted small">หัวหน้าแผนก (ผู้เบิกในใบเบิก): ${esc(data.head_name)}</span>` : ''}</p>
+      ${data.date ? `<p class="hint warn-t">${ICON.clock} ลงใบเบิกย้อนหลัง วันที่ <b>${thDate(data.date)}</b> · นับในรายงานของวันที่นี้</p>` : ''}
       <div class="wd-lines"><table>
         <thead><tr><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">รวม (บาท)</th></tr></thead>
         <tbody>${lines.map((l) => `<tr><td>${esc(l.name)}<div class="muted small">${esc(l.code)}${l.price ? ` · ${fmtMoney(l.price)} บาท / ${esc(l.unit)}` : ''}${l.neg ? ` · ${shortNote(l.short, l.unit)}` : ''}</div></td>
@@ -1880,6 +1952,7 @@ function showItem(id) {
         <button class="btn" data-stock="adjust">แก้ยอด / ตรวจนับ</button>
         <button class="btn" data-stock="lost">ตัดชำรุด</button>
         <button class="btn" id="i-edit">แก้ไข</button>
+        <button class="btn" id="i-back">${ICON.clock} เพิ่มประวัติย้อนหลัง</button>
         ${delItemBtn(i, true)}` : ''}
     </div>
     ${isAdmin() ? `<h4>ประวัติสต็อก</h4>
@@ -1887,17 +1960,66 @@ function showItem(id) {
       <thead><tr><th>วันเวลา</th><th>ประเภท</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th><th>อ้างอิง</th></tr></thead>
       <tbody>${moves.map((m) => `<tr><td>${fmtDateTime(m.created_at)}</td><td>${movePill(m)}</td>
         <td class="num">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td><td class="num">${fmtNum(m.available_after)}</td>
-        <td>${esc(m.request_no)} ${m.note ? `<div class="muted small">${esc(m.note)}</div>` : ''}${lotInfo(m)}${receiptEdit(m)}</td></tr>`).join('') ||
+        <td>${esc(m.request_no)} ${m.note ? `<div class="muted small">${esc(m.note)}</div>` : ''}${lotInfo(m)}${byLine(m)}${receiptEdit(m)}</td></tr>`).join('') ||
         '<tr><td colspan="5" class="empty">ไม่มี</td></tr>'}</tbody>
     </table></div>` : ''}`, { wide: isAdmin() });
   $$('[data-close]', body).forEach((a) => a.addEventListener('click', closeModal));
   bindRowClicks(body);
   if (isAdmin()) {
     $('#i-edit', body).addEventListener('click', () => itemForm(i));
+    $('#i-back', body).addEventListener('click', () => backfillMenu(i));
     $('[data-del-item]', body)?.addEventListener('click', () => deleteItemAsk(i.id));
     $$('[data-stock]', body).forEach((b) => b.addEventListener('click', () => stockForm(i, b.dataset.stock)));
     body.addEventListener('click', (e) => { const b = e.target.closest('[data-receipt]'); if (b) receiptForm(Number(b.dataset.receipt), () => showItem(id)); });
   }
+}
+
+// เพิ่มประวัติย้อนหลัง (พัสดุที่เพิ่งเพิ่มเข้าระบบทีหลัง): รับเข้าย้อนหลัง · ลงใบเบิกใหม่ย้อนหลัง · เพิ่มลงใบเบิกเดิม
+// ทุกแบบลงวันที่ตามที่เลือก รายงานรายเดือน/รายปี งบแผนก และยอดคงเหลือ ณ สิ้นเดือน นับตามวันที่นั้น
+function backfillMenu(i) {
+  const body = openModal(`เพิ่มประวัติย้อนหลัง · ${i.name}`, `
+    <p class="muted small">สำหรับพัสดุที่เพิ่มเข้าระบบทีหลัง แต่มีการรับเข้า/เบิกไปแล้วก่อนหน้านี้ · ลงตามวันที่จริง รายงานสรุปรายเดือนจะนับยอดเหล่านี้ในเดือนนั้นให้เอง</p>
+    <div class="bf-opts">
+      <button type="button" class="bf-opt" data-bf="receive"><b>${ICON.truck} รับเข้าย้อนหลัง</b><span>ใส่วันที่รับเข้าจริง บริษัท และเลขใบส่งของ</span></button>
+      <button type="button" class="bf-opt" data-bf="new"><b>${ICON.withdraw} ลงใบเบิกย้อนหลัง (ใบใหม่)</b><span>ใบเบิกที่ยังไม่มีในระบบ · เลือกวันที่เบิก ผู้เบิก และแผนก</span></button>
+      <button type="button" class="bf-opt" data-bf="add"><b>${ICON.doc} เพิ่มลงใบเบิกเดิม</b><span>ใบเบิกที่มีในระบบแล้วแต่ยังขาดพัสดุนี้ · สต็อกตัดลงวันที่ของใบนั้น</span></button>
+    </div>
+    <div class="actions"><button type="button" class="btn" data-back>กลับ</button></div>`);
+  $('[data-back]', body).addEventListener('click', () => showItem(i.id));
+  body.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-bf]');
+    if (!b) return;
+    if (b.dataset.bf === 'receive') stockForm(i, 'receive');
+    if (b.dataset.bf === 'new') {
+      if (!i.active) { toast('พัสดุนี้ซ่อนอยู่ — เปิดใช้งานก่อน (แก้ไข → เปิดใช้งาน) จึงจะลงใบเบิกได้', true); return; }
+      closeModal();
+      location.hash = `#/request?item=${i.id}&date=${today()}`;
+    }
+    if (b.dataset.bf === 'add') pickRequestFor(i);
+  });
+}
+// เลือกใบเบิกเดิมที่จะเพิ่มพัสดุนี้ลงไป (ค้นหาเลขที่ ผู้เบิก แผนก)
+function pickRequestFor(i) {
+  const body = openModal(`เลือกใบเบิกที่จะเพิ่ม "${i.name}"`, `
+    <div class="toolbar"><div class="search">${ICON.search}<input type="search" id="pr-q" placeholder="ค้นหาเลขที่ ชื่อผู้เบิก แผนก หรือวันที่ เช่น 3/11/2569" autocomplete="off"></div></div>
+    <ul class="pr-list" id="pr-list"></ul>
+    <div class="actions"><button type="button" class="btn" data-back>กลับ</button></div>`, { wide: true });
+  const draw = () => {
+    const q = $('#pr-q', body).value.trim().toLowerCase();
+    const list = requestsView().filter((r) => !q || [r.request_no, r.borrower_name, r.department, thDate(r.created_at.slice(0, 10))].some((v) => String(v || '').toLowerCase().includes(q))).slice(0, 60);
+    $('#pr-list', body).innerHTML = list.map((r) => `<li><button type="button" data-req="${r.id}">
+      <span><b>${esc(r.request_no)}</b> <span class="muted small">${fmtDateTime(r.created_at)}</span><span class="muted small pr-who">${esc(r.borrower_name)} · ${esc(r.department)} · ${fmtNum(r.items.length)} รายการ</span></span>
+      ${r.items.some((l) => l.item_id === i.id) ? '<span class="pill">มีพัสดุนี้แล้ว</span>' : '<span class="er-plus">เลือก</span>'}</button></li>`).join('') || '<li class="empty">ไม่พบใบเบิก</li>';
+  };
+  $('#pr-q', body).addEventListener('input', draw);
+  $('[data-back]', body).addEventListener('click', () => backfillMenu(i));
+  $('#pr-list', body).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-req]');
+    const r = b && requestsView().find((x) => x.id === Number(b.dataset.req));
+    if (r) editRequestForm(r, { add: i.id });
+  });
+  draw();
+  $('#pr-q', body).focus();
 }
 
 // ช่องเลือกจากรายการ (บริษัท หน่วยนับ สถานที่เก็บ): เลือก "+ เพิ่ม…ใหม่" แล้วพิมพ์ชื่อ บันทึกลงแท็บใน Google Sheet ทันที
@@ -1908,7 +2030,8 @@ const MASTER_UI = {
   locations: { label: 'สถานที่เก็บ', placeholder: 'เช่น ตู้ A ชั้น 2' },
 };
 function masterOptions(table, selected, blank) {
-  const names = (state.db[table] || []).map((x) => x.name);
+  // บริษัทที่ลบแล้ว (ซ่อนไว้เพราะมีประวัติ) ไม่แสดงในตัวเลือก
+  const names = (state.db[table] || []).filter((x) => x.active !== 0).map((x) => x.name);
   if (selected && !names.includes(selected)) names.push(selected); // ค่าเดิมที่ไม่อยู่ในรายการแล้ว
   return (blank ? `<option value="">${esc(blank)}</option>` : '') +
     names.map((n) => `<option ${n === selected ? 'selected' : ''}>${esc(n)}</option>`).join('') +
@@ -1982,6 +2105,9 @@ function lotData(form) {
   }
   return out;
 }
+// ชื่อเจ้าหน้าที่ที่บันทึกรายการ (ข้อมูลก่อนมีบัญชีเจ้าหน้าที่ไม่มีชื่อ)
+const byTag = (name, label = 'โดย') => (name ? `<span class="by-tag">${ICON.user}${label} ${esc(name)}</span>` : '');
+const byLine = (m) => (m.by ? `<div class="muted small">${byTag(m.by, m.type === 'receive' ? 'รับเข้าโดย' : 'บันทึกโดย')}</div>` : '');
 // บริษัท · เลขใบส่งของ · วันหมดอายุ ของรายการรับเข้า (แสดงใต้ประวัติสต็อก)
 function lotInfo(m) {
   // รับเข้าที่ไม่ใช่การรับจากบริษัท (ยอดยกมา / คืนของ / ลงซ้ำ) ไม่นับในรายงานรับเข้าและช่อง "รับ" ของรายงานบัญชีวัสดุ
@@ -1996,6 +2122,65 @@ const OLD_SERVER_MSG = 'Apps Script ยังเป็นเวอร์ชั�
 const oldServerNote = () => (state.oldServer ? `<p class="banner full">${OLD_SERVER_MSG}</p>` : '');
 const priceText = (i) => (i.price > 0 ? `${fmtMoney(i.price)} บาท / ${esc(i.unit)}` : '-');
 
+// ===================== กันลงซ้ำ: ชื่อพัสดุคล้ายของเดิม · รับเข้าจำนวนเดิมในเวลาใกล้กัน =====================
+// พบชื่อคล้าย: ถามว่าจะใช้รายการเดิมหรือเพิ่มใหม่ → 'new' | id ของรายการเดิม | null (ยกเลิก)
+function askSimilar(name, excludeId = 0) {
+  const list = BorrowCore.similarItems(state.db, name, excludeId);
+  if (!list.length) return Promise.resolve('new');
+  return new Promise((resolve) => {
+    $('dialog.ask')?.remove();
+    const d = document.createElement('dialog');
+    d.className = 'ask confirm sim-ask';
+    d.setAttribute('aria-labelledby', 'sim-t');
+    d.innerHTML = `
+      <span class="ask-ic warn" aria-hidden="true">${ICON.warn}</span>
+      <h3 id="sim-t">มีพัสดุชื่อคล้ายกันอยู่แล้ว</h3>
+      <p>กำลังเพิ่ม <b>"${esc(name.trim())}"</b> · จะใช้รายการเดิมที่มีอยู่ หรือเพิ่มเป็นรายการใหม่?</p>
+      <ul class="sim-list">${list.map((x) => `<li><button type="button" data-use="${x.id}">
+        <span><b>${esc(x.name)}</b><span class="muted small">${esc(x.code)}${x.category ? ' · ' + esc(x.category) : ''} · คงเหลือ ${fmtNum(x.available_qty)} ${esc(x.unit)}${x.active ? '' : ' · <em>ซ่อนอยู่</em>'}</span></span>
+        <span class="sim-use">ใช้อันเดิมนี้</span></button></li>`).join('')}</ul>
+      <div class="ask-actions">
+        <button type="button" class="btn lg" data-c="no">ยกเลิก</button>
+        <button type="button" class="btn primary lg" data-c="new">เพิ่มเป็นรายการใหม่</button>
+      </div>`;
+    document.body.append(d);
+    const done = (v) => {
+      resolve(v);
+      if (!motionOK()) { d.close(); d.remove(); return; }
+      d.classList.add('closing');
+      setTimeout(() => { d.close(); d.remove(); }, 180);
+    };
+    $('[data-c="no"]', d).addEventListener('click', () => done(null));
+    $('[data-c="new"]', d).addEventListener('click', () => done('new'));
+    d.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+    $$('[data-use]', d).forEach((b) => b.addEventListener('click', () => done(Number(b.dataset.use))));
+    d.showModal();
+    $('[data-use]', d).focus();
+  });
+}
+// รับเข้าที่อาจลงซ้ำ (พัสดุเดียวกัน จำนวนเท่ากัน ห่างกันไม่เกิน 3 วัน หรือเลขใบส่งของเดียวกัน): ให้ยืนยันก่อน → true = บันทึกต่อ
+// rows = [{ item, qty, date, delivery_no }]
+function askNearReceipts(rows) {
+  const found = rows.map((r) => ({ ...r, hits: BorrowCore.nearReceipts(state.db, { item_id: r.item.id, qty: r.qty, date: r.date || today(), delivery_no: r.delivery_no }) }))
+    .filter((r) => r.hits.length);
+  if (!found.length) return Promise.resolve(true);
+  const why = (r, m) => (r.delivery_no && m.delivery_no === r.delivery_no && !BorrowCore.isTempDelivery(r.delivery_no) ? 'เลขใบส่งของเดียวกัน'
+    : `จำนวนเท่ากัน${m.created_at.slice(0, 10) === (r.date || today()) ? ' วันเดียวกัน' : ` ห่าง ${fmtNum(Math.round(Math.abs(new Date(m.created_at.slice(0, 10)) - new Date(r.date || today())) / 864e5))} วัน`}`);
+  return new Promise((resolve) => confirmBox({
+    title: 'อาจรับเข้าซ้ำ — ยืนยันรับเข้าใช่ไหม?',
+    tone: 'warn',
+    icon: ICON.warn,
+    cls: 'near-ask',
+    ok: 'ยืนยันรับเข้า',
+    cancel: 'ยกเลิก กลับไปตรวจ',
+    html: `<p class="muted small">พบประวัติรับเข้าที่ใกล้กันมาก ตรวจว่าไม่ได้ลงใบเดียวกันซ้ำ</p>
+      <ul class="near-list">${found.map((r) => `<li><b>${esc(r.item.name)}</b> <span class="muted small">กำลังรับเข้า ${fmtNum(r.qty)} ${esc(r.item.unit)} · ${thDate(r.date || today())}</span>
+        <ul>${r.hits.map((m) => `<li><span class="pill low">${esc(why(r, m))}</span> ${fmtDateTime(m.created_at)} รับเข้า <b>${fmtNum(m.qty)}</b> ${esc(r.item.unit)}${m.delivery_no ? ` · ใบส่งของ ${esc(m.delivery_no)}` : ''}${m.supplier ? ` · ${esc(m.supplier)}` : ''}${m.by ? ` · โดย ${esc(m.by)}` : ''}</li>`).join('')}</ul></li>`).join('')}</ul>`,
+    onOk: async () => resolve(true),
+    onCancel: () => resolve(false),
+  }));
+}
+
 function itemForm(item) {
   // พัสดุใหม่: ระบบตั้งรหัสถัดไปให้เอง (เช่น NSO-302) เจ้าหน้าที่ไม่ต้องกรอก
   const nextCode = BorrowCore.nextItemCode(state.db.items);
@@ -2007,7 +2192,8 @@ function itemForm(item) {
         ? `<label class="field">รหัสพัสดุ <span class="req">*</span><input name="code" required value="${esc(item.code)}"></label>`
         : `<label class="field">รหัสพัสดุ <span class="hint">(ระบบตั้งให้อัตโนมัติ)</span><input value="${esc(nextCode)}" readonly class="auto-code" tabindex="-1" aria-readonly="true"></label>`}
       <label class="field">หมวดหมู่<select name="category">${options(state.db.categories, item?.category, '- ไม่ระบุ -')}</select></label>
-      <label class="field full">ชื่อพัสดุ <span class="req">*</span><input name="name" required value="${esc(item?.name)}"></label>
+      <label class="field full">ชื่อพัสดุ <span class="req">*</span><input name="name" required value="${esc(item?.name)}" autocomplete="off">
+        <span class="hint warn-t sim-hint" id="sim-hint" hidden></span></label>
       ${masterField('units', 'unit', { label: 'หน่วยนับ', selected: unit, cls: '' })}
       <label class="field">ราคาต่อหน่วย (บาท) <span class="hint" id="price-unit">ต่อ 1 ${esc(unit)}</span>
         <input name="price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="${item?.price > 0 ? item.price : ''}"></label>
@@ -2028,7 +2214,7 @@ function itemForm(item) {
       ${item ? '' : '<label class="field">จำนวนเริ่มต้น<input name="initial_qty" type="number" min="0" value="0"></label>'}
       ${masterField('locations', 'location', { label: 'สถานที่เก็บ', selected: item?.location, blank: '- ไม่ระบุ -', cls: item ? '' : 'full' })}
       ${item ? `<label class="check full"><input type="checkbox" name="active" ${item.active ? 'checked' : ''}> เปิดใช้งาน (ให้เบิกได้)</label>`
-        : `<p class="form-sec full">รับเข้าครั้งแรก <span class="hint">(ใส่เมื่อมีจำนวนเริ่มต้น)</span></p>${lotFields()}`}
+        : `<p class="form-sec full">รับเข้าครั้งแรก <span class="hint">(ใส่เมื่อมีจำนวนเริ่มต้น · วันที่ย้อนหลังได้)</span></p>${lotFields({ date: true })}`}
       <div class="actions full"><button class="btn primary lg">บันทึก</button></div>
     </form>`);
   const form = $('#item-form', body);
@@ -2055,6 +2241,17 @@ function itemForm(item) {
     $('#pk-prev', form).innerHTML = q > 0 ? `<span class="muted small">ผู้เบิกจะเห็น</span> ${packChip(fake)} · เบิก 2 ${esc(u)} <b class="pcs">= ${esc(pcsText(fake, 2))}</b>${price > 0 && q > 1 ? ` · ≈ ${fmtMoney(price / q)} บาท/${esc(pu)}` : ''}` : '';
   }
   form.name.addEventListener('input', drawPack);
+  // พิมพ์ชื่อแล้วมีชื่อคล้ายของเดิม: เตือนใต้ช่องชื่อ (ตอนบันทึกจะถามอีกครั้ง)
+  let simT = 0;
+  form.name.addEventListener('input', () => {
+    clearTimeout(simT);
+    simT = setTimeout(() => {
+      const sim = BorrowCore.similarItems(state.db, form.name.value, item?.id || 0, 3);
+      const h = $('#sim-hint', form);
+      h.hidden = !sim.length;
+      h.innerHTML = sim.length ? `${ICON.warn} มีชื่อคล้ายกันแล้ว: ${sim.map((x) => `<b>${esc(x.name)}</b> (${esc(x.code)})`).join(', ')}` : '';
+    }, 250);
+  });
   form.price.addEventListener('input', drawPack);
   ['pack_qty', 'pack_unit'].forEach((n) => form[n].addEventListener('input', () => { packTyped = true; $('#pk-auto', form).hidden = true; drawPack(); }));
   drawPack();
@@ -2077,6 +2274,17 @@ function itemForm(item) {
       Object.assign(data, lotData(form));
       // Apps Script เวอร์ชันเก่ายังต้องการรหัส: ส่งรหัสที่คำนวณไว้ให้ (เวอร์ชันใหม่ตั้งให้เองที่เซิร์ฟเวอร์ ไม่ชนกันแม้เพิ่มพร้อมกัน)
       if (state.oldServer) data.code = nextCode;
+      // ชื่อคล้ายของเดิม: ใช้อันเดิม (รับเข้าจำนวนที่ใส่ไว้ให้เลย) หรือเพิ่มใหม่
+      const pick = await askSimilar(data.name);
+      if (pick === null) return;
+      if (pick !== 'new') {
+        const old = itemById(pick);
+        const q = Math.floor(Number(data.initial_qty) || 0);
+        if (q > 0) stockForm(old, 'receive', { qty: q, price: data.price, lot: data });
+        else showItem(old.id);
+        toast(`ใช้รายการเดิม: ${old.code} ${old.name}${old.active ? '' : ' (ซ่อนอยู่ — เปิดใช้งานได้ที่ แก้ไข)'}`);
+        return;
+      }
     }
     const id = await store.act('saveItem', data, {
       done: (id) => (item ? ['บันทึกข้อมูลพัสดุเรียบร้อย', data.name] : ['เพิ่มพัสดุใหม่เรียบร้อย', `${itemById(id)?.code || ''} · ${data.name}`]),
@@ -2256,7 +2464,7 @@ function bulkStockForm() {
   draw();
 }
 
-function stockForm(item, type) {
+function stockForm(item, type, pre = {}) {
   const titles = { receive: 'รับเข้าสต็อก', adjust: 'ตรวจนับ / ปรับยอดคงเหลือ', lost: 'ตัดชำรุด / สูญหาย' };
   const field = type === 'adjust'
     ? `<label class="field full">ยอดคงเหลือใหม่ / ที่นับได้จริง (${esc(item.unit)}) <span class="hint">(ใส่ได้ทุกจำนวน ติดลบได้)</span><input name="counted_qty" type="number" step="1" required value="${item.available_qty}"></label>
@@ -2275,9 +2483,19 @@ function stockForm(item, type) {
   const form = $('#stock-form', body);
   bindMasterFields(form);
   if (type === 'receive') bindLotFields(form);
+  // มาจากฟอร์มเพิ่มพัสดุ (เลือกใช้รายการเดิม): ใส่จำนวน ราคา และข้อมูลล็อตที่กรอกไว้ให้
+  if (pre.qty && form.qty) form.qty.value = pre.qty;
+  if (pre.price && form.price) form.price.value = pre.price;
+  if (pre.lot && type === 'receive') {
+    if (pre.lot.supplier) form.supplier.innerHTML = masterOptions('suppliers', pre.lot.supplier, '- ไม่ระบุ -');
+    if (pre.lot.date) form.date.value = thDate(pre.lot.date);
+    if (pre.lot.expiry_date) form.expiry_date.value = thDate(pre.lot.expiry_date);
+    if (pre.lot.delivery_no) form.delivery_no.value = pre.lot.delivery_no;
+  }
   form.addEventListener('submit', safe(async (e) => {
     e.preventDefault();
     const data = { ...formValues(form), item_id: item.id, type, ...(type === 'receive' ? lotData(form) : {}) };
+    if (type === 'receive' && !(await askNearReceipts([{ item, qty: Number(data.qty), date: data.date, delivery_no: data.delivery_no }]))) return;
     await store.act('stock', data, {
       done: () => [{ receive: 'รับเข้าสต็อกเรียบร้อย', adjust: 'ปรับยอดตามที่นับได้เรียบร้อย', lost: 'ตัดชำรุด/สูญหายเรียบร้อย' }[type],
         `${item.name} · คงเหลือ ${fmtNum(itemById(item.id)?.available_qty)} ${item.unit}`],
@@ -2293,7 +2511,7 @@ function stockForm(item, type) {
 // กดแล้วเปลี่ยนทันที (ไม่ต้องรอ) แล้วบันทึกลงชีตเบื้องหลังทีละรายการตามลำดับ · บันทึกไม่สำเร็จ = กลับเป็นค่าเดิม
 let redrawRequests = null;
 const rcv = { chain: Promise.resolve(), pending: new Map() };
-const rcvText = (r) => (r.received_at ? `รับของ/เซ็นแล้ว ${fmtDateTime(r.received_at)}` : 'ยังไม่รับของ/ยังไม่เซ็น');
+const rcvText = (r) => (r.received_at ? `รับของ/เซ็นแล้ว ${fmtDateTime(r.received_at)}${r.received_by ? ` · ติ๊กโดย ${r.received_by}` : ''}` : 'ยังไม่รับของ/ยังไม่เซ็น');
 function rcvButton(r, big = false) {
   const on = !!r.received_at;
   return `<button type="button" class="rcv-check${on ? ' on' : ''}${big ? ' big' : ''}" data-stop data-rcv="${r.id}" aria-pressed="${on}"
@@ -2303,7 +2521,7 @@ function rcvButton(r, big = false) {
 // ข้อมูลชุดใหม่จากชีต (ระหว่างที่ยังบันทึกไม่เสร็จ) ใส่เครื่องหมายที่เพิ่งกดกลับเข้าไป
 function applyPendingReceived() {
   if (!rcv.pending.size) return;
-  rcv.pending.forEach((v, id) => { const r = state.db.requests.find((x) => x.id === id); if (r) r.received_at = v; });
+  rcv.pending.forEach((v, id) => { const r = state.db.requests.find((x) => x.id === id); if (r) { r.received_at = v; r.received_by = v ? state.me?.name || '' : ''; } });
   rvCache.db = null;
 }
 function redrawReceived(id) {
@@ -2317,8 +2535,9 @@ function setReceived(id, on) {
   const r = state.db.requests.find((x) => x.id === id);
   if (!r) return;
   if (state.noRcv) { toast('Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version ก่อน', true); return; }
-  const prev = r.received_at;
+  const prev = r.received_at, prevBy = r.received_by;
   r.received_at = on ? nowStamp() : '';
+  r.received_by = on ? state.me?.name || '' : '';
   rcv.pending.set(id, r.received_at);
   redrawReceived(id);
   if (on) navigator.vibrate?.(12);
@@ -2330,7 +2549,7 @@ function setReceived(id, on) {
     } catch (e) {
       rcv.pending.delete(id);
       const x = state.db.requests.find((q) => q.id === id);
-      if (x) x.received_at = prev;
+      if (x) { x.received_at = prev; x.received_by = prevBy; }
       toast(`บันทึกเครื่องหมายไม่สำเร็จ: ${e.message}`, true);
     }
     applyPendingReceived();
@@ -2341,7 +2560,7 @@ function setReceived(id, on) {
 function rcvDetail(r) {
   return `<div class="rcv-detail${r.received_at ? ' on' : ''}" data-rcv-box="${r.id}">${rcvButton(r, true)}
     <div><b>${r.received_at ? 'รับของ/เซ็นเอกสารแล้ว' : 'ยังไม่ได้ทำเครื่องหมายว่ารับของ'}</b>
-      <span class="muted small">${r.received_at ? fmtDateTime(r.received_at) + ' · กดอีกครั้งเพื่อยกเลิก' : 'กดเมื่อผู้เบิกรับของและเซ็นใบเบิกแล้ว'}</span></div></div>`;
+      <span class="muted small">${r.received_at ? fmtDateTime(r.received_at) + (r.received_by ? ` · ${byTag(r.received_by, 'ติ๊กโดย')}` : '') + ' · กดอีกครั้งเพื่อยกเลิก' : 'กดเมื่อผู้เบิกรับของและเซ็นใบเบิกแล้ว'}</span></div></div>`;
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-rcv]');
@@ -2443,7 +2662,8 @@ function showRequest(id) {
       <dt>วันเวลาที่เบิก</dt><dd>${fmtDateTime(r.created_at)}</dd>
       ${r.purpose ? `<dt>วัตถุประสงค์</dt><dd>${esc(r.purpose)}</dd>` : ''}
       ${r.note ? `<dt>หมายเหตุ</dt><dd>${esc(r.note)}</dd>` : ''}
-      ${r.edited_at ? `<dt>แก้ไขล่าสุด</dt><dd>${fmtDateTime(r.edited_at)}</dd>` : ''}
+      ${r.recorded_by ? `<dt>บันทึกโดย</dt><dd>${byTag(r.recorded_by, 'เจ้าหน้าที่')}</dd>` : ''}
+      ${r.edited_at ? `<dt>แก้ไขล่าสุด</dt><dd>${fmtDateTime(r.edited_at)}${r.edited_by ? ` · ${byTag(r.edited_by)}` : ''}</dd>` : ''}
       ${isAdmin() ? requestBudgetLine(raw) : ''}
     </dl>
     ${isAdmin() ? rcvDetail(raw) : ''}
@@ -2546,10 +2766,13 @@ function mergeRequestsForm(r) {
 }
 
 // แก้ใบเบิก (เจ้าหน้าที่): เพิ่ม/ลดจำนวน เพิ่ม/ลบรายการ แก้ชื่อ แผนก หมายเหตุ → สต็อกปรับตาม แล้วได้ PDF ฉบับแก้ไข
-function editRequestForm(r) {
+function editRequestForm(r, { add = 0 } = {}) {
   // จำนวนในใบ: item_id → { qty, price } (รายการเดิมคงราคา ณ วันที่เบิก)
   const orig = new Map(r.items.map((l) => [l.item_id, l.qty]));
   const lines = new Map(r.items.map((l) => [l.item_id, { qty: l.qty, price: l.price }]));
+  // มาจาก "เพิ่มลงใบเบิกเดิม" ของหน้าพัสดุ: ใส่พัสดุนั้นไว้ให้ 1 หน่วย
+  if (add && !lines.has(add) && itemById(add)) lines.set(add, { qty: 1, price: itemById(add).price || 0 });
+  const oldSlip = r.created_at.slice(0, 10) < today();
   const origShort = new Map(r.items.map((l) => [l.item_id, l.short || 0]));
   // ส่วนที่ติดลบหลังแก้ (เหมือน editRequest ใน BorrowCore): เพิ่มจำนวน = นับส่วนที่เกินยอดคงเหลือเพิ่ม · ลดจำนวน = หักส่วนที่ติดลบออกก่อน
   const shortAfter = (id, q) => {
@@ -2573,6 +2796,7 @@ function editRequestForm(r) {
       </div>
       <div class="er-sum full" id="er-sum"></div>
       <p class="muted small full">บันทึกแล้วสต็อกปรับตามทันที: เพิ่มจำนวน = ตัดสต็อกเพิ่ม · ลดจำนวน/ลบรายการ = คืนเข้าสต็อก (บันทึกในประวัติสต็อก) แล้วได้ PDF ฉบับแก้ไข</p>
+      ${oldSlip ? `<p class="hint warn-t full">ใบนี้เป็นของวันที่ ${thDate(r.created_at.slice(0, 10))}: ของที่เพิ่ม/ลดลงวันที่ของใบนี้ รายงานรายเดือนและยอดคงเหลือ ณ สิ้นเดือนนั้นนับให้เอง</p>` : ''}
       <div class="actions full"><button type="button" class="btn" data-close>ยกเลิก</button><span class="spacer"></span><button class="btn primary lg" id="er-save">บันทึกการแก้ไข</button></div>
     </form>`, { wide: true });
   const form = $('#er-form', body);
@@ -2679,7 +2903,7 @@ function confirmDeleteRequest(r) {
 }
 
 // ป๊อปอัปยืนยันกลางจอ (danger = ปุ่มยืนยันสีแดง) onOk ทำงานเสร็จจึงปิด ถ้า error แสดงข้อความแล้วค้างไว้ให้ลองใหม่
-function confirmBox({ title, html = '', ok = 'ยืนยัน', cancel = 'ยกเลิก', onOk, tone = 'danger', icon = IC.trash, cls = '' }) {
+function confirmBox({ title, html = '', ok = 'ยืนยัน', cancel = 'ยกเลิก', onOk, onCancel, tone = 'danger', icon = IC.trash, cls = '' }) {
   $('dialog.ask')?.remove();
   const d = document.createElement('dialog');
   d.className = `ask confirm ${cls}`.trim();
@@ -2693,7 +2917,9 @@ function confirmBox({ title, html = '', ok = 'ยืนยัน', cancel = 'ย
       <button type="button" class="btn ${tone === 'danger' ? 'danger' : 'primary'} lg" data-c="ok">${esc(ok)}</button>
     </div>`;
   document.body.append(d);
+  let okDone = false;
   const close = () => {
+    if (!okDone) onCancel?.();
     if (!motionOK()) { d.close(); d.remove(); return; }
     d.classList.add('closing');
     setTimeout(() => { d.close(); d.remove(); }, 180);
@@ -2702,9 +2928,9 @@ function confirmBox({ title, html = '', ok = 'ยืนยัน', cancel = 'ย
   d.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
   const okBtn = $('[data-c="ok"]', d);
   okBtn.addEventListener('click', async () => {
-    if (!onOk) { close(); return; }
+    if (!onOk) { okDone = true; close(); return; }
     okBtn.disabled = true;
-    try { await onOk(d); close(); } catch (e) { if (!e.shown) toast(e.message, true); okBtn.disabled = false; }
+    try { await onOk(d); okDone = true; close(); } catch (e) { if (!e.shown) toast(e.message, true); okBtn.disabled = false; }
   });
   d.showModal();
   ($('[data-c="no"]', d) || okBtn).focus();
@@ -3472,7 +3698,7 @@ function renderMovements(page) {
       return `<tr><td>${fmtDateTime(m.created_at)}</td><td>${esc(i?.name)}<div class="muted small">${esc(i?.code)}</div></td>
         <td>${movePill(m)}</td><td class="num">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td>
         <td class="num">${fmtNum(m.available_after)}</td>
-        <td>${esc(m.request_no)} ${m.note ? `<div class="muted small">${esc(m.note)}</div>` : ''}${lotInfo(m)}${receiptEdit(m)}</td></tr>`;
+        <td>${esc(m.request_no)} ${m.note ? `<div class="muted small">${esc(m.note)}</div>` : ''}${lotInfo(m)}${byLine(m)}${receiptEdit(m)}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="empty">ไม่พบรายการ</td></tr>';
     if (all.length > limit) $('#m-body').insertAdjacentHTML('beforeend', `<tr class="more-row"><td colspan="6"><button type="button" class="btn" id="m-more">แสดงเพิ่ม (อีก ${fmtNum(all.length - limit)} รายการ)</button></td></tr>`);
     $('#m-more')?.addEventListener('click', () => { limit += PAGE; draw(); });
@@ -3482,8 +3708,8 @@ function renderMovements(page) {
   ['#m-from', '#m-to'].forEach((s) => $(s).addEventListener('input', (e) => { if (e.target.value.length === 10 || !e.target.value) { limit = PAGE; draw(); } }));
   $('#m-body').addEventListener('click', (e) => { const b = e.target.closest('[data-receipt]'); if (b) receiptForm(Number(b.dataset.receipt)); });
   $('#m-export').addEventListener('click', () => downloadCsv('stock-movements',
-    ['วันเวลา', 'รหัส', 'พัสดุ', 'ประเภท', 'จำนวน', 'คงเหลือหลังทำรายการ', 'เลขที่เอกสาร', 'หมายเหตุ', 'บริษัท', 'วันหมดอายุ', 'เลขใบส่งของ'],
-    filtered().map((m) => [m.created_at, itemById(m.item_id)?.code, itemById(m.item_id)?.name, MOVE[m.type] || m.type, m.qty, m.available_after, m.request_no, m.note, m.supplier, m.expiry_date, m.delivery_no])));
+    ['วันเวลา', 'รหัส', 'พัสดุ', 'ประเภท', 'จำนวน', 'คงเหลือหลังทำรายการ', 'เลขที่เอกสาร', 'หมายเหตุ', 'บริษัท', 'วันหมดอายุ', 'เลขใบส่งของ', 'ผู้บันทึก'],
+    filtered().map((m) => [m.created_at, itemById(m.item_id)?.code, itemById(m.item_id)?.name, MOVE[m.type] || m.type, m.qty, m.available_after, m.request_no, m.note, m.supplier, m.expiry_date, m.delivery_no, m.by])));
   draw();
 }
 
@@ -3625,6 +3851,7 @@ function renderSuppliers(page) {
       <div class="search">${ICON.search}<input type="search" id="sup-q" placeholder="ค้นหาชื่อบริษัท ผู้ติดต่อ หรือเบอร์โทร" value="${esc(params.get('q') || '')}"></div>
       <label class="month-pick">${ICON.cal}<select id="sup-year" aria-label="ยอดซื้อของปี">${years.map((y) => `<option value="${y}">ยอดซื้อปี พ.ศ. ${Number(y) + 543}</option>`).join('')}</select></label>
       <button class="btn" id="sup-csv">ส่งออก CSV</button>
+      <label class="check" id="sup-hidden-w"><input type="checkbox" id="sup-hidden"> แสดงที่ซ่อน</label>
     </div>
     <div class="stats sup-stats" id="sup-stats"></div>
     <div class="sup-grid" id="sup-list"></div>`);
@@ -3632,7 +3859,11 @@ function renderSuppliers(page) {
   const draw = () => {
     const q = $('#sup-q').value.trim().toLowerCase();
     history.replaceState(null, '', `#/suppliers?y=${year}${q ? '&q=' + encodeURIComponent(q) : ''}`);
-    const all = suppliersView(year);
+    const every = suppliersView(year);
+    const hidden = every.filter((s) => !s.active).length;
+    $('#sup-hidden-w').hidden = !hidden;
+    $('#sup-hidden-w').lastChild.textContent = ` แสดงที่ซ่อน (${fmtNum(hidden)})`;
+    const all = every.filter((s) => s.active || $('#sup-hidden').checked);
     const list = all.filter((s) => !q || [s.name, s.contact, s.phone, s.email].some((v) => (v || '').toLowerCase().includes(q)));
     const yv = all.reduce((t, s) => t + s.year_value, 0);
     const yd = all.reduce((t, s) => t + s.docs.filter((d) => d.date.startsWith(year)).length, 0);
@@ -3644,7 +3875,7 @@ function renderSuppliers(page) {
       <button type="button" class="card sup-card" data-sup="${esc(s.name)}">
         <span class="sup-ic">${ICON.truck}</span>
         <span class="sup-body">
-          <b class="sup-name">${esc(s.name)}${s.listed ? '' : ' <span class="pill">ไม่อยู่ในรายชื่อ</span>'}</b>
+          <b class="sup-name">${esc(s.name)}${!s.active ? ' <span class="pill low">ซ่อนอยู่</span>' : s.listed ? '' : ' <span class="pill">ไม่อยู่ในรายชื่อ</span>'}</b>
           <span class="sup-contact">${[s.contact && esc(s.contact), s.phone && esc(s.phone)].filter(Boolean).join(' · ') || '<span class="muted">ยังไม่มีข้อมูลติดต่อ</span>'}</span>
           <span class="sup-meta">${s.deliveries ? `<span>ส่งของ <b>${fmtNum(s.deliveries)}</b> ครั้ง</span><span>ปี ${Number(year) + 543} <b>${fmtMoney(s.year_value)}</b> บาท</span>
             <span>รวม <b>${fmtMoney(s.value)}</b> บาท</span>${s.last_date ? `<span>ล่าสุด ${fmtDate(s.last_date)}</span>` : ''}` : '<span>ยังไม่มีการส่งของ</span>'}</span>
@@ -3654,6 +3885,7 @@ function renderSuppliers(page) {
     $$('#sup-list [data-sup]').forEach((b) => b.addEventListener('click', () => showSupplier(b.dataset.sup, year)));
   };
   $('#sup-q').addEventListener('input', draw);
+  $('#sup-hidden').addEventListener('change', draw);
   $('#sup-year').addEventListener('change', (e) => { year = e.target.value; draw(); });
   $('#sup-add').addEventListener('click', () => supplierForm(null));
   $('#sup-recv').addEventListener('click', () => receiveBatchForm(''));
@@ -3680,7 +3912,8 @@ function showSupplier(name, year = today().slice(0, 4)) {
       <div class="card stat"><span class="label">ยอดซื้อปี ${Number(year) + 543}</span><span class="value money">${fmtMoney(s.year_value)}</span><span class="sub">บาท</span></div>
       <div class="card stat"><span class="label">ยอดซื้อรวม</span><span class="value money">${fmtMoney(s.value)}</span><span class="sub">บาท</span></div>
     </div>
-    <div class="toolbar"><button class="btn primary" id="sup-recv1">${ICON.truck} รับพัสดุเข้าจากบริษัทนี้</button><button class="btn" id="sup-recv1t">รับเข้าแบบใบชั่วคราว</button><button class="btn" id="sup-edit">แก้ไขข้อมูลบริษัท</button>${s.listed ? `<span class="spacer"></span><button class="btn danger-soft" id="sup-del">${IC.trash} ลบออกจากรายชื่อ</button>` : ''}</div>
+    <div class="toolbar"><button class="btn primary" id="sup-recv1">${ICON.truck} รับพัสดุเข้าจากบริษัทนี้</button><button class="btn" id="sup-recv1t">รับเข้าแบบใบชั่วคราว</button><button class="btn" id="sup-edit">แก้ไขข้อมูลบริษัท</button><span class="spacer"></span>${s.active ? '' : '<button class="btn" id="sup-show">แสดงในรายชื่ออีกครั้ง</button>'}<button class="btn danger-soft" id="sup-del">${IC.trash} ลบบริษัท</button></div>
+    ${s.active ? '' : '<p class="banner">บริษัทนี้ถูกลบ (ซ่อน) แล้ว — ไม่แสดงในรายชื่อและตัวเลือกตอนรับเข้า · ประวัติการส่งของด้านล่างยังอยู่ครบ</p>'}
     <h4>พัสดุที่ส่ง</h4>
     <div class="sub-card table-wrap"><table>
       <thead><tr><th>พัสดุ</th><th class="num">จำนวนรวม</th><th class="num">ราคาล่าสุด</th><th class="num">มูลค่ารวม</th></tr></thead>
@@ -3691,7 +3924,7 @@ function showSupplier(name, year = today().slice(0, 4)) {
     <h4>ประวัติการส่งของ <span class="muted small">(แยกตามใบส่งของ ล่าสุดอยู่บน · แตะรายการเพื่อแก้ราคา/วันที่)</span></h4>
     <div class="sup-docs">${s.docs.map((d, k) => `
       <details class="sub-card sup-doc"${k ? '' : ' open'}><summary>
-        <span><b>${d.delivery_no ? 'ใบส่งของ ' + esc(d.delivery_no) : 'ไม่ระบุเลขใบส่งของ'}</b>${BorrowCore.isTempDelivery(d.delivery_no) ? ' <span class="pill low">ยังไม่ใส่เลขจริง</span>' : ''}<span class="muted small"> · ${fmtDate(d.date)} · ${fmtNum(d.lines.length)} รายการ</span></span>
+        <span><b>${d.delivery_no ? 'ใบส่งของ ' + esc(d.delivery_no) : 'ไม่ระบุเลขใบส่งของ'}</b>${BorrowCore.isTempDelivery(d.delivery_no) ? ' <span class="pill low">ยังไม่ใส่เลขจริง</span>' : ''}<span class="muted small"> · ${fmtDate(d.date)} · ${fmtNum(d.lines.length)} รายการ</span>${d.by?.length ? `<span class="muted small"> · ${byTag(d.by.join(', '), 'รับเข้าโดย')}</span>` : ''}</span>
         <b class="num">${fmtMoney(d.value)} บาท</b></summary>
         ${BorrowCore.isTempDelivery(d.delivery_no) ? `<div class="temp-dn-act"><span class="muted small">ใบชั่วคราว · ได้ใบส่งของจริงแล้วกดใส่เลข จะกลายเป็นใบจริงทันที</span><button type="button" class="btn primary sm" data-finalize="${esc(d.delivery_no)}">ใส่เลขใบส่งของจริง</button></div>` : ''}
         <ul class="item-lines lot-lines">${d.lines.map((l) => `<li><button type="button" class="lot-line" data-receipt="${l.id}" title="แก้ราคา / วันที่ของล็อตนี้">
@@ -3704,16 +3937,44 @@ function showSupplier(name, year = today().slice(0, 4)) {
   $('#sup-recv1t', body).addEventListener('click', () => receiveBatchForm(s.name, { temp: true }));
   body.addEventListener('click', (e) => { const b = e.target.closest('[data-finalize]'); if (b) finalizeDeliveryForm(b.dataset.finalize, () => showSupplier(name, year)); });
   body.addEventListener('click', (e) => { const b = e.target.closest('[data-receipt]'); if (b) receiptForm(Number(b.dataset.receipt), () => showSupplier(name, year)); });
-  $('#sup-del', body)?.addEventListener('click', () => confirmBox({
-    title: `ลบ "${s.name}" ออกจากรายชื่อ?`,
-    html: '<p class="muted small">ประวัติการรับเข้าที่เคยบันทึกชื่อบริษัทนี้ยังอยู่ครบ</p>',
-    ok: 'ลบ',
-    onOk: async () => {
-      await store.act('removeMaster', { table: 'suppliers', name: s.name }, { done: () => ['ลบบริษัทเรียบร้อย', s.name] });
-      closeModal();
-      refresh();
-    },
+  $('#sup-del', body).addEventListener('click', () => deleteSupplierAsk(s, year));
+  $('#sup-show', body)?.addEventListener('click', safe(async () => {
+    await store.act('saveSupplier', { old_name: s.name, name: s.name, contact: s.contact, phone: s.phone, email: s.email, note: s.note },
+      { done: () => ['แสดงบริษัทในรายชื่อแล้ว', s.name] });
+    refresh();
+    showSupplier(s.name, year);
   }));
+}
+
+// ลบบริษัท: ไม่มีประวัติรับเข้า = ลบถาวร · มีประวัติ = ซ่อน (ประวัติ ยอดซื้อ และรายงานยังใช้ได้) หรือย้ายประวัติไปบริษัทอื่นแล้วลบชื่อนี้
+function deleteSupplierAsk(s, year) {
+  const others = (state.db.suppliers || []).filter((x) => x.name !== s.name && x.active !== 0).map((x) => x.name);
+  const has = s.receipts > 0;
+  confirmBox({
+    title: `ลบบริษัท "${s.name}" ใช่ไหม?`,
+    ok: 'ลบบริษัท',
+    html: has ? `<p>บริษัทนี้มีประวัติรับเข้า <b>${fmtNum(s.receipts)}</b> รายการ (${fmtNum(s.deliveries)} ใบส่งของ · ${fmtMoney(s.value)} บาท) จึงลบถาวรไม่ได้ เพราะยอดซื้อและรายงานยังต้องใช้</p>
+      <div class="del-opts">
+        <label class="check wrap"><input type="radio" name="sd-mode" value="hide" checked> <span><b>ซ่อนออกจากรายชื่อ</b><span class="muted small"> · ไม่แสดงในรายชื่อและตัวเลือกตอนรับเข้า ประวัติอยู่ครบ (ดูได้ที่ "แสดงที่ซ่อน")</span></span></label>
+        ${others.length ? `<label class="check wrap"><input type="radio" name="sd-mode" value="move"> <span><b>ย้ายประวัติไปเป็นของบริษัทอื่น แล้วลบชื่อนี้ทิ้ง</b><span class="muted small"> · ใช้เมื่อชื่อซ้ำ/พิมพ์ผิด</span></span></label>
+        <select name="sd-to" aria-label="ย้ายประวัติไปบริษัท" disabled><option value="">- เลือกบริษัทที่ถูกต้อง -</option>${others.map((n) => `<option>${esc(n)}</option>`).join('')}</select>` : ''}
+      </div>`
+      : '<p class="muted small">ยังไม่มีประวัติรับเข้าจากบริษัทนี้ · ลบออกจากรายชื่อถาวร</p>',
+    onOk: async (d) => {
+      const mode = $('[name="sd-mode"]:checked', d)?.value;
+      const to = mode === 'move' ? $('[name="sd-to"]', d).value : '';
+      if (mode === 'move' && !to) { $('[name="sd-to"]', d).focus(); throw new Error('กรุณาเลือกบริษัทที่จะย้ายประวัติไป'); }
+      const res = await store.act('deleteSupplier', { name: s.name, move_to: to }, {
+        busy: ['กำลังลบบริษัท', s.name],
+        done: (r) => (r?.moved !== undefined ? ['ย้ายประวัติและลบบริษัทเรียบร้อย', `${fmtNum(r.moved)} รายการ → ${r.to}`]
+          : r?.hidden ? ['ซ่อนบริษัทเรียบร้อย', `${s.name} · ประวัติรับเข้ายังอยู่ครบ`] : ['ลบบริษัทเรียบร้อย', s.name]),
+      });
+      refresh();
+      if (res?.moved !== undefined) showSupplier(res.to, year); else closeModal();
+    },
+  });
+  const d = $('dialog.ask');
+  d?.addEventListener('change', () => { const sel = $('[name="sd-to"]', d); if (sel) sel.disabled = $('[name="sd-mode"]:checked', d)?.value !== 'move'; });
 }
 
 // ปุ่ม "แก้ไข" ของรายการรับเข้า (ราคา วันที่ วันหมดอายุ บริษัท เลขใบส่งของ)
@@ -3726,7 +3987,7 @@ function receiptForm(id, back) {
   const i = itemById(m.item_id) || { name: '(ลบแล้ว)', code: '', unit: '', price: 0 };
   const body = openModal('แก้ไขล็อตที่รับเข้า', `
     <form id="rc-form" class="fields">
-      <div class="full sub-card rc-head"><b>${esc(i.name)}</b><span class="muted small">${esc(i.code)} · รับเข้า ${fmtNum(m.qty)} ${esc(i.unit)} · บันทึกเมื่อ ${fmtDateTime(m.created_at)}</span></div>
+      <div class="full sub-card rc-head"><b>${esc(i.name)}</b><span class="muted small">${esc(i.code)} · รับเข้า ${fmtNum(m.qty)} ${esc(i.unit)} · บันทึกเมื่อ ${fmtDateTime(m.created_at)}${m.by ? ` · รับเข้าโดย ${esc(m.by)}` : ''}</span></div>
       <label class="field">ราคาต่อหน่วยของล็อตนี้ (บาท)<input name="price" type="number" min="0" step="0.01" inputmode="decimal" value="${m.price > 0 ? m.price : ''}" placeholder="${i.price > 0 ? i.price : '0.00'}"></label>
       <label class="field">วันที่รับเข้า <span class="hint">(วว/ดด/ปปปป)</span>${dateInput('date', m.created_at.slice(0, 10))}</label>
       ${masterField('suppliers', 'supplier', { label: 'บริษัท / ผู้จำหน่าย', selected: m.supplier, blank: '- ไม่ระบุ -' })}
@@ -3860,8 +4121,17 @@ function receiveBatchForm(supplier, { temp = false } = {}) {
   $('[data-new-save]', body).addEventListener('click', safe(async () => {
     const name = $('#rb-n-name', body).value.trim();
     if (!name) { flag($('#rb-n-name', body)); throw new Error('กรุณาใส่ชื่อพัสดุ'); }
-    const dup = state.db.items.find((i) => i.name.trim().toLowerCase() === name.toLowerCase());
-    if (dup) { flag($('#rb-n-name', body)); throw new Error(`มีพัสดุชื่อนี้แล้ว (${dup.code}) — ค้นหาแล้วกดเพิ่มจากรายการได้เลย`); }
+    // ชื่อคล้ายของเดิม: ใช้อันเดิมใส่ในรายการรับเข้าแทน หรือเพิ่มใหม่
+    const pick = await askSimilar(name);
+    if (pick === null) return;
+    if (pick !== 'new') {
+      if (!lines.has(pick)) lines.set(pick, { qty: '', price: $('#rb-n-price', body).value || '', expiry: '' });
+      $('#rb-q', body).value = '';
+      closeNew();
+      draw();
+      $(`#rb-lines li[data-id="${pick}"] [data-k="qty"]`, body)?.focus();
+      return;
+    }
     const v = formValues(form);
     const price = $('#rb-n-price', body).value;
     const id = await store.act('saveItem', { name, unit: v.rb_unit || 'ชิ้น', category: $('#rb-n-cat', body).value, location: v.rb_loc || '',
@@ -3900,8 +4170,9 @@ function receiveBatchForm(supplier, { temp = false } = {}) {
       return { item_id: id, qty: Number(l.qty), price: l.price, expiry_date: exp };
     });
     const v = formValues(form);
-    if (v.supplier) lsSet('last-supplier', v.supplier);
     const no = temp ? '' : form.delivery_no.value.trim();
+    if (!(await askNearReceipts(items.map((x) => ({ item: itemById(x.item_id), qty: x.qty, date, delivery_no: no }))))) return;
+    if (v.supplier) lsSet('last-supplier', v.supplier);
     const n = await store.act('receiveBatch', { supplier: v.supplier || '', delivery_no: no, temp, date, note: form.note.value, set_price: form.set_price.checked, items },
       { done: (c) => (temp ? ['บันทึกใบส่งของชั่วคราวแล้ว', `${c?.count ?? ''} รายการ · ${c?.delivery_no || ''} · อย่าลืมใส่เลขใบส่งของจริงภายหลัง`]
         : ['รับพัสดุเข้าเรียบร้อย', `${c} รายการ${no ? ' · ใบส่งของ ' + no : ''} · ${thDate(date)}`]) });
@@ -4225,7 +4496,8 @@ function renderSettings(page) {
         '<tr><td class="empty">ยังไม่มีข้อมูล</td></tr>'}</tbody></table></div>
     </section>`;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ตั้งค่า</h1><p class="lead">รายการตัวเลือกในฟอร์ม (บันทึกลงแท็บใน Google Sheet และเพิ่มในชีตเองได้)</p></div>
+    <div class="page-head"><h1>ตั้งค่า</h1><p class="lead">บัญชีเจ้าหน้าที่ และรายการตัวเลือกในฟอร์ม (บันทึกลงแท็บใน Google Sheet และเพิ่มในชีตเองได้)</p></div>
+    <section class="card staff-card" id="staff-card"><div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">กำลังโหลด…</p></section>
     <div class="grid-2">${card('departments', 'แผนก')}${card('categories', 'หมวดหมู่พัสดุ')}</div>
     ${oldServerNote()}
     <div class="grid-2">${card('units', 'หน่วยนับ')}${card('locations', 'สถานที่เก็บ')}</div>
@@ -4260,6 +4532,7 @@ function renderSettings(page) {
     }));
   }
   $$('[data-edit-dept]').forEach((b) => b.addEventListener('click', () => editDepartment(b.dataset.editDept)));
+  drawStaffCard($('#staff-card'));
   $('#reset-demo')?.addEventListener('click', () => {
     if (!confirm('ล้างข้อมูลทดลองทั้งหมด?')) return;
     try { localStorage.removeItem(DEMO_KEY); } catch { /* ignore */ }
@@ -4267,6 +4540,85 @@ function renderSettings(page) {
     toast('รีเซ็ตข้อมูลแล้ว');
     refresh();
   });
+}
+
+// ===================== บัญชีเจ้าหน้าที่: ชื่อผู้ใช้ + รหัส PIN แยกรายคน (ชื่อที่แสดงบันทึกในประวัติว่าใครทำ) =====================
+// admin (ผู้ดูแลระบบ · รหัส = ADMIN_PIN) เพิ่ม/แก้/ปิด/ลบบัญชีได้ · เจ้าหน้าที่คนอื่นเปลี่ยนชื่อ/รหัสของตัวเองได้
+let staffCache = null;
+async function drawStaffCard(box, fresh = false) {
+  if (!box) return;
+  let list;
+  try {
+    list = !fresh && staffCache ? staffCache : await store.run('listStaff');
+    staffCache = list;
+  } catch (e) {
+    box.innerHTML = `<div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">${esc(/ไม่รู้จักคำสั่ง/.test(e.message) ? 'Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version ก่อน จึงจะมีบัญชีเจ้าหน้าที่แยกรายคน' : e.message)}</p>`;
+    return;
+  }
+  if (!box.isConnected) return;
+  const me = state.me || {};
+  const master = !!me.master;
+  box.innerHTML = `<div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3>${master ? '<button type="button" class="btn primary sm" data-staff-add>+ เพิ่มบัญชี</button>' : ''}</div>
+    <p class="muted small staff-note">เข้าสู่ระบบด้วย <b>ชื่อผู้ใช้ + รหัส PIN ${PIN_LENGTH} หลัก</b> · ชื่อที่แสดงจะบันทึกในประวัติว่าใครรับเข้า ใครติ๊กรับของ/เซ็น ใครแก้ใบเบิก
+      ${master ? '· บัญชี admin ใช้รหัส ADMIN_PIN ใน Apps Script (หลังเพิ่มบัญชีให้ทุกคนแล้ว ควรเปลี่ยน ADMIN_PIN ไม่ให้ใช้รหัสร่วมกัน)' : ''}</p>
+    <div class="table-wrap"><table><tbody>${list.map((a) => `<tr class="${a.active ? '' : 'off'}">
+      <td><b>${esc(a.name)}</b>${a.username === me.username ? ' <span class="pill ok">คุณ</span>' : ''}${a.master ? ' <span class="pill">ผู้ดูแลระบบ</span>' : ''}${a.active ? '' : ' <span class="pill low">ปิดใช้งาน</span>'}
+        <div class="muted small">ชื่อผู้ใช้: <code>${esc(a.username)}</code>${a.created_at ? ` · สร้างเมื่อ ${fmtDate(a.created_at)}` : ''}</div></td>
+      <td class="num">${master || a.username === me.username ? `<button type="button" class="link" data-staff-edit="${esc(a.username)}">${a.username === me.username && !master ? 'เปลี่ยนชื่อ/รหัสของฉัน' : 'แก้ไข'}</button>` : ''}
+        ${master && !a.master ? ` · <button type="button" class="link danger-t" data-staff-del="${esc(a.username)}">ลบ</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  $('[data-staff-add]', box)?.addEventListener('click', () => staffForm(null, box));
+  $$('[data-staff-edit]', box).forEach((b) => b.addEventListener('click', () => staffForm(list.find((a) => a.username === b.dataset.staffEdit), box)));
+  $$('[data-staff-del]', box).forEach((b) => b.addEventListener('click', () => {
+    const a = list.find((x) => x.username === b.dataset.staffDel);
+    confirmBox({
+      title: `ลบบัญชี "${a.name}" (${a.username})?`,
+      html: '<p class="muted small">เข้าสู่ระบบด้วยบัญชีนี้ไม่ได้อีก · ชื่อในประวัติที่บันทึกไว้แล้วยังอยู่ครบ · ถ้าแค่พักการใช้งาน ใช้ "แก้ไข → ปิดใช้งาน" แทน</p>',
+      ok: 'ลบบัญชี',
+      onOk: async () => {
+        staffCache = await store.act('removeStaff', { username: a.username }, { busy: ['กำลังลบบัญชี', a.name], done: () => ['ลบบัญชีเรียบร้อย', a.name] });
+        drawStaffCard(box);
+      },
+    });
+  }));
+}
+function staffForm(a, box) {
+  const isNew = !a;
+  const mine = a && a.username === state.me?.username;
+  const body = openModal(isNew ? 'เพิ่มบัญชีเจ้าหน้าที่' : mine ? 'บัญชีของฉัน' : `แก้ไขบัญชี ${a.name}`, `
+    <form id="sf-form" class="fields">
+      <label class="field">ชื่อผู้ใช้ (username) ${isNew ? '<span class="req">*</span>' : ''}<input name="username" ${isNew ? 'required' : 'readonly class="auto-code"'} value="${esc(a?.username || '')}"
+        autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="เช่น somchai">
+        <span class="hint">ภาษาอังกฤษ/ตัวเลข 3–20 ตัว ใช้ตอนเข้าสู่ระบบ</span></label>
+      <label class="field">ชื่อที่แสดงในประวัติ <span class="req">*</span><input name="name" required value="${esc(a?.name || '')}" placeholder="เช่น สมชาย ใจดี"></label>
+      ${a?.master ? '<p class="muted small full">รหัสของ admin = ADMIN_PIN ใน Apps Script (ตั้งค่าโปรเจ็กต์ → คุณสมบัติของสคริปต์) เปลี่ยนในเว็บไม่ได้</p>'
+        : `<label class="field">รหัส PIN ${PIN_LENGTH} หลัก ${isNew ? '<span class="req">*</span>' : '<span class="hint">(เว้นว่าง = ใช้รหัสเดิม)</span>'}<input name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="${PIN_LENGTH}"></label>
+        <label class="field">ยืนยันรหัส PIN<input name="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="${PIN_LENGTH}"></label>`}
+      ${!isNew && !a.master && state.me?.master && !mine ? `<label class="check full"><input type="checkbox" name="active" ${a.active ? 'checked' : ''}> เปิดใช้งาน (ปิด = เข้าสู่ระบบไม่ได้ชั่วคราว)</label>` : ''}
+      <div class="actions full"><button type="button" class="btn" data-close>ยกเลิก</button><span class="spacer"></span><button class="btn primary lg">บันทึก</button></div>
+    </form>`);
+  const form = $('#sf-form', body);
+  $('[data-close]', body).addEventListener('click', closeModal);
+  form.addEventListener('submit', safe(async (e) => {
+    e.preventDefault();
+    const username = form.username.value.trim().toLowerCase();
+    const name = form.name.value.trim();
+    if (!/^[a-z0-9._-]{3,20}$/.test(username)) { flag(form.username); throw new Error('ชื่อผู้ใช้ใช้ภาษาอังกฤษตัวเล็ก ตัวเลข จุด หรือขีด 3–20 ตัว'); }
+    if (!name) { flag(form.name); throw new Error('กรุณาใส่ชื่อที่แสดง'); }
+    const pin = form.pin?.value.trim() || '';
+    if (form.pin && (isNew || pin)) {
+      if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) { flag(form.pin); throw new Error(`รหัส PIN ต้องเป็นตัวเลข ${PIN_LENGTH} หลัก (ใส่บนแป้นตัวเลขตอนเข้าสู่ระบบ)`); }
+      if (pin !== form.pin2.value.trim()) { flag(form.pin2); throw new Error('ยืนยันรหัส PIN ไม่ตรงกัน'); }
+    }
+    const payload = { username, name, is_new: isNew };
+    if (pin) payload.pin = pin;
+    if (form.active) payload.active = form.active.checked;
+    staffCache = await store.act('saveStaff', payload, { busy: ['กำลังบันทึกบัญชี', name], done: () => [isNew ? 'เพิ่มบัญชีเรียบร้อย' : 'บันทึกบัญชีเรียบร้อย', `${name} · ${username}`] });
+    if (mine) { setMe({ ...state.me, name }); renderMode(); }
+    if (mine && pin) { state.pin = pin; sessionStorage.setItem('pin', pin); }
+    closeModal();
+    drawStaffCard(box);
+  }));
+  (isNew ? form.username : form.name).focus();
 }
 
 // แก้ข้อมูลแผนก (เจ้าหน้าที่): ชื่อเต็ม + ชื่อหัวหน้าแผนก (ใส่ในใบเบิกใหม่ของแผนกนี้อัตโนมัติ)
@@ -4718,9 +5070,8 @@ function buzzWhenTouched(d) {
           await store.act('checkPin', undefined, { quiet: true });
         } catch (e) {
           // รหัสถูกเปลี่ยน: ออกจากโหมดเจ้าหน้าที่ แสดงข้อมูลสาธารณะ
-          if (!/PIN/.test(e.message)) throw e;
-          state.pin = '';
-          sessionStorage.removeItem('pin');
+          if (!/PIN|รหัสผิด/.test(e.message)) throw e;
+          clearLogin();
           ssDel(ADMIN_CACHE_KEY);
           renderMode();
           await store.load();
@@ -4734,7 +5085,7 @@ function buzzWhenTouched(d) {
   }
   try {
     if (state.pin) {
-      try { await store.act('checkPin', undefined, { quiet: true }); } catch { state.pin = ''; sessionStorage.removeItem('pin'); renderMode(); }
+      try { await store.act('checkPin', undefined, { quiet: true }); } catch { clearLogin(); renderMode(); }
     }
     if (!state.pin) await store.load();
     lastSnapshot = JSON.stringify(state.db);

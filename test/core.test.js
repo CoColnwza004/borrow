@@ -309,7 +309,7 @@ function mockAppsScript() {
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ScriptApp,
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ body: s, setMimeType() { return this; } }) },
-    Utilities: { formatDate: (d) => d.toISOString().slice(0, 10), base64Decode: (s) => [...Buffer.from(s, 'base64')] },
+    Utilities: { formatDate: (d) => d.toISOString().slice(0, 10), base64Decode: (s) => [...Buffer.from(s, 'base64')], getUuid: () => require('crypto').randomUUID() },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => { props.set(k, String(v)); } }) },
     UrlFetchApp: {
       fetch: (url, opt) => {
@@ -476,7 +476,7 @@ test('Apps Script: บริษัท tab, receive lot columns and deleting a sl
   ctx.setup();
   const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).body);
   assert.equal(post({ action: 'addMaster', payload: { table: 'suppliers', name: 'บริษัท ก จำกัด' }, pin: '1234' }).ok, true);
-  assert.deepEqual(sheets['บริษัท'].data, [['name', 'contact', 'phone', 'email', 'note'], ['บริษัท ก จำกัด', '', '', '', '']]);
+  assert.deepEqual(sheets['บริษัท'].data, [['name', 'contact', 'phone', 'email', 'note', 'active'], ['บริษัท ก จำกัด', '', '', '', '', '']]);
   assert.equal(post({ action: 'stock', payload: { item_id: 3, type: 'receive', qty: 7, supplier: 'บริษัท ก จำกัด', expiry_date: '2027-03-31', delivery_no: 'IV-1' }, pin: '1234' }).ok, true);
   const mv = sheets['ประวัติสต็อก'];
   const h = mv.data[0];
@@ -787,7 +787,7 @@ test('core: supplier contacts, rename keeps history, delivery summary by deliver
   assert.deepEqual(a.items.map((i) => [i.code, i.qty, i.last_price]), [['OF-001', 15, 110], ['MD-005', 4, 80]]);
   const b = sum.find((s) => s.name === 'บ.ไม่อยู่ในรายชื่อ');
   assert.equal(b.listed, false);
-  assert.deepEqual(Core.sheetData(db).suppliers.header, ['name', 'contact', 'phone', 'email', 'note']);
+  assert.deepEqual(Core.sheetData(db).suppliers.header, ['name', 'contact', 'phone', 'email', 'note', 'active']);
 });
 
 test('core: stock can be set freely (bulk, from item form, negative, lost beyond balance)', () => {
@@ -1756,4 +1756,177 @@ test('core: department head position is set by staff and saved on each slip', ()
   const other = Core.run(db, 'createRequest', { ...w, department: 'งานธุรการ' }, user);
   assert.equal(db.requests.find((x) => x.id === other).head_position, '');
   assert.ok(Core.sheetData(db).departments.header.includes('head_position'));
+});
+
+test('core: staff accounts — admin uses the master PIN, others log in with username + PIN (only a hash is stored)', () => {
+  const acc = [];
+  assert.equal(Core.staffLogin(acc, 'admin', '1234', '1234').master, true);
+  assert.equal(Core.staffLogin(acc, 'ADMIN ', '1234', '1234').name, 'ผู้ดูแลระบบ');
+  assert.equal(Core.staffLogin(acc, 'admin', '9999', '1234'), null);
+  assert.equal(Core.staffLogin(acc, '', '1234', '1234'), null);
+  const boss = Core.staffLogin(acc, 'admin', '1234', '1234');
+  Core.staffRun(acc, 'saveStaff', { username: 'somchai', name: 'สมชาย ใจดี', pin: '4321', is_new: true }, boss, { salt: 's1' });
+  assert.equal(acc[0].hash.length, 64);
+  assert.ok(!JSON.stringify(acc).includes('4321'), 'ไม่เก็บรหัสจริง');
+  const som = Core.staffLogin(acc, 'Somchai', '4321', '1234');
+  assert.deepEqual(som, { username: 'somchai', name: 'สมชาย ใจดี', master: false });
+  assert.equal(Core.staffLogin(acc, 'somchai', '1234', '1234'), null, 'รหัส admin ใช้กับบัญชีอื่นไม่ได้');
+  assert.throws(() => Core.staffRun(acc, 'saveStaff', { username: 'somchai', name: 'x', pin: '1111', is_new: true }, boss), /มีชื่อผู้ใช้/);
+  assert.throws(() => Core.staffRun(acc, 'saveStaff', { username: 'nid', name: 'นิด', pin: '1111', is_new: true }, som), /ผู้ดูแลระบบ/);
+  assert.throws(() => Core.staffRun(acc, 'saveStaff', { username: 'ab', name: 'x', pin: '1111' }, boss), /ชื่อผู้ใช้/);
+  assert.throws(() => Core.staffRun(acc, 'saveStaff', { username: 'nid', name: 'นิด', pin: '12a4' }, boss), /ตัวเลข/);
+  // เปลี่ยนรหัสของตัวเองได้
+  Core.staffRun(acc, 'saveStaff', { username: 'somchai', name: 'สมชาย', pin: '5555' }, som, { salt: 's2' });
+  assert.equal(Core.staffLogin(acc, 'somchai', '4321', '1234'), null);
+  assert.equal(Core.staffLogin(acc, 'somchai', '5555', '1234').name, 'สมชาย');
+  // ปิดใช้งาน / ลบ (admin เท่านั้น)
+  Core.staffRun(acc, 'saveStaff', { username: 'somchai', name: 'สมชาย', active: false }, boss);
+  assert.equal(Core.staffLogin(acc, 'somchai', '5555', '1234'), null);
+  assert.throws(() => Core.staffRun(acc, 'removeStaff', { username: 'somchai' }, som), /ผู้ดูแลระบบ/);
+  assert.throws(() => Core.staffRun(acc, 'removeStaff', { username: 'admin' }, boss), /ไม่ได้/);
+  const list = Core.staffRun(acc, 'removeStaff', { username: 'somchai' }, boss);
+  assert.deepEqual(list.map((a) => a.username), ['admin']);
+  assert.ok(!('hash' in list[0]));
+  assert.throws(() => Core.staffRun(acc, 'listStaff', {}, null), /PIN/);
+});
+
+test('core: who did it — receipts, adjustments, the received tick and edits record the staff name', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const paper = db.items.find((i) => i.code === 'OF-001');
+  const som = { isAdmin: true, user: 'สมชาย' };
+  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 5 }, som);
+  assert.equal(db.movements.at(-1).by, 'สมชาย');
+  Core.run(db, 'receiveBatch', { supplier: 'บ.เอ', delivery_no: 'IV-9', items: [{ item_id: paper.id, qty: 2 }] }, { isAdmin: true, user: 'นิด' });
+  assert.equal(db.movements.at(-1).by, 'นิด');
+  const id = Core.run(db, 'createRequest', { borrower_name: 'ก', department: 'ICU', items: [{ item_id: paper.id, qty: 1 }] }, user);
+  assert.equal(db.movements.at(-1).by, '', 'ผู้เบิกส่งเอง ไม่มีชื่อเจ้าหน้าที่');
+  Core.run(db, 'markReceived', { id }, som);
+  const r = Core.byId(db.requests, id);
+  assert.equal(r.received_by, 'สมชาย');
+  Core.run(db, 'markReceived', { id }, { isAdmin: true, user: 'นิด' });
+  assert.equal(r.received_by, 'สมชาย', 'ติ๊กซ้ำไม่ทับคนเดิม');
+  Core.run(db, 'markReceived', { id, received: false }, som);
+  assert.deepEqual([r.received_at, r.received_by], ['', '']);
+  Core.run(db, 'editRequest', { id, borrower_name: 'ก', department: 'ICU', items: [{ item_id: paper.id, qty: 2 }] }, som);
+  assert.equal(r.edited_by, 'สมชาย');
+  Core.run(db, 'markReceived', { id }, som);
+  assert.match(Core.sheetData(db).requests.rows[0].join('|'), /✓ .* · สมชาย/);
+  const sup = Core.supplierSummary(db, '').find((s) => s.name === 'บ.เอ');
+  assert.deepEqual(sup.docs[0].by, ['นิด']);
+});
+
+test('core: backdated history — staff slips on an earlier date count in that month, and items added later to an old slip too', () => {
+  const now = { isAdmin: true, now: new Date('2026-12-14T10:00:00'), user: 'สมชาย' };
+  const db = Core.seed(new Date('2026-09-01T08:00:00'), FIXTURE);
+  const paper = db.items.find((i) => i.code === 'OF-001');
+  // ผู้เบิกทั่วไปส่งวันที่มา = ไม่มีผล (วันนี้)
+  const a = Core.run(db, 'createRequest', { borrower_name: 'ก', department: 'ICU', date: '2026-10-05', items: [{ item_id: paper.id, qty: 1 }] }, { now: now.now });
+  assert.equal(Core.byId(db.requests, a).created_at.slice(0, 10), '2026-12-14');
+  // เจ้าหน้าที่ลงย้อนหลัง
+  const b = Core.run(db, 'createRequest', { borrower_name: 'ข', department: 'ICU', date: '2026-10-05', items: [{ item_id: paper.id, qty: 4 }] }, now);
+  const rb = Core.byId(db.requests, b);
+  assert.equal(rb.created_at, '2026-10-05 10:00:00');
+  assert.equal(rb.recorded_by, 'สมชาย');
+  assert.equal(db.movements.at(-1).created_at, '2026-10-05 10:00:00');
+  assert.throws(() => Core.run(db, 'createRequest', { borrower_name: 'ค', department: 'ICU', date: '2026-12-20', items: [{ item_id: paper.id, qty: 1 }] }, now), /วันที่เบิกต้องไม่เกินวันนี้/);
+  // ปีก่อน = เลขที่ตามปีของวันที่นั้น
+  const c = Core.run(db, 'createRequest', { borrower_name: 'ค', department: 'ICU', date: '2025-12-30', items: [{ item_id: paper.id, qty: 1 }] }, now);
+  assert.match(Core.byId(db.requests, c).request_no, /^WD68-/);
+  assert.equal(Core.monthlySummary(db, '2026-10').totals.withdraw_qty, 4);
+  // เพิ่มพัสดุที่เพิ่งเข้าระบบลงใบเดิม: ตัดสต็อกลงวันที่ของใบ
+  const gauze = db.items.find((i) => i.code === 'MD-006');
+  Core.run(db, 'editRequest', { id: b, borrower_name: 'ข', department: 'ICU', items: [{ item_id: paper.id, qty: 4 }, { item_id: gauze.id, qty: 2 }] }, now);
+  assert.equal(db.movements.at(-1).created_at, '2026-10-05 10:00:00');
+  assert.equal(Core.monthlySummary(db, '2026-10').totals.withdraw_qty, 6);
+  // รับเข้าย้อนหลัง + ยอด ณ สิ้นเดือน ต.ค. สอดคล้องกัน
+  Core.run(db, 'stock', { item_id: gauze.id, type: 'receive', qty: 10, date: '2026-10-01' }, now);
+  const oct = Core.stockSummary(db, '2026-10').items.find((r) => r.code === 'MD-006');
+  assert.deepEqual([oct.received, oct.issued, oct.balance], [10, 2, 3 + 10 - 2]);
+  assert.equal(Core.flowSummary(db, '2026-10').totals.in_qty, 10);
+  // พัสดุใหม่: รับเข้าครั้งแรกย้อนหลังได้
+  const id = Core.run(db, 'saveItem', { name: 'สำลี', unit: 'ห่อ', initial_qty: 7, date: '2026-11-02' }, now);
+  assert.equal(db.movements.filter((m) => m.item_id === id)[0].created_at.slice(0, 10), '2026-11-02');
+});
+
+test('core: deleting a supplier — no history is removed, with history is hidden (or its history moved to another supplier)', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const paper = db.items.find((i) => i.code === 'OF-001');
+  ['บ.เอ', 'บ.บี', 'บริษัท เอ จำกัด'].forEach((name) => Core.run(db, 'addMaster', { table: 'suppliers', name }, admin));
+  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 3, supplier: 'บ.เอ' }, admin);
+  assert.throws(() => Core.run(db, 'deleteSupplier', { name: 'บ.บี' }, user), /PIN/);
+  assert.deepEqual(Core.run(db, 'deleteSupplier', { name: 'บ.บี' }, admin), { deleted: true });
+  assert.ok(!db.suppliers.some((s) => s.name === 'บ.บี'));
+  assert.deepEqual(Core.run(db, 'deleteSupplier', { name: 'บ.เอ' }, admin), { hidden: true, receipts: 1 });
+  let s = Core.supplierSummary(db, '').find((x) => x.name === 'บ.เอ');
+  assert.equal(s.active, false);
+  assert.equal(s.receipts, 1, 'ประวัติยังอยู่');
+  // รับเข้าจากบริษัทที่ซ่อนอีก = แสดงกลับมา
+  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 1, supplier: 'บ.เอ' }, admin);
+  assert.equal(Core.supplierSummary(db, '').find((x) => x.name === 'บ.เอ').active, true);
+  // ชื่อซ้ำ/พิมพ์ผิด: ย้ายประวัติไปชื่อที่ถูกแล้วลบชื่อนี้
+  assert.throws(() => Core.run(db, 'deleteSupplier', { name: 'บ.เอ', move_to: 'ไม่มี' }, admin), /ไม่พบบริษัท/);
+  assert.deepEqual(Core.run(db, 'deleteSupplier', { name: 'บ.เอ', move_to: 'บริษัท เอ จำกัด' }, admin), { moved: 2, to: 'บริษัท เอ จำกัด' });
+  assert.ok(!db.suppliers.some((x) => x.name === 'บ.เอ'));
+  s = Core.supplierSummary(db, '').find((x) => x.name === 'บริษัท เอ จำกัด');
+  assert.equal(s.receipts, 2);
+  assert.ok(!Core.supplierSummary(db, '').some((x) => x.name === 'บ.เอ'));
+  assert.throws(() => Core.run(db, 'deleteSupplier', { name: 'บ.เอ' }, admin), /ไม่พบบริษัท/);
+  // ซ่อนแล้วเพิ่มชื่อเดิมอีก = แสดงกลับ
+  Core.run(db, 'deleteSupplier', { name: 'บริษัท เอ จำกัด' }, admin);
+  Core.run(db, 'addMaster', { table: 'suppliers', name: 'บริษัท เอ จำกัด' }, admin);
+  assert.equal(db.suppliers.find((x) => x.name === 'บริษัท เอ จำกัด').active, 1);
+});
+
+test('core: similar item names and receipts that look like duplicates', () => {
+  const db = Core.seed(new Date('2026-12-01T09:00:00'), {
+    departments: [['ICU', '']], categories: [],
+    items: [['A-1', 'ถุงมือยาง ไม่มีแป้ง (100ชิ้น/กล่อง)', '', 'กล่อง', 1, 0, ''], ['A-2', 'เข็มฉีดยา 18G', '', 'ชิ้น', 1, 0, ''],
+      ['A-3', 'กระดาษ A4', '', 'รีม', 1, 0, ''], ['A-4', 'ปากกาลูกลื่น สีน้ำเงิน', '', 'ด้าม', 1, 0, '']],
+  });
+  const names = (q, ex) => Core.similarItems(db, q, ex).map((x) => x.code);
+  assert.deepEqual(names('กระดาษ a4'), ['A-3'], 'ตัวพิมพ์/ช่องว่างต่างกัน = ชื่อเดียวกัน');
+  assert.deepEqual(names('ถุงมือยางไม่มีแป้ง'), ['A-1'], 'ชื่อสั้นที่อยู่ในชื่อเดิม');
+  assert.deepEqual(names('ปากกาลูกลื่นสีน้ำเงิน'), ['A-4']);
+  assert.deepEqual(names('เข็มฉีดยา 21G'), [], 'เบอร์ต่างกันไม่เตือน');
+  assert.deepEqual(names('สำลีก้อน'), []);
+  assert.deepEqual(names('กระดาษ A4', 3), [], 'ไม่เทียบกับตัวเอง (แก้ไขพัสดุ)');
+  const paper = db.items.find((i) => i.code === 'A-3');
+  const at = (d) => ({ isAdmin: true, now: new Date(d + 'T10:00:00') });
+  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 50, delivery_no: 'IV-7' }, at('2026-12-10'));
+  const near = (p) => Core.nearReceipts(db, { item_id: paper.id, ...p }).length;
+  assert.equal(near({ qty: 50, date: '2026-12-12' }), 1, 'จำนวนเท่ากัน ห่าง 2 วัน');
+  assert.equal(near({ qty: 50, date: '2026-12-14' }), 0, 'ห่างเกิน 3 วัน');
+  assert.equal(near({ qty: 40, date: '2026-12-10' }), 0, 'จำนวนต่างกัน');
+  assert.equal(near({ qty: 40, date: '2026-12-30', delivery_no: 'IV-7' }), 1, 'เลขใบส่งของเดียวกัน');
+  assert.equal(near({ qty: 1, date: '2026-12-01' }), 0, 'ไม่นับยอดยกมาเริ่มต้น');
+  Core.run(db, 'editReceipt', { id: db.movements.at(-1).id, delivery_no: 'IV-7', receive_kind: 'void' }, at('2026-12-10'));
+  assert.equal(near({ qty: 50, date: '2026-12-10' }), 0, 'ตั้งเป็นลงซ้ำแล้วไม่นับ');
+});
+
+test('Apps Script: staff log in with username + PIN, names are saved in the sheet, wrong PINs are rate-limited', () => {
+  const { sheets, ctx, props } = mockAppsScript();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/apps-script/AllInOne.gs'), 'utf8'), ctx);
+  ctx.setup();
+  const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).body);
+  // admin: ชื่อผู้ใช้ admin หรือไม่ส่งชื่อผู้ใช้ (เว็บเวอร์ชันก่อน)
+  assert.equal(post({ action: 'checkPin', pin: '1234', user: 'admin' }).me.master, true);
+  assert.equal(post({ action: 'checkPin', pin: '1234' }).ok, true);
+  const add = post({ action: 'saveStaff', pin: '1234', user: 'admin', payload: { username: 'nid', name: 'นิด พัสดุ', pin: '2468', is_new: true } });
+  assert.equal(add.ok, true, add.error);
+  assert.ok(!('state' in add), 'จัดการบัญชีไม่ส่งข้อมูลพัสดุ');
+  assert.ok(!props.get('STAFF_ACCOUNTS').includes('2468'));
+  assert.ok(!Object.values(sheets).some((sh) => JSON.stringify(sh.data).includes('nid')), 'บัญชีไม่อยู่ในชีต');
+  assert.equal(post({ action: 'checkPin', pin: '2468', user: 'nid' }).me.name, 'นิด พัสดุ');
+  assert.equal(post({ action: 'checkPin', pin: '1234', user: 'nid' }).ok, false);
+  assert.equal(post({ action: 'listStaff', pin: '2468', user: 'nid' }).result.length, 2);
+  assert.equal(post({ action: 'saveStaff', pin: '2468', user: 'nid', payload: { username: 'x99', name: 'x', pin: '1111', is_new: true } }).ok, false);
+  const r = post({ action: 'stock', pin: '2468', user: 'nid', payload: { item_id: 3, type: 'receive', qty: 2 } });
+  assert.equal(r.ok, true, r.error);
+  const mv = sheets['ประวัติสต็อก'].data;
+  assert.equal(mv.at(-1)[mv[0].indexOf('by')], 'นิด พัสดุ');
+  // สุ่มรหัส: ผิดเกิน 10 ครั้ง = พักบัญชีนั้นไว้ (รหัสถูกก็ยังเข้าไม่ได้ชั่วคราว)
+  for (let k = 0; k < 10; k++) assert.equal(post({ action: 'checkPin', pin: String(1000 + k), user: 'nid' }).ok, false);
+  const locked = post({ action: 'checkPin', pin: '2468', user: 'nid' });
+  assert.match(locked.error, /หลายครั้ง/);
+  assert.equal(post({ action: 'checkPin', pin: '1234', user: 'admin' }).ok, true, 'บัญชีอื่นไม่ถูกพัก');
 });

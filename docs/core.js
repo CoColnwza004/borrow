@@ -19,7 +19,8 @@ var BorrowCore = (function () {
     // head_name = ชื่อหัวหน้าแผนก (พิมพ์เป็น "ผู้เบิก" ในใบเบิก PDF ส่วน borrower_name = คนที่มาเบิก/รับของ)
     // merged_from = เลขที่ใบเบิกเดิมที่ถูกรวมเข้าใบนี้ (คั่นด้วย , ) เลขเหล่านี้ว่างแล้ว ใบเบิกใหม่ได้เลขนี้ก่อนเลขถัดไป
     // head_position = ตำแหน่งของหัวหน้าแผนก ณ วันที่เบิก (เปลี่ยนตำแหน่งในหน้าตั้งค่าภายหลัง ใบเดิมไม่เปลี่ยน)
-    requests: ['id', 'request_no', 'borrower_name', 'phone', 'department', 'purpose', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'merged_from', 'head_position'],
+    // received_by = เจ้าหน้าที่ที่ติ๊กรับของ/เซ็นแล้ว · edited_by = เจ้าหน้าที่ที่แก้ไขล่าสุด · recorded_by = เจ้าหน้าที่ที่บันทึกใบนี้ให้ (เช่น ลงใบเบิกย้อนหลัง · ว่าง = ผู้เบิกส่งเอง)
+    requests: ['id', 'request_no', 'borrower_name', 'phone', 'department', 'purpose', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'merged_from', 'head_position', 'received_by', 'edited_by', 'recorded_by'],
     // price = ราคาต่อหน่วย ณ วันที่เบิก (ราคาพัสดุเปลี่ยนภายหลัง ใบเบิกเดิมไม่เปลี่ยน)
     // short_qty = จำนวนที่เบิกเกินยอดคงเหลือ (ส่วนที่ทำให้ยอดติดลบ = จ่ายไปก่อน รอรับเข้า) เก็บไว้เป็นข้อมูล · มูลค่ายังคิดเต็มจำนวนที่เบิก
     request_items: ['request_id', 'item_id', 'qty', 'price', 'short_qty'],
@@ -27,13 +28,14 @@ var BorrowCore = (function () {
     // price = ราคาต่อหน่วยของล็อตที่รับเข้า (บาท) ใช้สรุปมูลค่ารับเข้า
     // receive_kind = ประเภทของการรับเข้า (เฉพาะ receive): receipt = รับจากบริษัทตามใบส่งของ · carry = ยอดยกมา (ไม่ได้ซื้อ/รับจากบริษัท)
     //   return = คืนของเข้าคลัง · void = ลงซ้ำ/ลงผิด (ไม่นับเป็นการรับ) · ว่าง = ระบบดูจากหมายเหตุ (ดู receiveKind)
-    movements: ['id', 'created_at', 'item_id', 'type', 'qty', 'available_after', 'request_no', 'note', 'supplier', 'expiry_date', 'delivery_no', 'price', 'receive_kind'],
+    // by = ชื่อเจ้าหน้าที่ที่บันทึกรายการนี้ (รับเข้า ตรวจนับ ฯลฯ · ว่าง = ผู้เบิกส่งใบเบิกเอง / ข้อมูลก่อนมีบัญชีเจ้าหน้าที่)
+    movements: ['id', 'created_at', 'item_id', 'type', 'qty', 'available_after', 'request_no', 'note', 'supplier', 'expiry_date', 'delivery_no', 'price', 'receive_kind', 'by'],
     // head_name = ชื่อหัวหน้าแผนก (เจ้าหน้าที่ตั้งในหน้าตั้งค่า) ระบบใส่ให้ใบเบิกใหม่ของแผนกนั้นอัตโนมัติ
     // head_position = ตำแหน่งของหัวหน้าแผนก เช่น พยาบาลวิชาชีพชำนาญการ (พิมพ์ในวงเล็บใต้ชื่อผู้เบิก)
     departments: ['name', 'full_name', 'head_name', 'head_position'],
     categories: ['name'],
-    // บริษัทผู้จำหน่าย: ชื่อ ผู้ติดต่อ เบอร์โทร อีเมล หมายเหตุ
-    suppliers: ['name', 'contact', 'phone', 'email', 'note'],
+    // บริษัทผู้จำหน่าย: ชื่อ ผู้ติดต่อ เบอร์โทร อีเมล หมายเหตุ · active 0 = ซ่อน (ลบแล้วแต่มีประวัติรับเข้า)
+    suppliers: ['name', 'contact', 'phone', 'email', 'note', 'active'],
     units: ['name'],
     locations: ['name'],
     // งบประมาณแผนก (ปีงบประมาณ พ.ศ. ต.ค.–ก.ย.): 1 แถว = ตั้ง/เพิ่ม/ลดงบ 1 ครั้ง (amount ติดลบ = ลดงบ) · งบของแผนก = ผลรวมทุกแถวของปีนั้น
@@ -247,21 +249,26 @@ var BorrowCore = (function () {
     // ห้ามลดจนติดลบ ยกเว้นการเบิก (allowNegative) ส่วนการรับเข้าสต็อกที่ติดลบอยู่ทำได้เสมอ
     if (!o.allowNegative && o.delta < 0 && available < 0) fail('"' + item.name + '" คงเหลือไม่พอ (คงเหลือ ' + item.available_qty + ' ' + item.unit + ')');
     item.available_qty = available;
+    // รับเข้าจากบริษัทที่ซ่อนไว้ = ใช้บริษัทนั้นอีก แสดงในรายชื่อกลับมา
+    var sup = o.supplier && find(db.suppliers, function (s) { return s.name === str(o.supplier); });
+    if (sup && sup.active === 0) sup.active = 1;
     db.movements.push({
-      id: nextId(db.movements), created_at: o.at ? atDate(o.at, ctx) : stamp(ctx.now), item_id: item.id, type: o.type, qty: o.delta,
+      id: nextId(db.movements), created_at: o.stamp || (o.at ? atDate(o.at, ctx) : stamp(ctx.now)), item_id: item.id, type: o.type, qty: o.delta,
       available_after: available, request_no: o.request_no || '', note: str(o.note),
       supplier: str(o.supplier), expiry_date: str(o.expiry_date), delivery_no: str(o.delivery_no),
       price: o.type === 'receive' ? (o.price === undefined || str(o.price) === '' ? item.price || 0 : money(o.price, 'ราคาต่อหน่วย')) : 0,
       receive_kind: o.type === 'receive' && RECEIVE_KIND[o.receive_kind] ? o.receive_kind : '',
+      by: str(ctx.user),
     });
   }
 
   // วันที่รับเข้าที่เลือกเอง (YYYY-MM-DD) + เวลาปัจจุบัน · ห้ามเป็นวันในอนาคต
-  function receiveDate(v, ctx) {
+  function receiveDate(v, ctx, label) {
+    label = label || 'วันที่รับเข้า';
     var d = str(v);
     if (!d) return '';
-    if (!realDate(d)) fail('วันที่รับเข้าไม่ถูกต้อง (วว/ดด/ปปปป)');
-    if (d > ymd(ctx.now)) fail('วันที่รับเข้าต้องไม่เกินวันนี้');
+    if (!realDate(d)) fail(label + 'ไม่ถูกต้อง (วว/ดด/ปปปป)');
+    if (d > ymd(ctx.now)) fail(label + 'ต้องไม่เกินวันนี้');
     return d;
   }
   function atDate(d, ctx) { return d + stamp(ctx.now).slice(10); }
@@ -319,6 +326,49 @@ var BorrowCore = (function () {
     var n = Object.keys(reqs).length;
     return { requests: n, receipts: receipts, deletable: !n && !receipts };
   }
+  // ชื่อพัสดุที่คล้ายกับชื่อที่กำลังจะเพิ่ม (กันเพิ่มรายการซ้ำ): ตัดช่องว่าง/เครื่องหมาย เทียบตัวอักษรคู่ติดกัน
+  // ชื่อเหมือนกัน = 1 · ชื่อหนึ่งอยู่ในอีกชื่อ (ยาวพอสมควร) = คล้าย · ตัวเลขต่างกัน (ขนาด/เบอร์) มักไม่ถึงเกณฑ์
+  function nameKey(s) { return str(s).toLowerCase().replace(/[\s\-_.,()\[\]{}\/\\*"'`+:;#!?]/g, ''); }
+  function nameScore(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    var short = a.length < b.length ? a : b, long = short === a ? b : a;
+    var grams = function (s) { var g = {}; for (var i = 0; i < s.length - 1; i++) g[s.substr(i, 2)] = (g[s.substr(i, 2)] || 0) + 1; return g; };
+    var A = grams(a), B = grams(b), na = 0, nb = 0, both = 0;
+    Object.keys(A).forEach(function (k) { na += A[k]; if (B[k]) both += Math.min(A[k], B[k]); });
+    Object.keys(B).forEach(function (k) { nb += B[k]; });
+    var dice = na + nb ? (2 * both) / (na + nb) : 0;
+    if (short.length >= 4 && long.indexOf(short) >= 0 && short.length / long.length >= 0.45) dice = Math.max(dice, 0.8);
+    return dice;
+  }
+  function similarItems(db, name, excludeId, limit) {
+    var key = nameKey(name);
+    if (key.length < 3) return [];
+    var skip = Number(excludeId || 0);
+    return db.items.map(function (i) { return { item: i, score: i.id === skip ? 0 : nameScore(key, nameKey(i.name)) }; })
+      .filter(function (x) { return x.score >= 0.75; })
+      .sort(function (a, b) { return b.score - a.score || a.item.name.length - b.item.name.length; })
+      .slice(0, limit || 5)
+      .map(function (x) {
+        var i = x.item;
+        return { id: i.id, code: i.code, name: i.name, unit: i.unit, category: i.category, available_qty: i.available_qty, active: i.active, score: Math.round(x.score * 100) / 100 };
+      });
+  }
+  // รับเข้าที่อาจลงซ้ำ: พัสดุเดียวกัน จำนวนเท่ากัน ห่างกันไม่เกิน days วัน (ดูวันที่รับเข้า) หรือเลขใบส่งของเดียวกัน
+  // ไม่นับยอดยกมาเริ่มต้นและรายการที่ตั้งเป็น "ลงซ้ำ/ลงผิด" แล้ว · ล่าสุดอยู่บน
+  function nearReceipts(db, p) {
+    var id = Number(p.item_id), q = Number(p.qty), dn = str(p.delivery_no), days = p.days === undefined ? 3 : Number(p.days);
+    var day = isDate(str(p.date)) ? str(p.date) : ymd(p.now || new Date());
+    var t = new Date(day + 'T00:00:00').getTime();
+    if (isTempDelivery(dn)) dn = '';
+    return db.movements.filter(function (m) {
+      if (m.type !== 'receive' || m.item_id !== id || m.note === OPENING || receiveKind(m) === 'void') return false;
+      if (dn && str(m.delivery_no) === dn) return true;
+      var gap = Math.abs(new Date(m.created_at.slice(0, 10) + 'T00:00:00').getTime() - t) / 864e5;
+      return m.qty === q && gap <= days;
+    }).sort(function (a, b) { return b.created_at.localeCompare(a.created_at) || b.id - a.id; }).slice(0, 5);
+  }
+
   // รับเข้าจริงจากบริษัท: ใช้ในรายงานรับเข้า หน้าบริษัท และช่อง "รับ" ของรายงานบัญชีวัสดุ
   function isReceipt(m) { return receiveKind(m) === 'receipt'; }
   // มูลค่ารับเข้าของรายการ: ราคาของล็อตนั้น (ไม่ได้ใส่ = ราคาปัจจุบันของพัสดุ)
@@ -329,7 +379,7 @@ var BorrowCore = (function () {
   }
 
   var MASTERS = { departments: 1, categories: 1, suppliers: 1, units: 1, locations: 1 };
-  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'finalizeDelivery', 'deleteItem', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment'];
+  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'deleteSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'finalizeDelivery', 'deleteItem', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment'];
 
   // ข้อมูลล็อตที่รับเข้า (ไม่บังคับ): บริษัท วันหมดอายุ เลขใบส่งของ
   function lot(p) {
@@ -403,17 +453,20 @@ var BorrowCore = (function () {
         var item = byId(db.items, id);
         if (!item || !item.active) fail('มีพัสดุที่ไม่พบหรือถูกปิดใช้งาน');
       });
+      // เจ้าหน้าที่ลงใบเบิกย้อนหลังได้ (date = วันที่เบิกจริง) · เลขที่ใบเบิกตามปีของวันที่นั้น · ผู้เบิกทั่วไปส่ง date มาไม่มีผล
+      var day = ctx.isAdmin ? receiveDate(p.date, ctx, 'วันที่เบิก') : '';
+      var at = day ? atDate(day, ctx) : stamp(ctx.now);
       var r = {
-        id: nextId(db.requests), request_no: nextRequestNo(db, ctx.now), borrower_name: name, phone: str(p.phone),
-        department: dept, purpose: str(p.purpose), status: 'issued', created_at: stamp(ctx.now), note: str(p.note), edited_at: '', received_at: '',
-        head_name: head, merged_from: '', head_position: position,
+        id: nextId(db.requests), request_no: nextRequestNo(db, day ? new Date(day + 'T12:00:00') : ctx.now), borrower_name: name, phone: str(p.phone),
+        department: dept, purpose: str(p.purpose), status: 'issued', created_at: at, note: str(p.note), edited_at: '', received_at: '',
+        head_name: head, merged_from: '', head_position: position, received_by: '', edited_by: '', recorded_by: ctx.isAdmin ? str(ctx.user) : '',
       };
       db.requests.push(r);
       Object.keys(merged).forEach(function (id) {
         var q = merged[id];
         var it = byId(db.items, id);
         db.request_items.push({ request_id: r.id, item_id: Number(id), qty: q, price: it.price || 0, short_qty: shortOf(it.available_qty, q) });
-        moveStock(db, ctx, { item_id: id, type: 'withdraw', delta: -q, request_no: r.request_no, allowNegative: true });
+        moveStock(db, ctx, { item_id: id, type: 'withdraw', delta: -q, request_no: r.request_no, allowNegative: true, stamp: at });
       });
       return r.id;
     },
@@ -449,7 +502,7 @@ var BorrowCore = (function () {
         item.available_qty = 0;
         db.items.push(item);
         var qty = int(p.initial_qty || 0, 'จำนวนเริ่มต้น');
-        if (qty) moveStock(db, ctx, withLot({ item_id: item.id, type: 'receive', delta: qty, note: str(p.note) || 'รับเข้าครั้งแรก', price: p.receive_price }, p));
+        if (qty) moveStock(db, ctx, withLot({ item_id: item.id, type: 'receive', delta: qty, note: str(p.note) || 'รับเข้าครั้งแรก', price: p.receive_price, at: receiveDate(p.date, ctx) }, p));
         else lot(p);
       }
       return item.id;
@@ -480,7 +533,9 @@ var BorrowCore = (function () {
       var ids = (p.ids || [p.id]).map(Number);
       var rs = ids.map(function (id) { return byId(db.requests, id) || fail('ไม่พบใบเบิกนี้ (อาจถูกลบไปแล้ว)'); });
       var at = p.received === false ? '' : stamp(ctx.now);
-      rs.forEach(function (r) { if (!at || !r.received_at) r.received_at = at; });
+      rs.forEach(function (r) {
+        if (!at) { r.received_at = ''; r.received_by = ''; } else if (!r.received_at) { r.received_at = at; r.received_by = str(ctx.user); }
+      });
       return rs.length;
     },
 
@@ -602,6 +657,8 @@ var BorrowCore = (function () {
         if (!old[id] && !byId(db.items, id)) fail('มีพัสดุที่ไม่พบในระบบ');
       });
       var tag = 'แก้ไขใบเบิก ' + r.request_no;
+      // ใบเบิกของวันก่อน (เช่น เพิ่มพัสดุที่เพิ่งเข้าระบบลงใบเดิมย้อนหลัง): ตัด/คืนสต็อกลงวันที่ของใบนั้น รายงานรายเดือนนับในเดือนของใบ
+      var when = r.created_at.slice(0, 10) < ymd(ctx.now) ? r.created_at : '';
       // คืนสต็อกของที่ลด/ลบออก และตัดสต็อกของที่เพิ่ม
       var ids = Object.keys(old).concat(Object.keys(want).filter(function (id) { return !old[id]; }));
       var short = {};
@@ -614,8 +671,8 @@ var BorrowCore = (function () {
         var s = old[id] ? Number(old[id].short_qty) || 0 : 0;
         short[id] = Math.min(after, d > 0 ? s + (item ? shortOf(item.available_qty, d) : 0) : Math.max(0, s + d));
         if (!d || !item) return;
-        if (d > 0) moveStock(db, ctx, { item_id: id, type: 'withdraw', delta: -d, request_no: r.request_no, allowNegative: true, note: tag });
-        else moveStock(db, ctx, { item_id: id, type: 'cancel', delta: -d, request_no: r.request_no, note: tag });
+        if (d > 0) moveStock(db, ctx, { item_id: id, type: 'withdraw', delta: -d, request_no: r.request_no, allowNegative: true, note: tag, stamp: when });
+        else moveStock(db, ctx, { item_id: id, type: 'cancel', delta: -d, request_no: r.request_no, note: tag, stamp: when });
       });
       db.request_items = db.request_items.filter(function (l) { return l.request_id !== r.id || want[l.item_id]; });
       Object.keys(want).forEach(function (id) {
@@ -628,6 +685,7 @@ var BorrowCore = (function () {
       r.department = dept;
       r.note = str(p.note);
       r.edited_at = stamp(ctx.now);
+      r.edited_by = str(ctx.user);
       return r.id;
     },
 
@@ -688,6 +746,7 @@ var BorrowCore = (function () {
       var uniq = {};
       r.merged_from = nos.filter(function (n) { if (uniq[n] || n === r.request_no) return false; uniq[n] = true; return true; }).sort().join(', ');
       r.edited_at = stamp(ctx.now);
+      r.edited_by = str(ctx.user);
       return r.id;
     },
 
@@ -699,6 +758,31 @@ var BorrowCore = (function () {
       if (!u.deletable) { item.active = 0; return { hidden: true, requests: u.requests, receipts: u.receipts }; }
       db.items = db.items.filter(function (i) { return i !== item; });
       db.movements = db.movements.filter(function (m) { return m.item_id !== item.id; });
+      return { deleted: true };
+    },
+
+    // ลบบริษัท: ไม่มีประวัติรับเข้า = ลบออกจากรายชื่อ · มีประวัติ = ซ่อน (ประวัติและยอดซื้อยังอยู่ครบ)
+    // move_to = ย้ายประวัติรับเข้าทั้งหมดไปเป็นของบริษัทอื่น (เช่น ชื่อซ้ำ/พิมพ์ผิด) แล้วลบชื่อนี้ทิ้ง
+    deleteSupplier: function (db, p) {
+      var name = req(p.name, 'ชื่อบริษัท');
+      var row = find(db.suppliers, function (s) { return s.name === name; });
+      var used = db.movements.filter(function (m) { return m.supplier === name; });
+      if (!row && !used.length) fail('ไม่พบบริษัทนี้ (อาจถูกลบไปแล้ว)');
+      var to = str(p.move_to);
+      if (to) {
+        if (to === name) fail('เลือกบริษัทอื่นที่จะย้ายประวัติไป');
+        var dest = find(db.suppliers, function (s) { return s.name === to; }) || fail('ไม่พบบริษัท "' + to + '" ในรายชื่อ');
+        used.forEach(function (m) { m.supplier = to; });
+        dest.active = 1;
+        db.suppliers = db.suppliers.filter(function (s) { return s.name !== name; });
+        return { moved: used.length, to: to };
+      }
+      if (used.length) {
+        if (!row) { row = { name: name, contact: '', phone: '', email: '', note: '' }; db.suppliers.push(row); }
+        row.active = 0;
+        return { hidden: true, receipts: used.length };
+      }
+      db.suppliers = db.suppliers.filter(function (s) { return s.name !== name; });
       return { deleted: true };
     },
 
@@ -718,7 +802,9 @@ var BorrowCore = (function () {
     addMaster: function (db, p) {
       var key = masterTable(p.table);
       var name = req(p.name, 'ชื่อ');
-      if (find(db[key], function (r) { return r.name === name; })) fail('มีชื่อนี้อยู่แล้ว');
+      var had = find(db[key], function (r) { return r.name === name; });
+      if (had && had.active === 0) { had.active = 1; return name; } // บริษัทที่ซ่อนไว้ เพิ่มชื่อเดิมอีก = แสดงกลับมา
+      if (had) fail('มีชื่อนี้อยู่แล้ว');
       db[key].push(key === 'departments' ? { name: name, full_name: str(p.full_name), head_name: headName(p, false), head_position: str(p.head_position) } : { name: name });
       return name;
     },
@@ -760,6 +846,7 @@ var BorrowCore = (function () {
       if (name !== old && find(db.suppliers, function (s) { return s.name === name; })) fail('มีชื่อบริษัทนี้อยู่แล้ว');
       if (!row) { row = { name: name }; db.suppliers.push(row); }
       row.name = name;
+      row.active = 1;
       row.contact = str(p.contact);
       row.phone = str(p.phone);
       row.email = str(p.email);
@@ -894,11 +981,109 @@ var BorrowCore = (function () {
     return { fiscal_year: fy, start: range.start, end: range.end, departments: list, totals: t };
   }
 
+  // ---------- บัญชีเจ้าหน้าที่ (ชื่อผู้ใช้ + รหัส PIN) ----------
+  // เก็บใน Script Properties ของ Apps Script (ไม่อยู่ในชีต) เก็บเฉพาะค่า hash ของรหัส ไม่เก็บรหัสจริง
+  // admin = บัญชีผู้ดูแลระบบ ใช้รหัส ADMIN_PIN เดิม (ตั้งใน Script Properties) เพิ่ม/ลบบัญชีอื่นได้คนเดียว
+  var MASTER_USER = 'admin';
+  function sha256(text) {
+    var bytes = unescape(encodeURIComponent(String(text)));
+    var K = [], H = [], i, j;
+    var isPrime = function (n) { for (var f = 2; f * f <= n; f++) if (n % f === 0) return false; return true; };
+    var frac = function (x) { return ((x - Math.floor(x)) * 4294967296) | 0; };
+    for (var c = 2, n = 0; n < 64; c++) if (isPrime(c)) { if (n < 8) H[n] = frac(Math.pow(c, 1 / 2)); K[n++] = frac(Math.pow(c, 1 / 3)); }
+    var words = [], len = bytes.length * 8;
+    for (i = 0; i < bytes.length; i++) words[i >> 2] |= bytes.charCodeAt(i) << (24 - (i % 4) * 8);
+    words[len >> 5] |= 0x80 << (24 - (len % 32));
+    words[(((len + 64) >> 9) << 4) + 15] = len;
+    var rot = function (x, r) { return (x >>> r) | (x << (32 - r)); };
+    for (i = 0; i < words.length; i += 16) {
+      var w = [], a = H.slice(0);
+      for (j = 0; j < 64; j++) {
+        if (j < 16) w[j] = words[i + j] | 0;
+        else {
+          var s0 = rot(w[j - 15], 7) ^ rot(w[j - 15], 18) ^ (w[j - 15] >>> 3), s1 = rot(w[j - 2], 17) ^ rot(w[j - 2], 19) ^ (w[j - 2] >>> 10);
+          w[j] = (w[j - 16] + s0 + w[j - 7] + s1) | 0;
+        }
+        var t1 = (a[7] + (rot(a[4], 6) ^ rot(a[4], 11) ^ rot(a[4], 25)) + ((a[4] & a[5]) ^ (~a[4] & a[6])) + K[j] + w[j]) | 0;
+        var t2 = ((rot(a[0], 2) ^ rot(a[0], 13) ^ rot(a[0], 22)) + ((a[0] & a[1]) ^ (a[0] & a[2]) ^ (a[1] & a[2]))) | 0;
+        a = [(t1 + t2) | 0].concat(a.slice(0, 7));
+        a[4] = (a[4] + t1) | 0;
+      }
+      for (j = 0; j < 8; j++) H[j] = (H[j] + a[j]) | 0;
+    }
+    return H.map(function (h) { return ('00000000' + (h >>> 0).toString(16)).slice(-8); }).join('');
+  }
+  function userKey(v) { return str(v).toLowerCase(); }
+  function pinHash(salt, pin) { return sha256(salt + ':' + str(pin)); }
+  // ตรวจชื่อผู้ใช้ + PIN → { username, name, master } หรือ null
+  function staffLogin(accounts, user, pin, masterPin) {
+    var u = userKey(user);
+    pin = str(pin);
+    if (!u || !pin) return null;
+    var a = find(accounts || [], function (x) { return x.username === u; });
+    if (u === MASTER_USER) return str(masterPin) && pin === str(masterPin) ? { username: u, name: (a && a.name) || 'ผู้ดูแลระบบ', master: true } : null;
+    if (!a || a.active === 0 || !a.hash) return null;
+    return pinHash(a.salt, pin) === a.hash ? { username: u, name: a.name, master: false } : null;
+  }
+  // รายชื่อบัญชีที่ส่งให้เว็บ (ไม่มีค่า hash)
+  function staffList(accounts) {
+    var admin = find(accounts, function (x) { return x.username === MASTER_USER; });
+    return [{ username: MASTER_USER, name: (admin && admin.name) || 'ผู้ดูแลระบบ', active: 1, master: true, created_at: '' }].concat(
+      accounts.filter(function (x) { return x.username !== MASTER_USER; }).map(function (x) {
+        return { username: x.username, name: x.name, active: x.active === 0 ? 0 : 1, master: false, created_at: x.created_at || '' };
+      }).sort(function (a, b) { return a.username.localeCompare(b.username); }));
+  }
+  // listStaff · saveStaff { username, name, pin, active, is_new } · removeStaff { username }
+  // ผู้ดูแลระบบ (admin) จัดการได้ทุกบัญชี · เจ้าหน้าที่คนอื่นแก้ได้เฉพาะชื่อ/รหัสของตัวเอง · accounts ถูกแก้ในตัว
+  function staffRun(accounts, action, p, who, ctx) {
+    p = p || {};
+    ctx = ctx || {};
+    if (!who) fail('รหัส PIN เจ้าหน้าที่ไม่ถูกต้อง');
+    if (action === 'listStaff') return staffList(accounts);
+    var u = userKey(p.username);
+    if (action === 'saveStaff') {
+      if (!/^[a-z0-9._-]{3,20}$/.test(u)) fail('ชื่อผู้ใช้ใช้ภาษาอังกฤษตัวเล็ก ตัวเลข จุด หรือขีด 3–20 ตัว (เช่น somchai)');
+      if (!who.master && u !== who.username) fail('เฉพาะผู้ดูแลระบบ (admin) ที่เพิ่ม/แก้บัญชีของคนอื่นได้');
+      var name = str(p.name).replace(/\s+/g, ' ');
+      if (!name) fail('กรุณาใส่ชื่อที่แสดงในประวัติ (เช่น สมชาย ใจดี)');
+      var a = find(accounts, function (x) { return x.username === u; });
+      if (p.is_new && (a || u === MASTER_USER)) fail('มีชื่อผู้ใช้ "' + u + '" อยู่แล้ว');
+      if (u === MASTER_USER) {
+        // admin แก้ได้เฉพาะชื่อที่แสดง · รหัสใช้ ADMIN_PIN ใน Script Properties
+        if (!a) { a = { username: u }; accounts.push(a); }
+        a.name = name;
+        return staffList(accounts);
+      }
+      var pin = str(p.pin);
+      if (pin && !/^\d{4,12}$/.test(pin)) fail('รหัส PIN ต้องเป็นตัวเลข 4–12 หลัก');
+      if (!a) {
+        if (!pin) fail('กรุณาตั้งรหัส PIN ของบัญชีใหม่');
+        a = { username: u, created_at: stamp(ctx.now || new Date()) };
+        accounts.push(a);
+      }
+      a.name = name;
+      if (pin) { a.salt = str(ctx.salt) || String(Math.random()).slice(2) + Date.now(); a.hash = pinHash(a.salt, pin); }
+      if (p.active !== undefined && who.master) a.active = p.active === false || p.active === 0 ? 0 : 1;
+      if (a.active === undefined) a.active = 1;
+      return staffList(accounts);
+    }
+    if (action === 'removeStaff') {
+      if (!who.master) fail('เฉพาะผู้ดูแลระบบ (admin) ที่ลบบัญชีได้');
+      if (u === MASTER_USER) fail('ลบบัญชีผู้ดูแลระบบไม่ได้');
+      var before = accounts.length;
+      for (var k = accounts.length - 1; k >= 0; k--) if (accounts[k].username === u) accounts.splice(k, 1);
+      if (accounts.length === before) fail('ไม่พบบัญชีนี้ (อาจถูกลบไปแล้ว)');
+      return staffList(accounts);
+    }
+    fail('ไม่รู้จักคำสั่ง ' + action);
+  }
+  var STAFF_ACTIONS = ['listStaff', 'saveStaff', 'removeStaff'];
+
   // จุดเรียกใช้งานเดียว: ตรวจสิทธิ์แล้วรัน action บน db (แก้ไข db โดยตรง)
   function run(db, action, payload, ctx) {
     if (!actions[action]) fail('ไม่รู้จักคำสั่ง ' + action);
     if (ADMIN_ACTIONS.indexOf(action) >= 0 && !ctx.isAdmin) fail('รหัส PIN เจ้าหน้าที่ไม่ถูกต้อง');
-    return actions[action](db, payload || {}, { now: ctx.now || new Date() });
+    return actions[action](db, payload || {}, { now: ctx.now || new Date(), user: str(ctx.user), isAdmin: !!ctx.isAdmin });
   }
 
   // ---------- ตารางสำหรับเขียนลง Google Sheets ----------
@@ -950,7 +1135,7 @@ var BorrowCore = (function () {
       ['จำนวนรวม', function (r) { return lines(db, r.id).reduce(function (n, l) { return n + l.qty; }, 0); }],
       ['รวมเงิน (บาท)', function (r) { return requestValue(db, r.id); }],
       ['หมายเหตุ', function (r) { return r.note; }],
-      ['รับของ/เซ็นแล้ว', function (r) { return r.received_at ? '✓ ' + thaiStamp(r.received_at) : ''; }],
+      ['รับของ/เซ็นแล้ว', function (r) { return r.received_at ? '✓ ' + thaiStamp(r.received_at) + (r.received_by ? ' · ' + r.received_by : '') : ''; }],
     ];
     var reqSys = TABLES.requests.filter(function (c) { return !LABELS.requests[c]; });
     out.requests = {
@@ -1509,7 +1694,7 @@ var BorrowCore = (function () {
       if (!out[name]) {
         var s = find(db.suppliers, function (x) { return x.name === name; });
         out[name] = { name: name, contact: s ? s.contact : '', phone: s ? s.phone : '', email: s ? s.email : '', note: s ? s.note : '', listed: !!s,
-          receipts: 0, qty: 0, value: 0, year_value: 0, last_date: '', items: {}, docs: {} };
+          receipts: 0, qty: 0, value: 0, year_value: 0, last_date: '', items: {}, docs: {}, active: !s || s.active !== 0 };
       }
       return out[name];
     };
@@ -1530,7 +1715,8 @@ var BorrowCore = (function () {
       var key = str(m.delivery_no) || m.created_at.slice(0, 10);
       var d = s.docs[key] || (s.docs[key] = { delivery_no: str(m.delivery_no), date: m.created_at, lines: [], qty: 0, value: 0 });
       if (m.created_at < d.date) d.date = m.created_at;
-      d.lines.push({ id: m.id, item_id: item.id, code: item.code, name: item.name, unit: item.unit, qty: m.qty, price: price, value: v, expiry_date: m.expiry_date, date: m.created_at });
+      d.lines.push({ id: m.id, item_id: item.id, code: item.code, name: item.name, unit: item.unit, qty: m.qty, price: price, value: v, expiry_date: m.expiry_date, date: m.created_at, by: m.by });
+      if (m.by && (d.by || []).indexOf(m.by) < 0) (d.by || (d.by = [])).push(m.by);
       d.qty += m.qty; d.value = round(d.value + v);
     });
     return Object.keys(out).map(function (k) {
@@ -1674,7 +1860,8 @@ var BorrowCore = (function () {
     return before;
   }
 
-  return { lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+  return { sha256: sha256, staffLogin: staffLogin, staffRun: staffRun, staffList: staffList, STAFF_ACTIONS: STAFF_ACTIONS, MASTER_USER: MASTER_USER,
+    similarItems: similarItems, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;
