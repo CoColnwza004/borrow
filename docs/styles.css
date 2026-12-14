@@ -339,7 +339,7 @@ select {
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 input[type='date'] { min-height: 50px; display: block; }
 input[type='date']::-webkit-date-and-time-value { text-align: left; } /* iOS จัดวันที่ไว้กลางช่อง */
-input[type='checkbox'] { width: 20px; height: 20px; padding: 0; accent-color: var(--accent); -webkit-appearance: auto; appearance: auto; }
+input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; padding: 0; accent-color: var(--accent); -webkit-appearance: auto; appearance: auto; }
 textarea { resize: vertical; min-height: 80px; }
 .search { position: relative; flex: 1; min-width: 200px; }
 .search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-3); font-size: 18px; }
@@ -2170,3 +2170,54 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .item-del { width: 34px; height: 34px; color: var(--red, #d70015); opacity: .75; }
 .item-del svg { width: 18px; height: 18px; fill: currentColor; }
 .item-del:hover, .item-del:focus-visible { opacity: 1; background: rgba(215, 0, 21, .1); }
+
+/* เข้าสู่ระบบ: ชื่อผู้ใช้ + PIN */
+.pc-user { display: flex; align-items: center; gap: 8px; margin-top: 6px; width: min(280px, 80vw); padding: 0 14px; border-radius: 14px;
+  background: rgba(255,255,255,.15); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.25); }
+.pc-user svg { width: 18px; height: 18px; fill: #fff; opacity: .75; flex: none; }
+.pc-user input { flex: 1; min-width: 0; background: none; border: 0; box-shadow: none; color: #fff; font: inherit; font-size: 17px; padding: 11px 0; text-align: center; }
+.pc-user input::placeholder { color: rgba(255,255,255,.55); }
+.pc-user input:focus { outline: none; }
+.pc-user:focus-within { box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.75); }
+#btn-admin .adm-long svg { width: 15px; height: 15px; fill: currentColor; vertical-align: -2px; margin-right: 4px; }
+
+/* ใครทำรายการ */
+.by-tag { display: inline-flex; align-items: center; gap: 3px; }
+.by-tag svg { width: 13px; height: 13px; fill: currentColor; opacity: .7; flex: none; }
+
+/* บัญชีเจ้าหน้าที่ */
+.staff-card { margin-bottom: 16px; }
+.staff-card .card-head h3 svg, .bf-opt svg { width: 18px; height: 18px; fill: currentColor; vertical-align: -3px; margin-right: 4px; }
+.staff-note { margin: 0 24px 10px; line-height: 1.6; }
+.staff-card tr.off td { opacity: .6; }
+.link.danger-t { color: var(--red); }
+
+/* ชื่อพัสดุคล้ายกัน / รับเข้าซ้ำ */
+.sim-hint { display: block; margin-top: 4px; }
+.sim-hint svg { width: 14px; height: 14px; fill: currentColor; vertical-align: -2px; }
+.sim-list, .near-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; max-height: 46vh; overflow: auto; }
+.sim-list button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 10px 12px;
+  border: 1px solid var(--separator); border-radius: var(--r-md); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.sim-list button > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sim-list button:hover, .sim-list button:focus-visible { border-color: var(--accent); }
+.sim-use { flex: none; font-size: 13.5px; font-weight: 600; color: var(--accent); }
+.near-list > li { padding: 8px 12px; border-radius: var(--r-md); background: var(--orange-soft); }
+.near-list ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.near-list .pill { margin-right: 4px; }
+
+/* เพิ่มประวัติย้อนหลัง */
+.bf-opts { display: grid; gap: 10px; margin: 12px 0; }
+.bf-opt { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 14px 16px; border-radius: var(--r-md); cursor: pointer; font: inherit; color: inherit;
+  border: 1px solid var(--separator); background: var(--surface); }
+.bf-opt span { font-size: 13.5px; color: var(--text-2); }
+.bf-opt:hover, .bf-opt:focus-visible { border-color: var(--accent); }
+.pr-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow: auto; }
+.pr-list button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 10px 12px; cursor: pointer; font: inherit; color: inherit;
+  border: 1px solid var(--separator); border-radius: var(--r-md); background: var(--surface); }
+.pr-list button:hover, .pr-list button:focus-visible { border-color: var(--accent); }
+.pr-who { display: block; }
+.rf-date .warn-t { display: block; margin-top: 4px; }
+
+/* ลบบริษัท */
+.del-opts { display: flex; flex-direction: column; gap: 8px; text-align: left; margin-top: 4px; }
+.del-opts select { margin-left: 26px; width: calc(100% - 26px); }
