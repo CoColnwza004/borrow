@@ -809,7 +809,8 @@ const ROUTES = {
   budget: { title: 'งบประมาณแผนก', render: renderBudget, admin: true, group: 'reports' },
   settings: { title: 'ตั้งค่า', render: renderSettings, admin: true, group: 'settings' },
   sheet: { title: 'Google Sheet', render: renderSheet, admin: true, group: 'settings' },
-  suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true },
+  suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true, group: 'suppliers' },
+  tempdn: { title: 'ใบส่งของชั่วคราว', render: renderTempNotes, admin: true, group: 'suppliers' },
   board: { title: 'Live board', render: renderBoard, admin: true },
   help: { title: 'วิธีใช้งาน', render: renderHelp },
 };
@@ -823,7 +824,7 @@ const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
 function renderNav() {
   // เมนูเจ้าหน้าที่จัดกลุ่ม: ประวัติ (ใบเบิก + สต็อก) · ตั้งค่า (รายการตัวเลือก + Google Sheet) มีแท็บย่อยในหน้า · บริษัทเป็นเมนูหลัก
   const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['help', 'วิธีใช้งาน']];
-  const staff = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['dashboard', 'ภาพรวม', 'dashboard'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['suppliers', 'บริษัท'], ['settings', 'ตั้งค่า', 'settings']];
+  const staff = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['dashboard', 'ภาพรวม', 'dashboard'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['suppliers', 'บริษัท', 'suppliers'], ['settings', 'ตั้งค่า', 'settings']];
   const cur = currentRoute();
   const group = ROUTES[cur].group;
   const a = ([k, label, g]) => `<a href="#/${k === 'home' ? '' : k}" class="${k === cur || (g && g === group) ? 'active' : ''}">${label}</a>`;
@@ -870,6 +871,8 @@ function updateBell() {
   }
 }
 $('#btn-bell').addEventListener('click', () => showAlerts());
+// ลิงก์ไปหน้าอื่นจากในหน้าต่าง (เช่น "ดูทะเบียนใบชั่วคราว" ในกระดิ่ง): ปิดหน้าต่างก่อน
+document.addEventListener('click', (e) => { if (e.target.closest('#modal a[href^="#/"]') && modalOpen()) closeModal(); });
 
 function showAlerts(tab) {
   const { low, exp, temp } = alertsView();
@@ -1009,6 +1012,8 @@ const SUBTABS = {
   history: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']],
   settings: [['settings', 'รายการตัวเลือก'], ['sheet', 'Google Sheet']],
   reports: [['reports', 'รายงาน'], ['budget', 'งบประมาณแผนก']],
+  // ตัวเลขบนแท็บ = ใบชั่วคราวที่ยังไม่ได้กรอกเลขจริง
+  suppliers: [['suppliers', 'บริษัท'], ['tempdn', () => `ใบส่งของชั่วคราว${tempDeliveriesView().length ? ` <span class="seg-count warn">${fmtNum(tempDeliveriesView().length)}</span>` : ''}`]],
 };
 function render(enter = false) {
   const key = currentRoute();
@@ -1027,7 +1032,7 @@ function render(enter = false) {
   document.body.classList.toggle('home-bg', key === 'home');
   page.classList.toggle('wide', key === 'request'); // หน้าเบิกกว้างกว่าปกติ (2 คอลัมน์บนคอม/iPad แนวนอน)
   const tabs = SUBTABS[ROUTES[key].group];
-  if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`);
+  if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${typeof label === 'function' ? label() : label}</a>`).join('')}</nav>`);
   ROUTES[key].render(page);
   if (enter) { choreograph(page); if (key === 'home') countUp(page); }
 }
@@ -4189,7 +4194,7 @@ function tempDeliveryBanner() {
   if (!list.length) return '';
   return `<section class="card temp-dn-banner" role="alert">
     <div class="temp-dn-head">${ICON.bell}<span><b>มีใบส่งของชั่วคราว ${fmtNum(list.length)} ใบ ที่ยังไม่ได้ใส่เลขใบส่งของจริง</b>
-      <span class="muted small">ได้ใบส่งของจากบริษัทแล้ว กด "ใส่เลขจริง" ใบจะกลายเป็นใบจริงทันที</span></span></div>
+      <span class="muted small">ได้ใบส่งของจากบริษัทแล้ว กด "ใส่เลขจริง" ใบจะกลายเป็นใบจริงทันที · <a href="#/tempdn">ดูทะเบียนใบชั่วคราวทั้งหมด</a></span></span></div>
     <ul class="temp-dn-list">${list.map((d) => `<li><span><b>${esc(d.delivery_no)}</b><span class="muted small"> · ${esc(d.supplier || 'ไม่ระบุบริษัท')} · รับ ${fmtDate(d.date)}${tempAge(d) ? ` (${fmtNum(tempAge(d))} วันแล้ว)` : ''} · ${fmtNum(d.lines.length)} รายการ · ${fmtMoney(d.value)} บาท</span></span>
       <button type="button" class="btn primary sm" data-finalize="${esc(d.delivery_no)}">ใส่เลขจริง</button></li>`).join('')}</ul>
   </section>`;
@@ -4197,6 +4202,84 @@ function tempDeliveryBanner() {
 function bindTempBanner(root) {
   $('.temp-dn-banner', root)?.addEventListener('click', (e) => { const b = e.target.closest('[data-finalize]'); if (b) finalizeDeliveryForm(b.dataset.finalize); });
 }
+// ===================== ทะเบียนใบส่งของชั่วคราว: ทุกใบที่เคยลงแบบชั่วคราว + สถานะว่ากรอกเลขจริงแล้วหรือยัง =====================
+const TEMP_STATUS = {
+  pending: { label: 'ยังไม่ได้กรอก', icon: '!', hint: 'ยังไม่ได้ใส่เลขใบส่งของจริง' },
+  partial: { label: 'กรอกบางรายการ', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15Z" fill="#fff"/></svg>', hint: 'ใส่เลขจริงแล้วบางรายการ' },
+  done: { label: 'กรอกแล้ว', icon: '✓', hint: 'ใส่เลขใบส่งของจริงครบแล้ว' },
+};
+let tempLogCache = { db: null };
+function tempLogView() {
+  if (tempLogCache.db !== state.db) tempLogCache = { db: state.db, list: BorrowCore.tempDeliveryLog(state.db) };
+  return tempLogCache.list;
+}
+const tempMark = (st) => `<span class="tdn-mark ${st}" title="${esc(TEMP_STATUS[st].hint)}" aria-label="${esc(TEMP_STATUS[st].hint)}">${TEMP_STATUS[st].icon}</span>`;
+function renderTempNotes(page) {
+  const params = hashParams();
+  let show = ['open', 'done', 'all'].includes(params.get('show')) ? params.get('show') : 'open';
+  page.insertAdjacentHTML('beforeend', `
+    <div class="page-head-row">
+      <div class="page-head"><h1>ใบส่งของชั่วคราว</h1><p class="lead">ทุกใบที่รับของเข้ามาก่อนได้ใบส่งของ · ดูได้ว่าใบไหนยังไม่ได้กรอกเลขใบส่งของจริง</p></div>
+      <div class="head-actions"><button class="btn primary" id="tdn-new">${ICON.truck} รับเข้าแบบใบชั่วคราว</button></div>
+    </div>
+    <div class="stats tdn-stats" id="tdn-stats"></div>
+    <div class="toolbar">
+      <div class="segmented" id="tdn-show" role="group" aria-label="สถานะ">
+        <button type="button" data-s="open">ยังไม่ได้กรอก</button><button type="button" data-s="done">กรอกแล้ว</button><button type="button" data-s="all">ทั้งหมด</button>
+      </div>
+      <div class="search">${ICON.search}<input type="search" id="tdn-q" placeholder="ค้นหาเลขใบ บริษัท หรือชื่อพัสดุ" value="${esc(params.get('q') || '')}"></div>
+    </div>
+    <p class="tdn-legend muted small">${['pending', 'partial', 'done'].map((st) => `${tempMark(st)} ${TEMP_STATUS[st].label}`).join('<span class="sep">·</span>')}</p>
+    <div class="tdn-list" id="tdn-list"></div>`);
+  const draw = () => {
+    const all = tempLogView();
+    const q = $('#tdn-q').value.trim().toLowerCase();
+    history.replaceState(null, '', `#/tempdn?show=${show}${q ? '&q=' + encodeURIComponent(q) : ''}`);
+    $$('#tdn-show button').forEach((b) => b.classList.toggle('active', b.dataset.s === show));
+    const n = (st) => all.filter((d) => d.status === st);
+    const pendVal = round2(all.filter((d) => d.status !== 'done').reduce((t, d) => t + d.lines.filter((l) => !l.filled).reduce((x, l) => x + l.value, 0), 0));
+    $('#tdn-stats').innerHTML = `
+      <div class="card stat tdn-st pending"><span class="label">${tempMark('pending')} ยังไม่ได้กรอก</span><span class="value">${fmtNum(n('pending').length)}</span><span class="sub">ใบ</span></div>
+      <div class="card stat tdn-st partial"><span class="label">${tempMark('partial')} กรอกบางรายการ</span><span class="value">${fmtNum(n('partial').length)}</span><span class="sub">ใบ</span></div>
+      <div class="card stat tdn-st done"><span class="label">${tempMark('done')} กรอกแล้ว</span><span class="value">${fmtNum(n('done').length)}</span><span class="sub">ใบ</span></div>
+      <div class="card stat"><span class="label">มูลค่าที่ยังไม่มีเลขจริง</span><span class="value money">${fmtMoney(pendVal)}</span><span class="sub">บาท</span></div>`;
+    const list = all.filter((d) => (show === 'all' || (show === 'done') === (d.status === 'done')) &&
+      (!q || [d.temp_no, d.supplier, ...d.real_nos, ...d.lines.map((l) => l.name + ' ' + l.code)].some((v) => String(v || '').toLowerCase().includes(q))));
+    $('#tdn-list').innerHTML = list.map((d) => {
+      const age = tempAge(d);
+      return `<details class="card tdn-doc ${d.status}"${d.status !== 'done' && list.length <= 6 ? ' open' : ''}>
+        <summary>
+          ${tempMark(d.status)}
+          <span class="tdn-main">
+            <b>${esc(d.temp_no)}</b>${d.real_nos.length ? ` <span class="tdn-arrow">→</span> <b class="tdn-real">${d.real_nos.map(esc).join(', ')}</b>` : ''}
+            <span class="pill ${d.status === 'done' ? 'ok' : 'low'}">${TEMP_STATUS[d.status].label}${d.status === 'partial' ? ` ${fmtNum(d.filled)}/${fmtNum(d.lines.length)}` : ''}</span>
+            <span class="muted small tdn-meta">${esc(d.supplier || 'ไม่ระบุบริษัท')} · รับ ${fmtDate(d.date)}${d.status !== 'done' && age ? ` <em class="${age > 14 ? 'neg' : ''}">(ค้าง ${fmtNum(age)} วัน)</em>` : ''} · ${fmtNum(d.lines.length)} รายการ · ${fmtMoney(d.value)} บาท
+              ${d.by ? ` · ${byTag(d.by, 'รับเข้าโดย')}` : ''}${d.status === 'done' && d.filled_at ? ` · กรอกเลขจริง ${fmtDate(d.filled_at)}${d.filled_by ? ` ${byTag(d.filled_by, 'โดย')}` : ''}` : ''}</span>
+          </span>
+          ${d.open_no ? `<button type="button" class="btn primary sm" data-finalize="${esc(d.open_no)}">ใส่เลขจริง</button>` : ''}
+        </summary>
+        <ul class="tdn-lines">${d.lines.map((l) => `<li class="${l.filled ? 'filled' : 'open'}">
+          <span class="tdn-lmark" aria-label="${l.filled ? 'กรอกแล้ว' : 'ยังไม่ได้กรอก'}">${l.filled ? '✓' : '●'}</span>
+          <span class="tdn-lname">${esc(l.name)}<span class="muted small"> ${esc(l.code)} · ${fmtMoney(l.price)} บาท/${esc(l.unit)}</span></span>
+          <span class="tdn-lno">${l.filled ? `เลขจริง <b>${esc(l.delivery_no)}</b>` : '<span class="warn-t">ยังไม่มีเลขจริง</span>'}</span>
+          <b class="num">×${fmtNum(l.qty)} ${esc(l.unit)}</b>
+          <button type="button" class="link small" data-receipt="${l.id}">แก้ไข</button></li>`).join('')}</ul>
+      </details>`;
+    }).join('') || `<div class="card empty">${!all.length ? 'ยังไม่มีใบส่งของชั่วคราว · กด "รับเข้าแบบใบชั่วคราว" เมื่อของมาถึงแต่ยังไม่ได้ใบส่งของ'
+      : show === 'open' ? '✓ ไม่มีใบที่ค้างกรอก — ใส่เลขใบส่งของจริงครบทุกใบแล้ว' : 'ไม่พบใบที่ค้นหา'}</div>`;
+  };
+  $('#tdn-show').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (b) { show = b.dataset.s; draw(); } });
+  $('#tdn-q').addEventListener('input', draw);
+  $('#tdn-new').addEventListener('click', () => receiveBatchForm('', { temp: true }));
+  $('#tdn-list').addEventListener('click', (e) => {
+    const f = e.target.closest('[data-finalize]');
+    if (f) { e.preventDefault(); finalizeDeliveryForm(f.dataset.finalize); return; }
+    const r = e.target.closest('[data-receipt]');
+    if (r) receiptForm(Number(r.dataset.receipt));
+  });
+  draw();
+}
+
 // ใส่เลขใบส่งของจริงให้ใบชั่วคราวทั้งใบ · back = เปิดหน้าต่างเดิมกลับหลังบันทึก
 function finalizeDeliveryForm(from, back) {
   const d = tempDeliveriesView().find((x) => x.delivery_no === from);

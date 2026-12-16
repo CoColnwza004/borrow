@@ -1930,3 +1930,29 @@ test('Apps Script: staff log in with username + PIN, names are saved in the shee
   assert.match(locked.error, /หลายครั้ง/);
   assert.equal(post({ action: 'checkPin', pin: '1234', user: 'admin' }).ok, true, 'บัญชีอื่นไม่ถูกพัก');
 });
+
+test('core: temporary delivery note register — not filled, partly filled and filled notes keep their temp number', () => {
+  const db = Core.seed(new Date('2026-12-01T09:00:00'), FIXTURE);
+  const [paper, gloves, gauze] = ['OF-001', 'MD-005', 'MD-006'].map((c) => db.items.find((i) => i.code === c));
+  const at = (d, user = 'นิด') => ({ isAdmin: true, now: new Date(d + 'T10:00:00'), user });
+  const a = Core.run(db, 'receiveBatch', { supplier: 'บ.เอ', temp: true, items: [{ item_id: paper.id, qty: 2 }, { item_id: gloves.id, qty: 1 }] }, at('2026-12-02'));
+  const b = Core.run(db, 'receiveBatch', { supplier: 'บ.บี', temp: true, items: [{ item_id: gauze.id, qty: 5, price: 10 }] }, at('2026-12-03'));
+  const c = Core.run(db, 'receiveBatch', { supplier: 'บ.ซี', temp: true, items: [{ item_id: paper.id, qty: 1 }] }, at('2026-12-04'));
+  let log = Core.tempDeliveryLog(db);
+  assert.deepEqual(log.map((d) => [d.temp_no, d.status]), [[a.delivery_no, 'pending'], [b.delivery_no, 'pending'], [c.delivery_no, 'pending']]);
+  // ใส่เลขจริงทั้งใบ
+  Core.run(db, 'finalizeDelivery', { from: b.delivery_no, delivery_no: 'IV-77' }, at('2026-12-10', 'สมชาย'));
+  // ใส่เลขจริงล็อตเดียวของใบ a
+  const lot = db.movements.find((m) => m.delivery_no === a.delivery_no && m.item_id === gloves.id);
+  Core.run(db, 'editReceipt', { id: lot.id, delivery_no: 'IV-80', supplier: 'บ.เอ' }, at('2026-12-11', 'สมชาย'));
+  log = Core.tempDeliveryLog(db);
+  const by = Object.fromEntries(log.map((d) => [d.temp_no, d]));
+  assert.deepEqual([by[a.delivery_no].status, by[a.delivery_no].pending, by[a.delivery_no].filled, by[a.delivery_no].open_no], ['partial', 1, 1, a.delivery_no]);
+  assert.deepEqual([by[b.delivery_no].status, by[b.delivery_no].real_nos, by[b.delivery_no].filled_by, by[b.delivery_no].filled_at.slice(0, 10), by[b.delivery_no].value], ['done', ['IV-77'], 'สมชาย', '2026-12-10', 50]);
+  assert.deepEqual(log.map((d) => d.status), ['pending', 'partial', 'done'], 'ยังไม่กรอกอยู่บนสุด');
+  assert.equal(Core.tempDeliveries(db).length, 2, 'แบนเนอร์เตือนเฉพาะใบที่ยังมีล็อตไม่กรอก');
+  // ข้อมูลเก่า (ก่อนมีคอลัมน์ temp_no) อ่านจากชีตแล้วยังนับเป็นใบชั่วคราว
+  const raw = JSON.parse(JSON.stringify(db));
+  raw.movements.forEach((m) => { if (m.delivery_no === c.delivery_no) m.temp_no = ''; });
+  assert.equal(Core.tempDeliveryLog(Core.normalize(raw)).find((d) => d.temp_no === c.delivery_no).status, 'pending');
+});
