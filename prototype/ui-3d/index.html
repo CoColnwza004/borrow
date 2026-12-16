@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ต้นแบบ UI เบิกพัสดุ 3D</title>
+<meta name="claude:search" content="ต้นแบบหน้าตาใหม่ของระบบเบิกพัสดุโรงพยาบาล สไตล์ 3D โทนฟ้าพาสเทลมินิมอล มีฉากวัตถุ 3 มิติลอยได้ ปุ่มนูนกดยุบ และการ์ดแบบดินปั้น ผู้ใช้ลองเบิกพัสดุ ดูพัสดุคงเหลือ เข้าโหมดเจ้าหน้าที่ด้วยแป้น PIN แล้วดูภาพรวม ประวัติ รายงาน งบประมาณ บริษัท ตั้งค่า และ Live board ได้ เป็น UI mockup แบบคลิกได้ (clickable prototype) ของแอปคลังเวชภัณฑ์">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;500;600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#dcedff;--bg2:#c9e3ff;--card:#fff;--ink:#0f2b4c;--mut:#4a6283;--line:#d6e6f7;
+  --blue:#1a63d8;--blue-d:#0d47a6;--blue-l:#8cc0ff;--sky:#eef6ff;
+  --peach:#ff9b73;--peach-l:#ffe3d6;--mint:#74d6bb;--mint-l:#dcf6ee;--butter:#ffe08a;--butter-l:#fff5d6;--pink:#ff9fb4;--pink-l:#ffe4ea;--lav:#bfb8ff;--lav-l:#ecebff;
+  --warn:#c2410c;--bad:#c2263a;--good:#0f7a5c;
+  --r:28px;
+  --clay:0 22px 44px -22px rgba(24,78,150,.42),inset 0 -6px 0 rgba(30,90,170,.07),inset 0 2px 0 #fff;
+  --hd:"Mitr","Noto Sans Thai",system-ui,sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:96px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans Thai",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+body.staff{--bg:#d9ebff}
+h1,h2,h3{font-family:var(--hd);font-weight:600;line-height:1.15;margin:0}
+h1{font-size:clamp(34px,5.4vw,56px);letter-spacing:-.01em}
+h2{font-size:clamp(22px,2.6vw,28px)}
+h3{font-size:19px}
+p{margin:0}
+a{color:var(--blue)}
+button,input,select{font:inherit;color:inherit}
+input,select{font-size:16px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:12px}
+svg{flex:none}
+.muted{color:var(--mut)}
+.small{font-size:14px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,4vw)}
+.sample{font-size:13px;color:var(--mut);display:inline-flex;gap:6px;align-items:center;background:#ffffffa8;border-radius:99px;padding:3px 12px}
+
+/* ---------- top nav: floating pill ---------- */
+.nav{position:sticky;top:0;z-index:40;padding:14px max(16px,3vw) 8px;background:linear-gradient(var(--bg) 55%,transparent)}
+.nav-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:10px;background:#ffffffe6;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:999px;padding:8px 8px 8px 10px;box-shadow:0 14px 30px -18px rgba(24,78,150,.5),inset 0 -3px 0 rgba(30,90,170,.06)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-family:var(--hd);font-weight:600;font-size:19px;padding-right:6px}
+.brand-mark{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:radial-gradient(circle at 30% 25%,#fff 0 8%,#9fd0ff 30%,#4f95f5 75%);box-shadow:inset 0 -4px 0 rgba(13,71,166,.35),0 6px 12px -4px rgba(26,99,216,.55)}
+.brand small{display:block;font:500 12px/1.2 "Noto Sans Thai",sans-serif;color:var(--mut)}
+.links{display:flex;gap:2px;margin:0 auto;overflow-x:auto;scrollbar-width:none}
+.links::-webkit-scrollbar{display:none}
+.links a{flex:none;text-decoration:none;color:var(--ink);font-weight:500;font-size:15px;padding:10px 14px;border-radius:999px;min-height:44px;display:flex;align-items:center}
+.links a:hover{background:var(--sky)}
+.links a.on{background:var(--ink);color:#fff}
+.ib{width:44px;height:44px;border-radius:50%;border:0;background:var(--sky);display:grid;place-items:center;cursor:pointer;position:relative;flex:none}
+.ib:hover{background:#e1efff}
+.ib svg{width:22px;height:22px}
+.badge{position:absolute;top:2px;right:2px;min-width:20px;height:20px;border-radius:99px;background:var(--bad);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;padding:0 5px;box-shadow:0 0 0 2px #fff}
+.staff-btn{flex:none}
+
+/* ---------- 3D buttons ---------- */
+.btn{--c:var(--blue);--d:var(--blue-d);--t:#fff;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 22px;border-radius:999px;background:var(--c);color:var(--t);font:600 16px/1.2 "Noto Sans Thai",sans-serif;text-decoration:none;box-shadow:0 5px 0 var(--d),0 12px 20px -10px var(--d);transform:translateY(0);transition:transform .12s,box-shadow .12s;white-space:nowrap}
+.btn:hover{transform:translateY(-2px);box-shadow:0 7px 0 var(--d),0 16px 24px -10px var(--d)}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--d),0 4px 8px -6px var(--d)}
+.btn svg{width:20px;height:20px}
+.btn.lg{min-height:60px;font-size:19px;padding:14px 30px}
+.btn.soft{--c:#fff;--d:#b9d4f2;--t:var(--ink)}
+.btn.ghost{--c:var(--sky);--d:#c3dbf5;--t:var(--ink)}
+.btn.mint{--c:var(--mint);--d:#3aa98b;--t:#06382b}
+.btn.peach{--c:var(--peach);--d:#d9643b;--t:#3d1404}
+.btn.red{--c:#e0435a;--d:#a3182d;--t:#fff}
+.btn.dark{--c:var(--ink);--d:#061528;--t:#fff}
+.btn.sm{min-height:44px;padding:8px 16px;font-size:15px}
+.btn[disabled]{opacity:.45;pointer-events:none}
+
+/* ---------- clay surfaces ---------- */
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--clay);padding:clamp(18px,2.4vw,28px)}
+.page{padding:28px 0 120px}
+.ph{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px 24px;justify-content:space-between;margin-bottom:24px}
+.ph .lead{color:var(--mut);margin-top:8px;max-width:60ch}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+
+/* icon tiles look like little 3D candies */
+.tile{width:56px;height:56px;border-radius:18px;display:grid;place-items:center;flex:none;background:var(--tc,var(--sky));box-shadow:inset 0 -5px 0 rgba(0,0,0,.08),inset 0 3px 0 rgba(255,255,255,.75),0 8px 14px -8px rgba(15,43,76,.45)}
+.tile svg{width:28px;height:28px;stroke:var(--ink);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.t-blue{--tc:linear-gradient(160deg,#e3f0ff,#a8d0ff)}.t-mint{--tc:linear-gradient(160deg,#e9fbf5,#9fe6d1)}.t-peach{--tc:linear-gradient(160deg,#fff0e9,#ffc2a8)}
+.t-butter{--tc:linear-gradient(160deg,#fffbe9,#ffe08a)}.t-pink{--tc:linear-gradient(160deg,#fff0f3,#ffbfcd)}.t-lav{--tc:linear-gradient(160deg,#f3f2ff,#cdc7ff)}
+
+/* ---------- home ---------- */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(18px,3vw,40px);align-items:center;padding-top:28px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--blue-d);background:#fff;border-radius:99px;padding:6px 14px 6px 8px;font-size:14px;box-shadow:0 6px 14px -10px rgba(24,78,150,.6)}
+.eyebrow i{width:22px;height:22px;border-radius:50%;background:var(--mint);display:grid;place-items:center}
+.eyebrow i svg{width:14px;height:14px;stroke:#06382b;stroke-width:3;fill:none}
+.hero h1{margin:18px 0 14px}
+.hero h1 span{display:block;color:var(--blue)}
+.hero .lead{font-size:18px;color:var(--mut);max-width:38ch}
+.cta-row{display:flex;flex-wrap:wrap;gap:14px;margin-top:28px}
+.stage{position:relative;aspect-ratio:1/0.92;border-radius:44px;background:radial-gradient(120% 90% at 50% 10%,#f6fbff 0,#cfe6ff 55%,#b4d7ff 100%);box-shadow:var(--clay);overflow:hidden;touch-action:pan-y}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+.stage .fallback{position:absolute;inset:0;display:grid;place-items:center}
+.chip-float{position:absolute;background:#fff;border-radius:18px;padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:14px;box-shadow:0 14px 26px -14px rgba(24,78,150,.55);pointer-events:none}
+.chip-float b{font-family:var(--hd);font-size:20px;font-weight:600;display:block;line-height:1.1}
+.chip-float .tile{width:40px;height:40px;border-radius:13px}
+.chip-float .tile svg{width:20px;height:20px}
+.cf1{left:5%;top:7%}.cf2{right:5%;bottom:8%}
+.stage-hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);font-size:13px;color:var(--mut);background:#ffffffb0;padding:3px 12px;border-radius:99px;pointer-events:none}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:40px}
+.stat{text-decoration:none;color:inherit;display:flex;align-items:center;gap:16px;transition:transform .2s}
+.stat:hover{transform:translateY(-4px) rotate(-.4deg)}
+.stat b{font-family:var(--hd);font-weight:600;font-size:clamp(30px,4vw,44px);line-height:1;display:block}
+.stat.warn b{color:var(--warn)}
+.marquee{margin-top:48px;background:var(--ink);color:#fff;overflow:hidden;white-space:nowrap;padding:14px 0;transform:rotate(-1.2deg);box-shadow:0 18px 30px -20px rgba(15,43,76,.8)}
+.marquee div{display:inline-flex;gap:36px;animation:mq 32s linear infinite;font-family:var(--hd);font-size:20px;padding-left:36px}
+.marquee span{display:inline-flex;gap:36px;align-items:center}
+.marquee span::after{content:"";width:12px;height:12px;border-radius:50%;background:var(--blue-l)}
+@keyframes mq{to{transform:translateX(-50%)}}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px;margin-top:64px}
+.step{display:flex;flex-direction:column;gap:12px}
+.step .tile{width:64px;height:64px;border-radius:22px}
+.contact{margin-top:28px;display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;justify-content:space-between;background:var(--peach-l)}
+.contact .btns{display:flex;flex-wrap:wrap;gap:12px}
+
+/* ---------- request ---------- */
+.req{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+.tools{position:sticky;top:84px;z-index:5;display:flex;flex-direction:column;gap:12px;background:var(--bg);padding:10px 0 12px}
+.search{display:flex;align-items:center;gap:10px;background:#fff;border-radius:999px;padding:0 18px;min-height:56px;box-shadow:var(--clay)}
+.search svg{width:22px;height:22px;stroke:var(--mut);fill:none;stroke-width:2}
+.search input{border:0;outline:0;flex:1;background:transparent;min-height:54px}
+.seg{display:inline-flex;background:#fff;border-radius:999px;padding:4px;gap:2px;box-shadow:0 8px 16px -12px rgba(24,78,150,.5);flex-wrap:wrap}
+.seg button{border:0;background:transparent;border-radius:999px;padding:8px 16px;min-height:40px;cursor:pointer;font-weight:500;font-size:15px}
+.seg button.on{background:var(--ink);color:#fff}
+.seg .n{display:inline-block;margin-left:6px;background:var(--blue);color:#fff;border-radius:99px;font-size:12px;padding:0 7px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.az{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.az::-webkit-scrollbar{display:none}
+.az button{flex:none;width:40px;height:40px;border-radius:12px;border:0;background:#ffffffb8;cursor:pointer;font-weight:600}
+.az button:hover{background:#fff}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:16px;margin-top:6px}
+.it{display:flex;flex-direction:column;gap:12px;padding:18px;border-radius:24px;transition:transform .18s,box-shadow .18s;position:relative}
+.it:hover{transform:translateY(-3px)}
+.it.sel{box-shadow:0 0 0 3px var(--blue),var(--clay)}
+.it-top{display:flex;gap:12px;align-items:flex-start}
+.it h3{font:600 16px/1.35 "Noto Sans Thai",sans-serif;overflow-wrap:anywhere}
+.it .code{font-size:13px;color:var(--mut)}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.p-ok{background:var(--mint-l);color:var(--good)}.p-low{background:var(--butter-l);color:#8a5a00}.p-out{background:var(--pink-l);color:var(--bad)}
+.pack{font-size:13px;background:var(--lav-l);color:#3b2f9e;border-radius:10px;padding:2px 8px;display:inline-block}
+.it-bot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto}
+.price{font-family:var(--hd);font-weight:500;font-size:18px}
+.price small{font:400 13px "Noto Sans Thai",sans-serif;color:var(--mut)}
+.stepper{display:inline-flex;align-items:center;background:var(--sky);border-radius:999px;padding:3px}
+.stepper button{width:40px;height:40px;border-radius:50%;border:0;background:#fff;cursor:pointer;font-size:20px;font-weight:700;box-shadow:0 3px 0 #c3dbf5}
+.stepper button:active{transform:translateY(2px);box-shadow:none}
+.stepper input{width:52px;text-align:center;border:0;background:transparent;font-weight:700;font-size:17px;-moz-appearance:textfield}
+.stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none}
+.slip{position:sticky;top:96px;max-height:calc(100vh - 110px);overflow:auto;display:flex;flex-direction:column;gap:16px;padding:0;overflow:hidden}
+.slip-head{background:linear-gradient(160deg,#4f95f5,#1a63d8);color:#fff;padding:22px 24px 26px;position:relative}
+.slip-head p{opacity:.9;font-size:14px}
+.slip-head::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:14px;background:radial-gradient(circle at 10px -2px,transparent 9px,#fff 10px) 0 0/20px 14px repeat-x}
+.slip-body{padding:0 24px 24px;display:flex;flex-direction:column;gap:14px}
+label.f{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px}
+label.f .hint{font-weight:400;color:var(--mut);font-size:13px}
+.in{width:100%;min-height:50px;border:2px solid var(--line);background:var(--sky);border-radius:16px;padding:10px 14px;outline:0;transition:border-color .15s,background .15s}
+.in:focus{border-color:var(--blue);background:#fff}
+.in.err{border-color:var(--bad);background:var(--pink-l)}
+.err-t{color:var(--bad);font-size:13px;font-weight:500}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.head-note{font-size:14px;background:var(--mint-l);color:#0b5a44;border-radius:14px;padding:8px 12px}
+.picked{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
+.pk{display:flex;align-items:center;gap:10px;background:var(--sky);border-radius:16px;padding:8px 8px 8px 14px;font-size:14px}
+.pk span{flex:1}
+.pk .x{width:36px;height:36px;border:0;border-radius:50%;background:#fff;cursor:pointer}
+.empty{border:2px dashed var(--line);border-radius:18px;padding:18px;text-align:center;color:var(--mut);font-size:14px}
+.total{display:flex;justify-content:space-between;align-items:baseline;border-top:2px dashed var(--line);padding-top:14px}
+.total b{font-family:var(--hd);font-size:28px;font-weight:600}
+.cart-fab{display:none}
+
+/* ---------- lists / tables ---------- */
+.list{display:flex;flex-direction:column;gap:10px}
+.lr{display:flex;align-items:center;gap:14px;background:#fff;border-radius:20px;padding:12px 16px;box-shadow:0 10px 20px -16px rgba(24,78,150,.55)}
+.lr .main{flex:1;min-width:0}
+.lr .main b{display:block;overflow-wrap:anywhere}
+.lr.click{cursor:pointer;transition:transform .15s}
+.lr.click:hover{transform:translateX(4px)}
+.bar{height:10px;border-radius:99px;background:var(--sky);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--blue-l)}
+.bar.low i{background:var(--butter)}.bar.out i{background:var(--pink)}.bar.over i{background:#e0435a}.bar.hi i{background:var(--peach)}
+.qty{font-family:var(--hd);font-size:20px;font-weight:500;text-align:right;white-space:nowrap}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.tabs button{border:0;cursor:pointer;background:#ffffffa6;border-radius:999px;padding:10px 20px;min-height:46px;font-weight:600;font-size:15px}
+.tabs button.on{background:#fff;box-shadow:0 5px 0 #b9d4f2;color:var(--blue-d)}
+.check{width:30px;height:30px;border-radius:10px;border:2px solid var(--line);background:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
+.check.on{background:var(--mint);border-color:var(--mint)}
+.check svg{width:18px;height:18px;stroke:#06382b;stroke-width:3;fill:none;opacity:0}
+.check.on svg{opacity:1}
+.kpi b{font-family:var(--hd);font-weight:600;font-size:clamp(28px,3.4vw,38px);line-height:1.1;display:block}
+.kpi .d{font-size:14px;color:var(--good);font-weight:600}
+.kpi .d.up{color:var(--warn)}
+.chart{display:flex;align-items:flex-end;gap:clamp(4px,1vw,12px);height:200px;padding-top:24px}
+.chart div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.chart i{width:100%;max-width:44px;border-radius:12px 12px 6px 6px;background:linear-gradient(180deg,#8cc0ff,#4f95f5);box-shadow:inset 0 -4px 0 rgba(13,71,166,.25);position:relative}
+.chart div.now i{background:linear-gradient(180deg,#ffc2a8,#ff9b73)}
+.chart span{font-size:12px;color:var(--mut)}
+.hbar{display:grid;grid-template-columns:110px minmax(0,1fr) 70px;gap:12px;align-items:center;font-size:14px}
+.sc{display:flex;align-items:center;gap:14px;text-decoration:none;color:inherit;cursor:pointer;border:0;text-align:left;font:inherit;width:100%}
+.sc:hover{transform:translateY(-3px)}
+.sc{transition:transform .2s}
+.budget .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.budget b.pct{font-family:var(--hd);font-size:26px;font-weight:600}
+.alert{display:flex;gap:12px;align-items:center;border-radius:18px;padding:12px 14px;background:var(--butter-l)}
+.alert.red{background:var(--pink-l)}
+.alert.blue{background:var(--sky)}
+
+/* ---------- modal / hud ---------- */
+.scrim{position:fixed;inset:0;z-index:80;background:rgba(15,43,76,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:grid;place-items:center;padding:16px;opacity:0;transition:opacity .2s}
+.scrim.show{opacity:1}
+.modal{background:#fff;border-radius:32px;width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 40px 80px -30px rgba(15,43,76,.6),inset 0 -6px 0 rgba(30,90,170,.07);transform:translateY(24px) scale(.96);transition:transform .25s cubic-bezier(.2,1.4,.4,1)}
+.scrim.show .modal{transform:none}
+.m-head{display:flex;align-items:center;gap:12px;padding:22px 24px 8px}
+.m-head h2{flex:1;font-size:22px}
+.m-body{padding:8px 24px 24px;display:flex;flex-direction:column;gap:14px}
+.m-foot{display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-end;padding-top:6px}
+.sum-t{width:100%;border-collapse:collapse;font-size:15px}
+.sum-t td{padding:8px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.sum-t td:last-child{text-align:right;white-space:nowrap}
+.hud{position:fixed;inset:0;z-index:90;display:grid;place-items:center;pointer-events:none}
+.hud div{background:#fff;border-radius:30px;padding:28px 34px;text-align:center;box-shadow:0 30px 60px -24px rgba(15,43,76,.6);min-width:240px;animation:pop .35s cubic-bezier(.2,1.4,.4,1)}
+.hud .spin{width:54px;height:54px;border-radius:50%;margin:0 auto 12px;border:6px solid var(--sky);border-top-color:var(--blue);animation:sp 0.8s linear infinite}
+.hud .ok{width:64px;height:64px;border-radius:50%;margin:0 auto 12px;background:var(--mint);display:grid;place-items:center;box-shadow:inset 0 -5px 0 rgba(0,0,0,.1)}
+.hud .ok svg{width:34px;height:34px;stroke:#06382b;stroke-width:3.5;fill:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+@keyframes pop{from{transform:scale(.8);opacity:0}}
+.pin-dots{display:flex;gap:16px;justify-content:center;margin:6px 0 4px}
+.pin-dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink)}
+.pin-dots i.f{background:var(--ink)}
+.pin-dots.shake{animation:sh .4s}
+@keyframes sh{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+.pad{display:grid;grid-template-columns:repeat(3,76px);gap:16px;justify-content:center}
+.pad button{width:76px;height:76px;border-radius:50%;border:0;background:var(--sky);font:500 28px var(--hd);cursor:pointer;box-shadow:0 5px 0 #c3dbf5}
+.pad button:active{transform:translateY(4px);box-shadow:none;background:#cfe4fb}
+.pad button.t{background:transparent;box-shadow:none;font:500 15px "Noto Sans Thai",sans-serif}
+.dev{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.howto{display:flex;flex-direction:column;gap:10px;counter-reset:s}
+.howto li{list-style:none;display:flex;gap:12px;align-items:flex-start;background:var(--sky);border-radius:16px;padding:10px 14px}
+.howto li::before{counter-increment:s;content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+details.faq{background:#fff;border-radius:20px;padding:4px 20px;box-shadow:0 10px 20px -16px rgba(24,78,150,.55)}
+details.faq summary{cursor:pointer;font-weight:600;padding:14px 0;min-height:44px}
+details.faq p{padding:0 0 16px;color:var(--mut)}
+.drawer{position:fixed;top:0;right:0;bottom:0;z-index:85;width:min(420px,100%);background:var(--bg);box-shadow:-30px 0 60px -30px rgba(15,43,76,.6);padding:20px;overflow:auto;transform:translateX(105%);visibility:hidden;transition:transform .28s cubic-bezier(.2,1,.3,1),visibility .28s;display:flex;flex-direction:column;gap:14px}
+.drawer.show{transform:none;visibility:visible}
+
+/* ---------- live board ---------- */
+.board{min-height:100vh;background:radial-gradient(100% 70% at 20% 0,#1d4b86 0,#0b1f3c 60%);color:#eaf4ff;padding:28px max(16px,3vw)}
+.board .bc{background:#ffffff12;border-radius:28px;padding:22px;box-shadow:inset 0 1px 0 #ffffff22}
+.board h2{color:#fff}
+.board .clock{font:600 clamp(48px,8vw,96px)/1 var(--hd)}
+.board .big{font:600 clamp(48px,7vw,84px)/1 var(--hd);color:#8cc0ff}
+.board .lr{background:#ffffff14;box-shadow:none;color:#eaf4ff}
+.board .muted{color:#a9c3e3}
+.board .new{animation:glow 2s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 3px #8cc0ff,0 0 30px #8cc0ff66}}
+
+/* ---------- mobile dock ---------- */
+.dock{display:none}
+@media (max-width:980px){
+  .req{grid-template-columns:minmax(0,1fr)}
+  .slip{position:static}
+  .cart-fab{display:flex;position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:30}
+}
+@media (max-width:860px){
+  .hero{grid-template-columns:minmax(0,1fr)}
+  .stage{aspect-ratio:1/0.85;border-radius:36px}
+  .links{display:none}
+  .nav-in{justify-content:space-between}
+  .dock{display:flex;position:fixed;z-index:45;left:12px;right:12px;bottom:12px;background:#fffffff0;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:28px;padding:6px;box-shadow:0 18px 40px -16px rgba(15,43,76,.55);justify-content:space-around;padding-bottom:max(6px,env(safe-area-inset-bottom))}
+  .dock a,.dock button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;color:var(--mut);font-size:12px;font-weight:600;padding:8px 2px;border-radius:20px;min-height:56px;border:0;background:transparent;cursor:pointer}
+  .dock svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .dock .on{color:var(--blue-d);background:var(--sky)}
+  .stats{grid-template-columns:minmax(0,1fr)}
+  .tools{position:static}
+}
+@media (max-width:560px){
+  .brand small{display:none}
+  .staff-btn span{display:none}
+  .staff-btn{padding:10px 14px}
+  .two{grid-template-columns:minmax(0,1fr)}
+  .pad{grid-template-columns:repeat(3,68px)}.pad button{width:68px;height:68px}
+  .hbar{grid-template-columns:80px minmax(0,1fr) 56px}
+  .dev{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="#home" aria-label="หน้าแรก เบิกพัสดุ">
+      <span class="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z" fill="#fff"/></svg></span>
+      <span>เบิกพัสดุ<small>คลังเวชภัณฑ์ โรงพยาบาล</small></span>
+    </a>
+    <nav class="links" id="links" aria-label="เมนูหลัก"></nav>
+    <button class="ib" id="bell" type="button" aria-label="การแจ้งเตือน" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg><span class="badge" id="bell-n"></span></button>
+    <a class="ib" href="#help" aria-label="วิธีใช้งาน"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7v.5"/><circle cx="12" cy="17.5" r=".6" fill="currentColor"/></svg></a>
+    <button class="btn sm dark staff-btn" id="staff" type="button"></button>
+  </div>
+</header>
+<main id="view"></main>
+<nav class="dock" id="dock" aria-label="เมนูด้านล่าง"></nav>
+<aside class="drawer" id="drawer" aria-label="การแจ้งเตือน"></aside>
+<script src="three.min.js"></script>
+<script>
+{
+/* ================= sample data (ข้อมูลตัวอย่าง) ================= */
+const DEPTS = [
+  ['ICU','งานการพยาบาลผู้ป่วยหนัก','หัวหน้าหอ ICU','พยาบาลวิชาชีพชำนาญการพิเศษ'],
+  ['ER','งานการพยาบาลอุบัติเหตุฉุกเฉินและนิติเวช','หัวหน้างาน ER','พยาบาลวิชาชีพชำนาญการ'],
+  ['OR','งานการพยาบาลผู้ป่วยผ่าตัด','หัวหน้างาน OR','พยาบาลวิชาชีพชำนาญการพิเศษ'],
+  ['LR','งานการพยาบาลผู้คลอด','หัวหน้างาน LR','พยาบาลวิชาชีพชำนาญการ'],
+  ['IPD5','งานการพยาบาลผู้ป่วยในชั้น 5','หัวหน้าหอ IPD5','พยาบาลวิชาชีพชำนาญการ'],
+  ['IPD6','งานการพยาบาลผู้ป่วยในชั้น 6','หัวหน้าหอ IPD6','พยาบาลวิชาชีพชำนาญการ'],
+  ['OPD1','งานการพยาบาลผู้ป่วยนอก 1','หัวหน้างาน OPD','พยาบาลวิชาชีพชำนาญการ'],
+  ['Lab','กลุ่มงานชันสูตร','หัวหน้ากลุ่มงานชันสูตร','นักเทคนิคการแพทย์ชำนาญการ'],
+  ['CSSD','หน่วยควบคุมติดเชื้อและงานจ่ายกลาง','หัวหน้าหน่วย CSSD','พยาบาลวิชาชีพชำนาญการ'],
+  ['Dent1','งานทันตกรรม 1','หัวหน้างานทันตกรรม','ทันตแพทย์ชำนาญการ'],
+];
+// [code, name, unit, qty, min, price, packQty, packUnit, kind]
+const ITEMS = [
+  ['NSO-001','3-ways','ชิ้น',50,425,12,0,'','tube'],
+  ['NSO-002','350 ml water humidifier','ชิ้น',0,200,85,0,'','bottle'],
+  ['NSO-004','Airway 100mm','ชิ้น',20,7,35,0,'','tube'],
+  ['NSO-006','Airway 50 mm','ชิ้น',48,1,35,0,'','tube'],
+  ['NSO-010','Airway 90 mm','ชิ้น',2,20,35,0,'','tube'],
+  ['NSO-011','Alcohol Hand Rub gel 1000ml','ขวด',0,14,145,0,'','bottle'],
+  ['NSO-013','Bacterial Filter (HEPA)','ชิ้น',50,30,48,0,'','mask'],
+  ['NSO-017','Bag Suction Liner (1500 ml)','ชิ้น',1350,0,22,0,'','bottle'],
+  ['NSO-019','Blade No11 (100ชิ้น/กล่อง)','กล่อง',29,3,320,100,'ชิ้น','blade'],
+  ['NSO-021','Blade no 15 (100ชิ้น/กล่อง)','กล่อง',17,1,320,100,'ชิ้น','blade'],
+  ['NSO-027','BP print','ม้วน',187,42,28,0,'','tape'],
+  ['NSO-029','Carrifix 10*10cm','กล่อง',78,0,210,0,'','tape'],
+  ['NSO-036','Chromic 2/0 (1 โหล/กล่อง)','กล่อง',12,0,960,12,'ชิ้น','blade'],
+  ['NSO-077','Foley 2 way no 14 balloon 10','ชิ้น',120,15,38,0,'','tube'],
+  ['NSO-078','Foley 2 way no 16 balloon 10','ชิ้น',520,180,38,0,'','tube'],
+  ['NSO-079','Foley 2 way no 18 balloon 10','ชิ้น',0,14,38,0,'','tube'],
+  ['NSO-089','Gauze 4x4 แถบ x-ray 8 ชั้น (100ชิ้น/Pack)','แพ็ค',64,20,180,100,'ชิ้น','gauze'],
+  ['NSO-146','Oxygen Mask with Bag adult','ชิ้น',0,75,42,0,'','mask'],
+  ['NSO-147','Oxygen Mask with Bag Child','ชิ้น',9,25,42,0,'','mask'],
+  ['NSO-193','Suction Liner (3000 ml)','ชิ้น',250,0,26,0,'','bottle'],
+  ['NSO-194','Suction toothbrush (ICU)','ชิ้น',260,0,18,0,'','tube'],
+  ['NSO-208','Tegaderm ปิด IV (1623W) ผู้ใหญ่','ชิ้น',53,12,16,0,'','tape'],
+  ['NSO-231','กล่องทิ้งเข็ม','กล่อง',36,10,55,0,'','box'],
+  ['NSO-240','ถุงมือยาง Size M (100ชิ้น/กล่อง)','กล่อง',140,60,165,100,'ชิ้น','glove'],
+  ['NSO-241','ถุงมือยาง Size S (100ชิ้น/กล่อง)','กล่อง',44,50,165,100,'ชิ้น','glove'],
+  ['NSO-255','สำลีก้อน 450 กรัม','ห่อ',30,8,95,0,'','gauze'],
+  ['NSO-262','หน้ากากอนามัย 3 ชั้น (50ชิ้น/กล่อง)','กล่อง',210,80,60,50,'ชิ้น','mask'],
+].map(([code,name,unit,qty,min,price,pq,pu,kind]) => ({code,name,unit,qty,min,price,pq,pu,kind}));
+const SUPPLIERS = [
+  {n:'บริษัท เมดิคอล ซัพพลาย จำกัด',c:'คุณอร',p:'02-555-0101',lots:14,y:186400},
+  {n:'บริษัท สยามเฮลท์แคร์ จำกัด',c:'คุณต้น',p:'02-555-0144',lots:9,y:94250},
+  {n:'หจก. แคร์พลัส เมด',c:'คุณแนน',p:'02-555-0178',lots:6,y:41800},
+];
+const STAFF = [{u:'admin',n:'ผู้ดูแลระบบ',r:'ผู้ดูแล'},{u:'store1',n:'เจ้าหน้าที่พัสดุ 1',r:'เจ้าหน้าที่'},{u:'store2',n:'เจ้าหน้าที่พัสดุ 2',r:'เจ้าหน้าที่'}];
+const MONTHS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const MONTHLY = [182,164,201,175,190,212,198,226,240,231,254,129];
+const PIN = '1234';
+
+const S = {
+  staff:false, picks:{}, filter:'all', q:'', first:'', last:'', dept:'', note:'',
+  stockFilter:'all', histTab:'req', recv:'all', repTab:'rep', supTab:'sup', setTab:'opt', bellSeen:false,
+  reqs: [
+    {no:'2569/0142',t:'16/12/2569 09:15:42',who:'สมหญิง ใจงาม',d:'ICU',items:[['NSO-240',2],['NSO-208',20]],rec:false},
+    {no:'2569/0141',t:'16/12/2569 08:47:10',who:'วรรณา ศรีสุข',d:'ER',items:[['NSO-262',4],['NSO-001',30]],rec:true},
+    {no:'2569/0140',t:'15/12/2569 15:02:33',who:'กมล แสงดี',d:'OR',items:[['NSO-019',1],['NSO-036',1],['NSO-089',3]],rec:true},
+    {no:'2569/0139',t:'15/12/2569 11:20:05',who:'ปรียา มีสุข',d:'IPD5',items:[['NSO-078',10]],rec:false},
+    {no:'2569/0138',t:'14/12/2569 10:41:58',who:'อรุณี ทองดี',d:'LR',items:[['NSO-255',2],['NSO-241',1]],rec:true},
+  ],
+};
+const MOVES = [
+  ['16/12/2569','เบิก','NSO-240','ถุงมือยาง Size M',-2,'ใบเบิก 2569/0142'],
+  ['16/12/2569','เบิก','NSO-208','Tegaderm ปิด IV',-20,'ใบเบิก 2569/0142'],
+  ['15/12/2569','รับเข้า','NSO-078','Foley 2 way no 16',200,'บริษัท เมดิคอล ซัพพลาย · INV-6812'],
+  ['14/12/2569','ปรับปรุงยอด','NSO-027','BP print',-3,'ตรวจนับ'],
+  ['13/12/2569','ตัดชำรุด','NSO-146','Oxygen Mask adult',-2,'บรรจุภัณฑ์ฉีกขาด'],
+];
+const EXP = [['NSO-208','Tegaderm ปิด IV','ล็อต 10/2568','หมดอายุใน 21 วัน',true],['NSO-089','Gauze 4x4 แถบ x-ray','ล็อต 03/2569','หมดอายุใน 4 เดือน',false],['NSO-262','หน้ากากอนามัย 3 ชั้น','ล็อต 06/2569','หมดอายุใน 7 เดือน',false]];
+const BUDGET = [['ICU',120000,98400],['ER',90000,51200],['OR',150000,158300],['LR',60000,22800],['IPD5',70000,44100],['CSSD',50000,41900]];
+
+/* ================= helpers ================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (n) => Number(n).toLocaleString('th-TH');
+const baht = (n) => '฿' + Number(n).toLocaleString('th-TH', {maximumFractionDigits: 0});
+const item = (c) => ITEMS.find((i) => i.code === c);
+const stock = (i) => i.qty <= 0 ? 'out' : (i.min && i.qty <= i.min ? 'low' : 'ok');
+const pill = (i) => ({ok:'<span class="pill p-ok">พร้อมเบิก</span>',low:'<span class="pill p-low">ใกล้หมด</span>',out:'<span class="pill p-out">หมด</span>'})[stock(i)];
+const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const norm = (s) => s.toLowerCase().replace(/\s+/g, '');
+const thaiOnly = (s) => !s || /^[฀-๿\s.]+$/.test(s);
+
+const IC = {
+  glove:'<path d="M7 21v-6l-2-3V7a1.5 1.5 0 0 1 3 0v4V4.5a1.5 1.5 0 0 1 3 0V11V3.5a1.5 1.5 0 0 1 3 0V11V5a1.5 1.5 0 0 1 3 0v9l-2 3v4"/>',
+  tube:'<path d="M5 19c4-4 2-8 6-12s8-2 8-2"/><circle cx="5" cy="19" r="2"/><path d="M16 3l3 3"/>',
+  bottle:'<path d="M9 2h6v3l2 3v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V8l2-3z"/><path d="M7 12h10"/>',
+  blade:'<path d="M4 20 15 9l3-6 3 3-6 3L4 20z"/><path d="M12 12l2 2"/>',
+  tape:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M20 12h2"/>',
+  mask:'<path d="M3 9c3-2 15-2 18 0v4c0 3-4 6-9 6s-9-3-9-6z"/><path d="M7 12h10M8 15h8"/>',
+  gauze:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16M4 15h16M9 4v16M15 4v16"/>',
+  box:'<path d="M3 8l9-5 9 5v9l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v9"/>',
+  form:'<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  pdf:'<path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M14 2v6h6M8 14h8M8 18h5"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  phone:'<path d="M5 3h4l2 5-3 2a12 12 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2"/>',
+  chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  home:'<path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/>',
+  cart:'<path d="M3 4h2l2 12h11l2-8H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/>',
+  layers:'<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/>',
+  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  report:'<path d="M4 4h16v16H4z"/><path d="M8 15v-3M12 15V9M16 15v-5"/>',
+  truck:'<path d="M2 6h12v10H2zM14 10h4l4 3v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  tv:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4a3.5 3.5 0 0 1 0 7M22 20c0-3-2-5-4-5.5"/>',
+  money:'<rect x="2" y="6" width="20" height="12" rx="3"/><circle cx="12" cy="12" r="2.5"/>',
+  sheet:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
+  check:'<path d="m5 12 5 5 9-10"/>',
+  menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  alarm:'<path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+};
+const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+const KIND_TONE = {glove:'t-mint',tube:'t-blue',bottle:'t-lav',blade:'t-peach',tape:'t-butter',mask:'t-pink',gauze:'t-blue',box:'t-butter'};
+const tile = (k, tone) => `<span class="tile ${tone || KIND_TONE[k] || 't-blue'}">${svg(k)}</span>`;
+
+/* ================= routing ================= */
+const PUB = [['home','หน้าแรก','home'],['request','เบิกพัสดุ','cart'],['items','พัสดุคงเหลือ','layers'],['help','วิธีใช้งาน','help']];
+const STF = [['home','หน้าแรก','home'],['request','เบิกพัสดุ','cart'],['items','พัสดุคงเหลือ','layers'],['dashboard','ภาพรวม','chart'],['history','ประวัติ','clock'],['reports','รายงาน','report'],['suppliers','บริษัท','truck'],['settings','ตั้งค่า','gear']];
+const VIEWS = {home, request, items, help, dashboard, history, reports, suppliers, settings, board};
+const STAFF_ONLY = new Set(['dashboard','history','reports','suppliers','settings','board']);
+let cleanup = null;
+
+function route() {
+  let r = location.hash.slice(1) || 'home';
+  if (!VIEWS[r] || (STAFF_ONLY.has(r) && !S.staff)) r = 'home';
+  if (cleanup) { cleanup(); cleanup = null; }
+  closeModal(true); $('#drawer').classList.remove('show');
+  document.body.classList.toggle('staff', S.staff);
+  const isBoard = r === 'board';
+  $('#nav').hidden = isBoard; $('#dock').hidden = isBoard;
+  const menu = S.staff ? STF : PUB;
+  $('#links').innerHTML = menu.map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}">${l}</a>`).join('');
+  const dock = S.staff ? [...STF.slice(0, 3), ['dashboard','ภาพรวม','chart']] : PUB;
+  $('#dock').innerHTML = dock.map(([k, l, ic]) => `<a href="#${k}" class="${k === r ? 'on' : ''}">${svg(ic)}<span>${l}</span></a>`).join('')
+    + (S.staff ? `<button type="button" id="dock-more" class="${['history','reports','suppliers','settings'].includes(r) ? 'on' : ''}">${svg('menu')}<span>เมนู</span></button>` : '');
+  $('#dock-more')?.addEventListener('click', staffMenu);
+  $('#staff').innerHTML = S.staff ? `${svg('lock')}<span>ออกจากระบบ</span>` : `${svg('lock')}<span>เจ้าหน้าที่พัสดุ</span>`;
+  $$('#staff svg').forEach((s) => { s.setAttribute('fill','none'); s.setAttribute('stroke','currentColor'); s.setAttribute('stroke-width','2'); });
+  updateBell();
+  const v = $('#view');
+  v.innerHTML = '';
+  VIEWS[r](v);
+  scrollTo(0, 0);
+}
+
+/* ================= HOME ================= */
+function home(v) {
+  const ready = ITEMS.filter((i) => i.qty > 0).length;
+  const low = ITEMS.filter((i) => stock(i) !== 'ok').length;
+  const today = new Date().toLocaleDateString('th-TH', {weekday:'long', day:'numeric', month:'long'});
+  v.innerHTML = `
+  <div class="wrap">
+    <section class="hero">
+      <div>
+        <span class="eyebrow"><i>${svg('check')}</i>คลังเวชภัณฑ์เปิดให้เบิก · ${esc(today)}</span>
+        <h1>เบิกพัสดุ<span>ครบในหน้าเดียว</span></h1>
+        <p class="lead">เลือกพัสดุ กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+        <div class="cta-row">
+          <a class="btn lg" href="#request">${svg('cart')}เริ่มเบิกพัสดุ</a>
+          <a class="btn lg soft" href="#items">ดูพัสดุคงเหลือ</a>
+        </div>
+      </div>
+      <div class="stage" id="stage">
+        <div class="chip-float cf1">${tile('box','t-butter')}<span><b>${num(ITEMS.length)}</b>รายการในคลัง</span></div>
+        <div class="chip-float cf2">${tile('pdf','t-mint')}<span><b>PDF</b>ใบเบิกพร้อมพิมพ์</span></div>
+        <span class="stage-hint">ลากหรือแตะเพื่อเล่นกับวัตถุ</span>
+      </div>
+    </section>
+    <section class="stats" aria-label="สรุปคลัง">
+      <a class="card stat" href="#items">${tile('layers','t-blue')}<span><b>${num(ITEMS.length)}</b><span class="muted">รายการพัสดุ</span></span></a>
+      <a class="card stat" href="#items">${tile('check','t-mint')}<span><b>${num(ready)}</b><span class="muted">มีของพร้อมเบิก</span></span></a>
+      <a class="card stat warn" href="#items" data-f="low">${tile('alarm','t-peach')}<span><b>${num(low)}</b><span class="muted">หมด / ใกล้หมด</span></span></a>
+    </section>
+  </div>
+  <div class="marquee" aria-hidden="true"><div>${Array(2).fill(['เวชภัณฑ์มิใช่ยา','วัสดุสิ้นเปลือง','ตัดสต็อกทันที','ใบเบิก PDF A4','ราคารวมก่อนยืนยัน','ใช้ได้บนมือถือและ iPad']).flat().map((t) => `<span>${t}</span>`).join('')}</div></div>
+  <div class="wrap">
+    <section class="steps" aria-label="ขั้นตอนการเบิก">
+      ${[['search','t-blue','เลือกพัสดุ','ค้นหาด้วยชื่อหรือรหัส เช่น airway100 ไม่ต้องเว้นวรรค แล้วกด + เลือก'],
+         ['form','t-mint','กรอกชื่อและแผนก','ชื่อ-นามสกุลภาษาไทย ระบบใส่ชื่อหัวหน้าแผนกให้อัตโนมัติ'],
+         ['pdf','t-peach','รับใบเบิก PDF','ยืนยันรายการและยอดเงิน แล้วบันทึกหรือพิมพ์ใบเบิกได้ทันที']]
+        .map(([ic, t, h, p]) => `<div class="card step">${tile(ic, t)}<h3>${h}</h3><p class="muted">${p}</p></div>`).join('')}
+    </section>
+    ${contactBand()}
+    <p style="margin-top:22px"><span class="sample">ตัวเลขและรายการในต้นแบบนี้เป็นข้อมูลตัวอย่าง</span></p>
+  </div>`;
+  $('[data-f="low"]', v).addEventListener('click', () => { S.stockFilter = 'low'; });
+  cleanup = initScene($('#stage'));
+}
+
+function contactBand() {
+  return `<section class="card contact">
+    <div class="row" style="flex-wrap:nowrap">${tile('phone','t-peach')}<div><h3>ของหมด หรือคงเหลือ 0</h3><p class="muted">ต้องติดต่อสอบถามเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p></div></div>
+    <div class="btns"><a class="btn peach" href="tel:0817345983">${svg('phone')}โทร 081-734-5983</a><a class="btn soft" href="https://line.me/" target="_blank" rel="noopener">${svg('chat')}สอบถามทาง LINE</a></div>
+  </section>`;
+}
+
+/* ================= 3D scene (three.js) ================= */
+function initScene(stage) {
+  if (!window.THREE) { stage.insertAdjacentHTML('afterbegin', `<div class="fallback">${tile('box','t-butter')}</div>`); return null; }
+  const T = THREE;
+  let renderer;
+  try { renderer = new T.WebGLRenderer({antialias:true, alpha:true}); } catch (e) { stage.insertAdjacentHTML('afterbegin', `<div class="fallback">${tile('box','t-butter')}</div>`); return null; }
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputEncoding = T.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  stage.prepend(renderer.domElement);
+  renderer.domElement.setAttribute('aria-label', 'ฉาก 3 มิติ: กล่องพัสดุ แคปซูล กากบาทการแพทย์ และพลาสเตอร์ลอยอยู่');
+  renderer.domElement.setAttribute('role', 'img');
+
+  const scene = new T.Scene();
+  const cam = new T.PerspectiveCamera(32, 1, 0.1, 100);
+  cam.position.set(0, 0.6, 10.5);
+  scene.add(new T.HemisphereLight(0xffffff, 0xa9cdf5, 0.95));
+  const sun = new T.DirectionalLight(0xffffff, 0.85);
+  sun.position.set(3.5, 6, 5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, {left:-6, right:6, top:6, bottom:-6});
+  scene.add(sun);
+  const fill = new T.DirectionalLight(0xcfe5ff, 0.35); fill.position.set(-5, 2, 3); scene.add(fill);
+  const floor = new T.Mesh(new T.PlaneGeometry(30, 30), new T.ShadowMaterial({opacity:0.09}));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -2.4; floor.receiveShadow = true; scene.add(floor);
+
+  const mat = (c, r = 0.42) => new T.MeshStandardMaterial({color:c, roughness:r, metalness:0});
+  const mesh = (g, m) => { const o = new T.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; return o; };
+  const world = new T.Group(); scene.add(world);
+  const objs = [];
+  const add = (o, x, y, z, s = 1) => { o.position.set(x, y, z); o.scale.setScalar(s); o.userData = {base:new T.Vector3(x, y, z), ph:Math.random() * 6.28, sp:0.6 + Math.random() * 0.5, vy:0, jy:0, rx:(Math.random() - .5) * .5, ry:(Math.random() - .5) * .6}; world.add(o); objs.push(o); return o; };
+
+  // supply box with a cross on top
+  const box = new T.Group();
+  box.add(mesh(new T.BoxGeometry(1.9, 1.35, 1.35), mat(0xffd978)));
+  const lid = mesh(new T.BoxGeometry(2.0, 0.22, 1.45), mat(0xffcf5c)); lid.position.y = 0.6; box.add(lid);
+  const c1 = mesh(new T.BoxGeometry(0.62, 0.06, 0.2), mat(0x4f95f5)); c1.position.set(0, 0.74, 0); box.add(c1);
+  const c2 = mesh(new T.BoxGeometry(0.2, 0.06, 0.62), mat(0x4f95f5)); c2.position.set(0, 0.74, 0); box.add(c2);
+  const f1 = mesh(new T.BoxGeometry(0.6, 0.2, 0.04), mat(0x4f95f5)); f1.position.set(0, 0, 0.69); box.add(f1);
+  const f2 = mesh(new T.BoxGeometry(0.2, 0.6, 0.04), mat(0x4f95f5)); f2.position.set(0, 0, 0.69); box.add(f2);
+  box.rotation.set(0.25, -0.5, 0);
+  add(box, -0.3, -0.5, 0, 1.05);
+
+  // capsule pill (two-tone)
+  const cap = new T.Group();
+  const cylG = new T.CylinderGeometry(0.42, 0.42, 0.7, 40);
+  const sphG = new T.SphereGeometry(0.42, 40, 20);
+  const a = mesh(cylG, mat(0xff9fb4, 0.3)); a.position.y = 0.35; cap.add(a);
+  const b = mesh(cylG, mat(0xffffff, 0.3)); b.position.y = -0.35; cap.add(b);
+  const sa = mesh(sphG, mat(0xff9fb4, 0.3)); sa.position.y = 0.7; cap.add(sa);
+  const sb = mesh(sphG, mat(0xffffff, 0.3)); sb.position.y = -0.7; cap.add(sb);
+  cap.rotation.set(0.3, 0, -0.9);
+  add(cap, 2.1, 1.25, -0.4);
+
+  // medical cross
+  const cr = new T.Group();
+  cr.add(mesh(new T.BoxGeometry(1.35, 0.45, 0.45), mat(0x74d6bb)));
+  cr.add(mesh(new T.BoxGeometry(0.45, 1.35, 0.45), mat(0x74d6bb)));
+  cr.rotation.set(0.2, 0.5, 0.2);
+  add(cr, -2.3, 1.35, -0.6);
+
+  // bandage
+  const bd = new T.Group();
+  bd.add(mesh(new T.BoxGeometry(1.8, 0.5, 0.1), mat(0xffb999, 0.6)));
+  const pad = mesh(new T.BoxGeometry(0.6, 0.42, 0.14), mat(0xfff1ea, 0.7)); bd.add(pad);
+  bd.rotation.set(-0.4, 0.3, 0.55);
+  add(bd, 2.2, -1.2, 0.6);
+
+  // ring, droplet, beads
+  add(mesh(new T.TorusGeometry(0.42, 0.16, 24, 60), mat(0xbfb8ff)), -2.4, -1.35, 0.8);
+  const drop = mesh(new T.SphereGeometry(0.4, 32, 24), mat(0x8cc0ff, 0.2)); drop.scale.set(1, 1.25, 1);
+  add(drop, 0.5, 1.9, -1.2, 0.8);
+  [[1.1, -2.0, 1.2, 0xffe08a], [-1.3, 0.3, 1.6, 0xffffff], [3.0, 0.2, -1.5, 0x74d6bb]].forEach(([x, y, z, c]) => add(mesh(new T.SphereGeometry(0.2, 24, 16), mat(c, 0.3)), x, y, z));
+
+  let W = 1, H = 1, tx = 0, ty = 0, rx = 0, ry = 0, drag = null, spin = 0, run = true, raf = 0;
+  const size = () => { W = stage.clientWidth; H = stage.clientHeight; renderer.setSize(W, H, false); cam.aspect = W / H; cam.position.z = W / H < 0.95 ? 12.5 : 10.5; cam.updateProjectionMatrix(); draw(); };
+  const ro = new ResizeObserver(size); ro.observe(stage);
+  const ray = new T.Raycaster(), pt = new T.Vector2();
+  const el = renderer.domElement;
+  el.addEventListener('pointermove', (e) => {
+    const r = el.getBoundingClientRect();
+    tx = ((e.clientY - r.top) / r.height - 0.5) * 0.35; ty = ((e.clientX - r.left) / r.width - 0.5) * 0.6;
+    if (drag) { spin += (e.clientX - drag) * 0.01; drag = e.clientX; }
+  });
+  el.addEventListener('pointerdown', (e) => {
+    drag = e.clientX;
+    const r = el.getBoundingClientRect();
+    pt.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(pt, cam);
+    const hit = ray.intersectObjects(world.children, true)[0];
+    const kick = (o) => { o.userData.vy = 0.16; o.userData.ry += 0.5; };
+    if (hit) { let o = hit.object; while (o.parent !== world) o = o.parent; kick(o); } else objs.forEach(kick);
+    if (!motion) draw();
+  });
+  addEventListener('pointerup', () => { drag = null; });
+  const vis = new IntersectionObserver(([en]) => { run = en.isIntersecting; if (run && motion) loop(); }); vis.observe(stage);
+
+  function draw() { renderer.render(scene, cam); }
+  let t0 = performance.now();
+  function loop() {
+    cancelAnimationFrame(raf);
+    if (!run) return;
+    const now = performance.now(), t = now / 1000, dt = Math.min((now - t0) / 16.7, 3); t0 = now;
+    rx += (tx - rx) * 0.06; ry += (ty + spin - ry) * 0.06;
+    world.rotation.x = rx; world.rotation.y = ry;
+    spin *= 0.985;
+    objs.forEach((o) => {
+      const u = o.userData;
+      u.jy += u.vy * dt; u.vy -= 0.012 * dt; if (u.jy < 0) { u.jy = 0; u.vy = Math.abs(u.vy) > 0.03 ? -u.vy * 0.45 : 0; }
+      o.position.y = u.base.y + Math.sin(t * u.sp + u.ph) * 0.14 + u.jy;
+      o.rotation.y += 0.0035 * dt + u.ry * 0.02 * dt; u.ry *= 0.97;
+      o.rotation.x += Math.sin(t * 0.5 + u.ph) * 0.0012 * dt;
+    });
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+  size();
+  if (motion) loop(); else draw();
+  return () => { run = false; cancelAnimationFrame(raf); ro.disconnect(); vis.disconnect(); renderer.dispose(); scene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); };
+}
+
+/* ================= REQUEST ================= */
+function request(v) {
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>เบิกพัสดุ</h1><p class="lead">เลือกพัสดุทางซ้าย แล้วกรอกใบเบิกทางขวา ระบบตัดสต็อกทันทีที่ยืนยัน</p></div><span class="sample">ข้อมูลตัวอย่าง</span></div>
+    <div class="req">
+      <section>
+        <div class="tools">
+          <label class="search">${svg('search')}<input type="search" id="q" placeholder="ค้นหา เช่น airway100, ถุงมือ, NSO-010" value="${esc(S.q)}" aria-label="ค้นหาพัสดุ"></label>
+          <div class="row"><div class="seg" id="seg">${[['all','ทั้งหมด'],['ready','มีของ'],['picked','ที่เลือก']].map(([k, l]) => `<button type="button" data-k="${k}" class="${S.filter === k ? 'on' : ''}">${l}${k === 'picked' ? '<span class="n" id="pn"></span>' : ''}</button>`).join('')}</div><span class="muted small" id="shown"></span></div>
+          <div class="az" id="az" aria-label="กระโดดตามตัวอักษร"></div>
+        </div>
+        <div class="items" id="list"></div>
+      </section>
+      <aside class="card slip" id="slip">
+        <div class="slip-head"><h2>ใบเบิกพัสดุ</h2><p>${esc(new Date().toLocaleDateString('th-TH', {dateStyle:'long'}))}</p></div>
+        <form class="slip-body" id="rf" novalidate>
+          <div class="two">
+            <label class="f">ชื่อจริง<input class="in" id="first" name="first" autocomplete="given-name" value="${esc(S.first)}" placeholder="สมหญิง"><span class="err-t" id="e-first" hidden>กรอกเป็นภาษาไทยเท่านั้น</span></label>
+            <label class="f">นามสกุล<input class="in" id="last" name="last" autocomplete="family-name" value="${esc(S.last)}" placeholder="ใจงาม"><span class="err-t" id="e-last" hidden>กรอกเป็นภาษาไทยเท่านั้น</span></label>
+          </div>
+          <label class="f">แผนก<select class="in" id="dept" name="dept"><option value="">เลือกแผนก</option>${DEPTS.map(([k, n]) => `<option value="${k}" ${S.dept === k ? 'selected' : ''}>${k} · ${n}</option>`).join('')}</select></label>
+          <p class="head-note" id="head" hidden></p>
+          <label class="f">หมายเหตุ <span class="hint">ไม่บังคับ · ห้ามใส่ข้อมูลผู้ป่วย</span><input class="in" id="note" name="note" value="${esc(S.note)}" placeholder="เช่น ใช้ทดแทนชั่วคราวระหว่างรอของ"></label>
+          <div><b>รายการที่เลือก</b><div class="picked" id="picked" style="margin-top:8px"></div></div>
+          <div class="total"><span class="muted" id="cnt"></span><b id="sum"></b></div>
+          <button class="btn lg" id="go" type="submit">${svg('check')}ตรวจสอบและยืนยัน</button>
+        </form>
+      </aside>
+    </div>
+    <a class="btn dark cart-fab" href="#slip" id="fab">${svg('cart')}<span id="fab-t"></span></a>
+  </div>`;
+  $$('#fab svg, #go svg').forEach(strokeIt);
+
+  const list = $('#list');
+  const letters = [...new Set(ITEMS.map((i) => i.name[0].toUpperCase()))].sort((a, b) => a.localeCompare(b, 'th'));
+  $('#az').innerHTML = letters.map((l) => `<button type="button" data-l="${esc(l)}">${esc(l)}</button>`).join('');
+  $('#az').addEventListener('click', (e) => { const l = e.target.closest('button')?.dataset.l; const t = l && $(`[data-first="${CSS.escape(l)}"]`, list); if (t) t.scrollIntoView({behavior: motion ? 'smooth' : 'auto', block:'center'}); });
+
+  function shownItems() {
+    const q = norm(S.q);
+    return ITEMS.filter((i) => (!q || norm(i.name + i.code).includes(q))
+      && (S.filter !== 'ready' || i.qty > 0) && (S.filter !== 'picked' || S.picks[i.code]))
+      .sort((a, b) => a.name.localeCompare(b.name, 'th'));
+  }
+  function card(i, firstOf) {
+    const n = S.picks[i.code] || 0;
+    return `<article class="card it ${n ? 'sel' : ''}" data-c="${i.code}" ${firstOf ? `data-first="${esc(i.name[0].toUpperCase())}"` : ''}>
+      <div class="it-top">${tile(i.kind)}<div><h3>${esc(i.name)}</h3><span class="code">${i.code} · คงเหลือ ${num(i.qty)} ${esc(i.unit)}</span></div></div>
+      <div class="row">${pill(i)}${i.pq ? `<span class="pack">1 ${esc(i.unit)} = ${num(i.pq)} ${esc(i.pu)}</span>` : ''}</div>
+      <div class="it-bot"><span class="price">${baht(i.price)} <small>/ ${esc(i.unit)}</small></span>
+        ${n ? `<span class="stepper"><button type="button" data-d="-1" aria-label="ลดจำนวน">−</button><input type="number" inputmode="numeric" min="0" max="9999" value="${n}" aria-label="จำนวน ${esc(i.name)}"><button type="button" data-d="1" aria-label="เพิ่มจำนวน">+</button></span>`
+             : `<button class="btn sm ghost" type="button" data-add>+ เลือก</button>`}
+      </div>
+      ${n && i.pq ? `<span class="small muted">เบิก ${num(n)} ${esc(i.unit)} = ${num(n * i.pq)} ${esc(i.pu)}</span>` : ''}
+    </article>`;
+  }
+  function drawList() {
+    const arr = shownItems();
+    let prev = '';
+    list.innerHTML = arr.length ? arr.map((i) => { const f = i.name[0].toUpperCase(); const h = card(i, f !== prev); prev = f; return h; }).join('')
+      : `<div class="empty" style="grid-column:1/-1">ไม่พบพัสดุที่ค้นหา ลองพิมพ์ชื่อสั้นลง หรือรหัส เช่น NSO-010</div>`;
+    $('#shown').textContent = `แสดง ${num(arr.length)} จาก ${num(ITEMS.length)} รายการ`;
+  }
+  function drawSlip() {
+    const keys = Object.keys(S.picks);
+    const money = keys.reduce((s, c) => s + item(c).price * S.picks[c], 0);
+    $('#picked').innerHTML = keys.length ? keys.map((c) => { const i = item(c); return `<div class="pk"><span><b>${esc(i.name)}</b><br><span class="muted">${num(S.picks[c])} ${esc(i.unit)}${i.pq ? ` (${num(S.picks[c] * i.pq)} ${esc(i.pu)})` : ''} · ${baht(i.price * S.picks[c])}</span></span><button type="button" class="x" data-rm="${c}" aria-label="เอาออก">✕</button></div>`; }).join('')
+      : `<div class="empty">ยังไม่ได้เลือกพัสดุ<br>กด “+ เลือก” ที่รายการทางซ้าย</div>`;
+    $('#cnt').textContent = keys.length ? `${num(keys.length)} รายการ` : 'รวม';
+    $('#sum').textContent = baht(money);
+    $('#pn').textContent = keys.length || '';
+    $('#pn').hidden = !keys.length;
+    $('#fab').hidden = !keys.length;
+    $('#fab-t').textContent = `เลือกแล้ว ${keys.length} · ${baht(money)}`;
+  }
+  const redraw = () => { drawList(); drawSlip(); };
+  const setQty = (c, n) => { n = Math.max(0, Math.min(9999, Math.round(n) || 0)); if (n) S.picks[c] = n; else delete S.picks[c]; redraw(); };
+
+  list.addEventListener('click', (e) => {
+    const art = e.target.closest('[data-c]'); if (!art) return;
+    const i = item(art.dataset.c);
+    if (e.target.closest('[data-add]')) { if (i.qty <= 0) askOut(i, () => setQty(i.code, 1)); else setQty(i.code, 1); }
+    const d = e.target.closest('[data-d]'); if (d) setQty(i.code, (S.picks[i.code] || 0) + Number(d.dataset.d));
+  });
+  list.addEventListener('change', (e) => { const art = e.target.closest('[data-c]'); if (art && e.target.matches('input')) setQty(art.dataset.c, Number(e.target.value)); });
+  $('#picked').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) setQty(b.dataset.rm, 0); });
+  $('#q').addEventListener('input', (e) => { S.q = e.target.value; drawList(); });
+  $('#seg').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; S.filter = b.dataset.k; $$('#seg button').forEach((x) => x.classList.toggle('on', x === b)); drawList(); });
+
+  const showHead = () => { const d = DEPTS.find((x) => x[0] === S.dept); $('#head').hidden = !d; if (d) $('#head').textContent = `ผู้เบิก (หัวหน้าแผนก): ${d[2]} · ${d[3]} — ระบบใส่ให้อัตโนมัติ`; };
+  const checkName = (id) => { const ok = thaiOnly(S[id]); $('#' + id).classList.toggle('err', !ok); $('#e-' + id).hidden = ok; return ok; };
+  ['first','last','note'].forEach((id) => $('#' + id).addEventListener('input', (e) => { S[id] = e.target.value.trim(); if (id !== 'note') checkName(id); }));
+  $('#dept').addEventListener('change', (e) => { S.dept = e.target.value; showHead(); });
+  showHead(); checkName('first'); checkName('last');
+
+  $('#rf').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const okN = checkName('first') & checkName('last');
+    const miss = [!S.first && 'ชื่อจริง', !S.last && 'นามสกุล', !S.dept && 'แผนก', !Object.keys(S.picks).length && 'พัสดุอย่างน้อย 1 รายการ'].filter(Boolean);
+    if (!okN) return hud('แก้ชื่อเป็นภาษาไทยก่อน', 'ชื่อ-นามสกุลต้องเป็นภาษาไทยจึงจะส่งได้', 'warn');
+    if (miss.length) return hud('ยังกรอกไม่ครบ', 'ขาด ' + miss.join(' · '), 'warn');
+    confirmReq(redraw);
+  });
+  redraw();
+}
+
+function strokeIt(s) { s.setAttribute('fill','none'); s.setAttribute('stroke','currentColor'); s.setAttribute('stroke-width','2'); s.setAttribute('stroke-linecap','round'); s.setAttribute('stroke-linejoin','round'); }
+
+function askOut(i, ok) {
+  modal(`พัสดุนี้หมดแล้ว`, `<div class="row" style="flex-wrap:nowrap">${tile(i.kind)}<div><b>${esc(i.name)}</b><br><span class="muted small">${i.code} · คงเหลือ ${num(i.qty)} ${esc(i.unit)}</span></div></div>
+    <p>หากต้องการเบิกของที่หมดหรือคงเหลือ 0 <b>ต้องติดต่อสอบถามเจ้าหน้าที่พัสดุก่อน</b></p>
+    <div class="row"><a class="btn peach sm" href="tel:0817345983">${svg('phone')}โทร 081-734-5983</a><a class="btn soft sm" href="https://line.me/" target="_blank" rel="noopener">${svg('chat')}LINE</a></div>`,
+    [['ยกเลิก','ghost'],['สอบถามแล้ว เลือกเบิก','', ok]]);
+}
+
+function confirmReq(after) {
+  const keys = Object.keys(S.picks);
+  const money = keys.reduce((s, c) => s + item(c).price * S.picks[c], 0);
+  const short = keys.filter((c) => item(c).qty < S.picks[c]);
+  const d = DEPTS.find((x) => x[0] === S.dept);
+  modal('ยืนยันการเบิก', `
+    <p class="muted">${esc(S.first)} ${esc(S.last)} · ${esc(d[0])} ${esc(d[1])}</p>
+    <table class="sum-t"><tbody>${keys.map((c) => { const i = item(c); return `<tr><td>${esc(i.name)}<br><span class="muted small">${num(S.picks[c])} ${esc(i.unit)}${i.pq ? ` (${num(S.picks[c] * i.pq)} ${esc(i.pu)})` : ''} × ${baht(i.price)}</span></td><td>${baht(i.price * S.picks[c])}</td></tr>`; }).join('')}
+    <tr><td><b>รวมเป็นเงิน</b></td><td><b style="font-family:var(--hd);font-size:22px">${baht(money)}</b></td></tr></tbody></table>
+    ${short.length ? `<div class="alert">${svg('alarm')}<span>มี ${short.length} รายการที่ของในคลังไม่พอ ยอดจะติดลบ — สอบถามเจ้าหน้าที่แล้วหรือยัง</span></div>` : ''}`,
+    [['กลับไปแก้','ghost'],['ยืนยันเบิก','mint', async () => {
+      await busy('กำลังบันทึกใบเบิก', 'ตัดสต็อกใน Google Sheet…');
+      const no = '2569/0' + (143 + S.reqs.length - 5);
+      keys.forEach((c) => { item(c).qty -= S.picks[c]; });
+      S.reqs.unshift({no, t:new Date().toLocaleString('th-TH'), who:`${S.first} ${S.last}`, d:S.dept, items:keys.map((c) => [c, S.picks[c]]), rec:false});
+      S.picks = {}; after();
+      doneReq(no, money);
+    }]]);
+}
+
+function doneReq(no, money) {
+  modal('บันทึกใบเบิกเรียบร้อย', `<div style="text-align:center">
+    <span class="tile t-mint" style="width:80px;height:80px;border-radius:26px;margin:0 auto">${svg('check')}</span>
+    <h2 style="margin-top:14px">เลขที่ ${esc(no)}</h2><p class="muted">มูลค่า ${baht(money)} · บันทึกวันเวลาถึงวินาทีแล้ว</p></div>`,
+    [['ปิด','ghost'],['บันทึก PDF','', () => askGuide(no)]]);
+}
+
+function askGuide(no) {
+  modal('ต้องการให้แนะนำวิธีการใช้งานหรือไม่?', `<p class="muted">วิธีบันทึกและพิมพ์ใบเบิก PDF บนเครื่องของคุณ</p>`,
+    [['ไม่ต้อง บันทึกเลย','ghost', () => savedPdf(no)], ['ใช่ แนะนำวิธี','', () => saveGuide(no)]]);
+}
+const GUIDE = {
+  iPhone:['แตะ “บันทึก PDF” แล้วรอเมนูแชร์','เลือก “บันทึกไปยังไฟล์”','เลือกโฟลเดอร์ แล้วแตะ “บันทึก”','เปิดแอปไฟล์ แตะไฟล์ แล้วเลือก “พิมพ์”'],
+  Android:['แตะ “บันทึก PDF”','ไฟล์ลงโฟลเดอร์ ดาวน์โหลด','เปิดแอปไฟล์ → ดาวน์โหลด','แตะ ⋮ แล้วเลือก “พิมพ์”'],
+  'คอม':['คลิก “บันทึก PDF”','เลือกที่เก็บในหน้าต่างบันทึก','เปิดไฟล์จากโฟลเดอร์ดาวน์โหลด','กด Ctrl+P เพื่อพิมพ์'],
+};
+function saveGuide(no) {
+  const dev = /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'คอม';
+  const body = (d) => `<div class="seg" id="devs" role="tablist">${Object.keys(GUIDE).map((k) => `<button type="button" class="${k === d ? 'on' : ''}" data-dv="${k}">${k}</button>`).join('')}</div><ol class="howto" style="padding:0;margin:0">${GUIDE[d].map((s) => `<li>${s}</li>`).join('')}</ol>`;
+  const m = modal('วิธีบันทึกและพิมพ์ใบเบิก', `<div id="gd">${body(dev)}</div>`, [['เข้าใจแล้ว บันทึกเลย','', () => savedPdf(no)]]);
+  m.addEventListener('click', (e) => { const b = e.target.closest('[data-dv]'); if (b) $('#gd', m).innerHTML = body(b.dataset.dv); });
+}
+async function savedPdf(no) {
+  await busy('กำลังสร้างไฟล์ PDF', 'จัดหน้า A4…');
+  hud('บันทึกไฟล์เรียบร้อย', `ใบเบิก_${no.replace('/', '-')}.pdf · อยู่ในโฟลเดอร์ ดาวน์โหลด (ต้นแบบ: ไม่ได้สร้างไฟล์จริง)`, 'ok', 3200);
+}
+
+/* ================= ITEMS (stock) ================= */
+function items(v) {
+  const value = ITEMS.reduce((s, i) => s + Math.max(0, i.qty) * i.price, 0);
+  const low = ITEMS.filter((i) => stock(i) === 'low').length, out = ITEMS.filter((i) => stock(i) === 'out').length;
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>พัสดุคงเหลือ</h1><p class="lead">ยอดล่าสุดจาก Google Sheet อัปเดตเองทุก 45 วินาที</p></div>
+      ${S.staff ? `<div class="row"><button class="btn sm soft" data-act="แก้ยอดคงเหลือ">แก้ยอดคงเหลือ</button><button class="btn sm soft" data-act="ขนาดบรรจุ">ขนาดบรรจุ</button><button class="btn sm soft" data-act="รายงานพัสดุคงเหลือ">${svg('pdf')}รายงาน</button><button class="btn sm" data-act="เพิ่มพัสดุใหม่">${svg('plus')}เพิ่มพัสดุ</button></div>` : '<span class="sample">ข้อมูลตัวอย่าง</span>'}</div>
+    <div class="grid g3">
+      <div class="card kpi row" style="flex-wrap:nowrap">${tile('money','t-blue')}<div><span class="muted small">มูลค่าพัสดุในคลังตอนนี้</span><b>${baht(value)}</b></div></div>
+      <div class="card kpi row" style="flex-wrap:nowrap">${tile('alarm','t-butter')}<div><span class="muted small">ใกล้หมด (ถึงจุดสั่งซื้อ)</span><b>${num(low)}</b></div></div>
+      <div class="card kpi row" style="flex-wrap:nowrap">${tile('box','t-pink')}<div><span class="muted small">หมด / คงเหลือ 0</span><b>${num(out)}</b></div></div>
+    </div>
+    ${contactBand()}
+    <div class="tools" style="margin-top:20px">
+      <label class="search">${svg('search')}<input type="search" id="sq" placeholder="ค้นหาชื่อหรือรหัสพัสดุ" aria-label="ค้นหาพัสดุ"></label>
+      <div class="seg" id="sf">${[['all','ทั้งหมด'],['low','ใกล้หมด'],['out','หมด'],['ok','พร้อมเบิก']].map(([k, l]) => `<button type="button" data-k="${k}" class="${S.stockFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="list" id="sl"></div>
+  </div>`;
+  $$('.ph .btn svg', v).forEach(strokeIt);
+  const draw = () => {
+    const q = norm($('#sq').value);
+    const arr = ITEMS.filter((i) => (!q || norm(i.name + i.code).includes(q)) && (S.stockFilter === 'all' || stock(i) === S.stockFilter));
+    $('#sl').innerHTML = arr.map((i) => {
+      const st = stock(i), pct = Math.min(100, i.min ? (i.qty / (i.min * 2)) * 100 : 100);
+      return `<div class="lr click" data-c="${i.code}">${tile(i.kind)}<div class="main"><b>${esc(i.name)}</b><span class="muted small">${i.code} · จุดสั่งซื้อ ${num(i.min)} · ${baht(i.price)}/${esc(i.unit)}</span>
+        <div class="bar ${st}" style="margin-top:6px"><i style="width:${Math.max(st === 'out' ? 4 : 6, pct)}%"></i></div></div>
+        <div style="text-align:right">${pill(i)}<div class="qty">${num(i.qty)} <small class="muted" style="font-size:13px">${esc(i.unit)}</small></div></div></div>`;
+    }).join('') || '<div class="empty">ไม่พบรายการ</div>';
+  };
+  $('#sq').addEventListener('input', draw);
+  $('#sf').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; S.stockFilter = b.dataset.k; $$('#sf button').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+  $('#sl').addEventListener('click', (e) => { const r = e.target.closest('[data-c]'); if (r) itemSheet(item(r.dataset.c)); });
+  $$('[data-act]', v).forEach((b) => b.addEventListener('click', () => featureModal(b.dataset.act)));
+  draw();
+}
+function itemSheet(i) {
+  modal(i.name, `<div class="row">${tile(i.kind)}<div>${pill(i)} <span class="muted small">${i.code}</span></div></div>
+    <div class="grid g2" style="gap:10px">${[['คงเหลือ', `${num(i.qty)} ${i.unit}`], ['จุดสั่งซื้อขั้นต่ำ', num(i.min)], ['ราคาต่อหน่วย', baht(i.price)], ['ขนาดบรรจุ', i.pq ? `1 ${i.unit} = ${i.pq} ${i.pu}` : '—']].map(([k, val]) => `<div class="lr" style="box-shadow:none;background:var(--sky)"><div class="main"><span class="muted small">${k}</span><b>${esc(val)}</b></div></div>`).join('')}</div>`,
+    S.staff ? [['รับเข้า','ghost', () => featureModal('รับพัสดุเข้า')],['แก้ยอด / ตรวจนับ','ghost', () => featureModal('แก้ยอด / ตรวจนับ')],['แก้ไขพัสดุ','', () => featureModal('แก้ไขพัสดุ')]]
+      : [['ปิด','ghost'],['เบิกรายการนี้','', () => { if (i.qty > 0) { S.picks[i.code] = S.picks[i.code] || 1; location.hash = 'request'; } else askOut(i, () => { S.picks[i.code] = 1; location.hash = 'request'; }); }]]);
+}
+
+/* ================= HELP ================= */
+function help(v) {
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>วิธีใช้งาน</h1><p class="lead">ทีละขั้น ตั้งแต่เลือกพัสดุจนได้ใบเบิก PDF</p></div><a class="btn" href="#request">${svg('cart')}ลองเบิกเลย</a></div>
+    <div class="grid g2">
+      ${[['search','t-blue','ค้นหาและเลือกพัสดุ','พิมพ์ชื่อหรือรหัสโดยไม่ต้องเว้นวรรค ใช้ปุ่ม มีของ / ที่เลือก และแถบ A–Z ช่วยหา'],
+         ['form','t-mint','กรอกชื่อ-นามสกุลและแผนก','ภาษาไทยเท่านั้น ถ้าพิมพ์อังกฤษหรือตัวเลขจะเตือนทันที ชื่อหัวหน้าแผนกใส่ให้เอง'],
+         ['check','t-butter','ตรวจสอบยอดก่อนยืนยัน','ป๊อปอัปสรุปรายการ จำนวน และยอดเงินรวม เตือนถ้ามีรายการที่ของไม่พอ'],
+         ['pdf','t-peach','บันทึกหรือพิมพ์ใบเบิก','ได้ใบเบิก A4 พร้อมช่องลงลายมือชื่อ 4 ช่อง เลือกดูวิธีตามเครื่องได้']]
+        .map(([ic, t, h, p]) => `<div class="card row" style="flex-wrap:nowrap;align-items:flex-start">${tile(ic, t)}<div><h3>${h}</h3><p class="muted">${p}</p></div></div>`).join('')}
+    </div>
+    <h2 style="margin:40px 0 16px">วิธีบันทึก / พิมพ์ PDF</h2>
+    <div class="dev">${Object.entries(GUIDE).map(([k, s]) => `<div class="card"><h3 style="margin-bottom:10px">${k}</h3><ol class="howto" style="padding:0;margin:0">${s.map((x) => `<li>${x}</li>`).join('')}</ol></div>`).join('')}</div>
+    <h2 style="margin:40px 0 16px">คำถามที่พบบ่อย</h2>
+    <div class="list">${[['ของหมดเบิกได้ไหม','เบิกได้ แต่ต้องโทรหรือทัก LINE สอบถามเจ้าหน้าที่ก่อน ยอดในระบบจะติดลบ'],['ทำไมต้องกรอกชื่อเป็นภาษาไทย','ใบเบิก PDF และรายงานใช้ชื่อภาษาไทยตามแบบฟอร์มของโรงพยาบาล'],['ทำใบเบิกหาย ขอใหม่ได้ไหม','เจ้าหน้าที่พัสดุออกเอกสารซ้ำได้จากหน้าประวัติ'],['ใส่ชื่อผู้ป่วยในหมายเหตุได้ไหม','ไม่ได้ ห้ามใส่ข้อมูลผู้ป่วย เช่น ชื่อ หรือ HN']]
+      .map(([q, a]) => `<details class="faq"><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>
+  </div>`;
+  $$('.ph .btn svg', v).forEach(strokeIt);
+}
+
+/* ================= STAFF: DASHBOARD ================= */
+function dashboard(v) {
+  const value = ITEMS.reduce((s, i) => s + Math.max(0, i.qty) * i.price, 0);
+  const todayN = S.reqs.filter((r) => r.t.startsWith('16/12')).length;
+  const pend = S.reqs.filter((r) => !r.rec).length;
+  const max = Math.max(...MONTHLY);
+  const depts = [['ICU',98400],['OR',158300],['ER',51200],['IPD5',44100],['CSSD',41900]];
+  const dmax = Math.max(...depts.map((d) => d[1]));
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>ภาพรวม</h1><p class="lead">สรุปการเบิก มูลค่าคลัง และเรื่องที่ต้องดูวันนี้</p></div><span class="sample">ข้อมูลตัวอย่าง</span></div>
+    <div class="grid g4">
+      ${[['form','t-blue','ใบเบิกวันนี้',num(todayN),'+3 จากเมื่อวาน',true],['money','t-mint','มูลค่าเบิก ธ.ค.',baht(48210),'−8% จาก พ.ย.',false],['layers','t-butter','มูลค่าในคลังตอนนี้',baht(value),'ตามราคาต่อหน่วยปัจจุบัน',null],['check','t-peach','รอรับของ / เซ็น',num(pend),'ติ๊กในหน้าประวัติ',null]]
+        .map(([ic, t, l, val, d, up]) => `<div class="card kpi">${tile(ic, t)}<p class="muted small" style="margin-top:12px">${l}</p><b>${val}</b><span class="d ${up ? 'up' : ''}" style="${up === null ? 'color:var(--mut);font-weight:400' : ''}">${d}</span></div>`).join('')}
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-top:18px">
+      <div class="card"><h2>ใบเบิกรายเดือน ปี 2569</h2><p class="muted small">ธ.ค. นับถึงวันนี้</p>
+        <div class="chart">${MONTHLY.map((n, k) => `<div class="${k === 11 ? 'now' : ''}"><span>${n}</span><i style="height:${(n / max) * 100}%"></i><span>${MONTHS[k]}</span></div>`).join('')}</div></div>
+      <div class="card"><h2>มูลค่าเบิกตามแผนก</h2><p class="muted small">ปีงบประมาณ 2570</p>
+        <div class="list" style="margin-top:18px;gap:14px">${depts.map(([d, n]) => `<div class="hbar"><b>${d}</b><div class="bar"><i style="width:${(n / dmax) * 100}%"></i></div><span style="text-align:right">${baht(n / 1000)}k</span></div>`).join('')}</div></div>
+    </div>
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card"><h2 style="margin-bottom:14px">ต้องดูวันนี้</h2><div class="list">
+        ${EXP.slice(0, 2).map(([c, n, l, w, red]) => `<div class="alert ${red ? 'red' : ''}">${tile('clock', red ? 't-pink' : 't-butter')}<div><b>${esc(n)}</b><br><span class="small muted">${c} · ${l} · ${w}</span></div></div>`).join('')}
+        ${ITEMS.filter((i) => stock(i) === 'low').slice(0, 2).map((i) => `<div class="alert">${tile(i.kind)}<div><b>${esc(i.name)}</b><br><span class="small muted">ใกล้หมดสต็อก · เหลือ ${num(i.qty)} จุดสั่งซื้อ ${num(i.min)}</span></div></div>`).join('')}
+        <div class="alert blue">${tile('truck','t-blue')}<div><b>ใบส่งของชั่วคราว 2 ใบ</b><br><span class="small muted">ยังไม่ได้ใส่เลขใบส่งของจริง</span></div></div>
+      </div></div>
+      <div class="card"><h2 style="margin-bottom:14px">ทางลัด</h2><div class="grid g2" style="gap:12px">
+        ${[['tv','t-lav','Live board','จอทีวีห้องพัสดุ','board'],['users','t-mint','สถิติผู้ใช้งาน','ผู้เบิก ช่วงเวลา แผนก'],['report','t-blue','สรุปรายงาน PDF','รายเดือน / รายปี'],['money','t-peach','มูลค่ารับเข้า–จ่ายออก','PDF / CSV']]
+          .map(([ic, t, h, p, go]) => `<button type="button" class="sc lr" data-go="${go || ''}" data-act="${h}">${tile(ic, t)}<span class="main"><b>${h}</b><span class="muted small">${p}</span></span></button>`).join('')}
+      </div></div>
+    </div>
+  </div>`;
+  $$('[data-act]', v).forEach((b) => b.addEventListener('click', () => b.dataset.go ? (location.hash = b.dataset.go) : b.dataset.act === 'สถิติผู้ใช้งาน' ? usersModal() : featureModal(b.dataset.act)));
+}
+function usersModal() {
+  const hours = [8, 9, 10, 11, 13, 14, 15];
+  const days = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.'];
+  modal('สถิติผู้ใช้งาน', `<div class="seg"><button class="on">30 วัน</button><button>3 เดือน</button><button>ปีงบ</button><button>ทั้งหมด</button></div>
+    <div class="grid g3" style="gap:10px">${[['ผู้เบิก','86'],['ใบเบิก','254'],['ผู้ใช้ใหม่','9']].map(([k, n]) => `<div class="card kpi" style="padding:14px"><span class="muted small">${k}</span><b>${n}</b></div>`).join('')}</div>
+    <b>ช่วงเวลาที่มีคนเบิก</b>
+    <div style="display:grid;grid-template-columns:36px repeat(${hours.length},minmax(0,1fr));gap:4px;font-size:12px">
+      <span></span>${hours.map((h) => `<span class="muted" style="text-align:center">${h}</span>`).join('')}
+      ${days.map((d, di) => `<span class="muted">${d}</span>` + hours.map((h, hi) => { const a = ((di * 7 + hi * 3) % 10) / 10; return `<span style="height:26px;border-radius:8px;background:rgba(26,99,216,${0.08 + a * 0.75})"></span>`; }).join('')).join('')}
+    </div><span class="sample">ข้อมูลตัวอย่าง</span>`, [['ส่งออก CSV','ghost', () => hud('ส่งออก CSV แล้ว', 'ต้นแบบ: ไม่ได้สร้างไฟล์จริง', 'ok')], ['ปิด','']]);
+}
+
+/* ================= STAFF: HISTORY ================= */
+function history(v) {
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>ประวัติ</h1><p class="lead">ใบเบิกทุกใบ และความเคลื่อนไหวของสต็อก</p></div><div class="row"><button class="btn sm soft" id="csv">ส่งออก CSV</button><button class="btn sm soft" id="sum">${svg('pdf')}สรุปรายงาน</button></div></div>
+    <div class="tabs" id="ht">${[['req','ใบเบิก'],['mov','ความเคลื่อนไหวสต็อก']].map(([k, l]) => `<button type="button" data-k="${k}" class="${S.histTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="hb"></div>
+  </div>`;
+  $$('.ph .btn svg', v).forEach(strokeIt);
+  $('#csv').addEventListener('click', () => hud('ส่งออก CSV แล้ว', 'ต้นแบบ: ไม่ได้สร้างไฟล์จริง', 'ok'));
+  $('#sum').addEventListener('click', () => featureModal('สรุปรายงาน PDF'));
+  $('#ht').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; S.histTab = b.dataset.k; $$('#ht button').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+  function draw() {
+    const hb = $('#hb');
+    if (S.histTab === 'mov') {
+      hb.innerHTML = `<div class="list">${MOVES.map(([d, t, c, n, q, ref]) => `<div class="lr">${tile(t === 'รับเข้า' ? 'truck' : t === 'เบิก' ? 'cart' : 'gear', t === 'รับเข้า' ? 't-mint' : t === 'เบิก' ? 't-blue' : 't-butter')}<div class="main"><b>${esc(n)}</b><span class="muted small">${d} · ${t} · ${c} · ${esc(ref)}</span></div><div class="qty" style="color:${q > 0 ? 'var(--good)' : 'var(--ink)'}">${q > 0 ? '+' : ''}${num(q)}</div></div>`).join('')}</div>`;
+      return;
+    }
+    const pend = S.reqs.filter((r) => !r.rec).length;
+    const arr = S.reqs.filter((r) => S.recv === 'all' || (S.recv === 'no' ? !r.rec : r.rec));
+    hb.innerHTML = `<div class="row" style="margin-bottom:14px"><div class="seg"><button class="on">ทุกเดือน</button><button>วันนี้</button><button>เลือกเดือน</button></div>
+      <div class="seg" id="rv">${[['all','ทั้งหมด'],['no',`ยังไม่รับ (${pend})`],['yes','รับแล้ว']].map(([k, l]) => `<button type="button" data-k="${k}" class="${S.recv === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <div class="list">${arr.map((r) => { const m = r.items.reduce((s, [c, n]) => s + item(c).price * n, 0); return `<div class="lr click" data-no="${r.no}"><button type="button" class="check ${r.rec ? 'on' : ''}" data-chk="${r.no}" aria-label="รับของ/เซ็นแล้ว" aria-pressed="${r.rec}">${svg('check')}</button>
+        <div class="main"><b>${esc(r.who)} <span class="muted" style="font-weight:400">· ${esc(r.d)}</span></b><span class="muted small">เลขที่ ${r.no} · ${esc(r.t)} · ${r.items.length} รายการ</span></div><div class="qty">${baht(m)}</div></div>`; }).join('')}</div>`;
+    $('#rv').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { S.recv = b.dataset.k; draw(); } });
+    $('.list', hb).addEventListener('click', (e) => {
+      const c = e.target.closest('[data-chk]');
+      if (c) { const r = S.reqs.find((x) => x.no === c.dataset.chk); r.rec = !r.rec; draw(); return; }
+      const row = e.target.closest('[data-no]'); if (row) reqSheet(S.reqs.find((x) => x.no === row.dataset.no), draw);
+    });
+  }
+  draw();
+}
+function reqSheet(r, redraw) {
+  const m = r.items.reduce((s, [c, n]) => s + item(c).price * n, 0);
+  modal(`ใบเบิก ${r.no}`, `<p class="muted">${esc(r.who)} · ${esc(r.d)} · ${esc(r.t)}</p>
+    <table class="sum-t"><tbody>${r.items.map(([c, n]) => `<tr><td>${esc(item(c).name)}<br><span class="muted small">${num(n)} ${esc(item(c).unit)}</span></td><td>${baht(item(c).price * n)}</td></tr>`).join('')}<tr><td><b>รวม</b></td><td><b>${baht(m)}</b></td></tr></tbody></table>
+    <p class="small muted">งบแผนก ${esc(r.d)} คงเหลือหลังใบนี้ ${baht(21600)} (ตัวอย่าง)</p>`,
+    [['ลบใบเบิก','red', () => delReq(r, redraw)], ['รวมใบเบิก','ghost', () => featureModal('รวมใบเบิก')], ['แก้ไขใบเบิก','ghost', () => featureModal('แก้ไขใบเบิก')], ['PDF','', () => savedPdf(r.no)]]);
+}
+function delReq(r, redraw) {
+  modal('ลบใบเบิกนี้?', `<p>ใบเบิก <b>${r.no}</b> ของ ${esc(r.who)} จะถูกลบ และเลขที่นี้จะไม่ถูกใช้ซ้ำ</p>
+    <label class="row" style="flex-wrap:nowrap;cursor:pointer"><input type="checkbox" id="back" checked style="width:22px;height:22px"> คืนจำนวนพัสดุเข้าสต็อก</label>`,
+    [['ยกเลิก','ghost'], ['ลบใบเบิก','red', async () => {
+      if ($('#back')?.checked) r.items.forEach(([c, n]) => { item(c).qty += n; });
+      S.reqs = S.reqs.filter((x) => x !== r);
+      await busy('กำลังลบใบเบิก', '');
+      hud('ลบใบเบิกเรียบร้อย', `เลขที่ ${r.no}`, 'ok'); redraw();
+    }]]);
+}
+
+/* ================= STAFF: REPORTS + BUDGET ================= */
+function reports(v) {
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>รายงาน</h1><p class="lead">สร้าง PDF / CSV และติดตามงบประมาณของแต่ละแผนก</p></div><span class="sample">ข้อมูลตัวอย่าง</span></div>
+    <div class="tabs" id="rt">${[['rep','รายงาน'],['bud','งบประมาณแผนก']].map(([k, l]) => `<button type="button" data-k="${k}" class="${S.repTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="rb"></div></div>`;
+  $('#rt').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; S.repTab = b.dataset.k; $$('#rt button').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+  function draw() {
+    const rb = $('#rb');
+    if (S.repTab === 'rep') {
+      rb.innerHTML = `<div class="grid g3">${[['report','t-blue','สรุปรายปี','รายงานบัญชีวัสดุประจำปี PDF แนวนอน พร้อมช่องลงนามกรรมการ 7 ท่าน'],['form','t-mint','สรุปการเบิก','รายเดือน / รายปี · ทุกแผนก หรือเฉพาะแผนก'],['layers','t-butter','พัสดุคงเหลือ','ยอดจ่ายออกและคงเหลือ ณ สิ้นงวด พร้อมมูลค่า'],['money','t-peach','มูลค่ารับเข้า–จ่ายออก','เลือกรับเข้า / จ่ายออก / ทั้งสองอย่าง'],['sheet','t-lav','ส่งออก CSV','ใบเบิก ประวัติสต็อก และงบประมาณ']]
+        .map(([ic, t, h, p]) => `<button type="button" class="card sc" style="flex-direction:column;align-items:flex-start" data-act="${h}">${tile(ic, t)}<h3>${h}</h3><span class="muted">${p}</span></button>`).join('')}</div>`;
+      $$('[data-act]', rb).forEach((b) => b.addEventListener('click', () => featureModal(b.dataset.act)));
+      return;
+    }
+    rb.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:16px"><div class="seg"><button class="on">ปีงบ 2570</button><button>ปีงบ 2569</button></div><div class="row"><button class="btn sm soft" data-act="ส่งออก CSV">ส่งออก CSV</button><button class="btn sm" data-act="ตั้ง / เพิ่ม / ลดงบ">${svg('plus')}ตั้งงบ</button></div></div>
+      <div class="grid g3">${BUDGET.map(([d, b, u]) => { const p = Math.round((u / b) * 100), cls = p > 100 ? 'over' : p >= 80 ? 'hi' : ''; return `<div class="card budget"><div class="top"><h3>${d}</h3><b class="pct" style="color:${p > 100 ? 'var(--bad)' : p >= 80 ? 'var(--warn)' : 'var(--ink)'}">${p}%</b></div>
+        <div class="bar ${cls}" style="height:14px;margin:12px 0"><i style="width:${Math.min(100, p)}%"></i></div>
+        <div class="row small" style="justify-content:space-between"><span class="muted">ตัดไป ${baht(u)}</span><span class="muted">งบ ${baht(b)}</span></div>
+        <p class="small" style="margin-top:6px;font-weight:600;color:${p > 100 ? 'var(--bad)' : 'var(--good)'}">${p > 100 ? 'เกินงบ ' + baht(u - b) : 'คงเหลือ ' + baht(b - u)}</p></div>`; }).join('')}</div>`;
+    $$('.btn svg', rb).forEach(strokeIt);
+    $$('[data-act]', rb).forEach((b) => b.addEventListener('click', () => featureModal(b.dataset.act)));
+  }
+  draw();
+}
+
+/* ================= STAFF: SUPPLIERS ================= */
+function suppliers(v) {
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>บริษัทผู้จำหน่าย</h1><p class="lead">รับพัสดุเข้าตามใบส่งของ ดูยอดซื้อ และใบส่งของชั่วคราว</p></div><button class="btn" id="recv">${svg('truck')}รับพัสดุเข้า</button></div>
+    <div class="tabs" id="st">${[['sup','บริษัท'],['tmp','ใบส่งของชั่วคราว']].map(([k, l]) => `<button type="button" data-k="${k}" class="${S.supTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="sb"></div><p style="margin-top:18px"><span class="sample">ชื่อบริษัทและเบอร์โทรเป็นข้อมูลตัวอย่าง</span></p></div>`;
+  $$('.ph .btn svg', v).forEach(strokeIt);
+  $('#recv').addEventListener('click', receiveModal);
+  $('#st').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; S.supTab = b.dataset.k; $$('#st button').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+  function draw() {
+    const sb = $('#sb');
+    sb.innerHTML = S.supTab === 'sup'
+      ? `<div class="grid g3">${SUPPLIERS.map((s) => `<div class="card"><div class="row" style="flex-wrap:nowrap">${tile('truck','t-blue')}<div><h3>${esc(s.n)}</h3><span class="muted small">${esc(s.c)} · ${esc(s.p)}</span></div></div>
+          <div class="grid g2" style="gap:10px;margin:16px 0"><div><span class="muted small">ส่งของ</span><b style="display:block;font:600 24px var(--hd)">${s.lots} ครั้ง</b></div><div><span class="muted small">ยอดซื้อปีนี้</span><b style="display:block;font:600 24px var(--hd)">${baht(s.y)}</b></div></div>
+          <button class="btn sm ghost" type="button" data-r>รับพัสดุเข้าจากบริษัทนี้</button></div>`).join('')}</div>`
+      : `<div class="list">${[['TMP-07','บริษัท เมดิคอล ซัพพลาย จำกัด','12/12/2569',false],['TMP-06','หจก. แคร์พลัส เมด','05/12/2569',false],['TMP-05','บริษัท สยามเฮลท์แคร์ จำกัด','28/11/2569',true]]
+          .map(([n, s, d, f]) => `<div class="lr">${tile('form', f ? 't-mint' : 't-butter')}<div class="main"><b>${n} · ${esc(s)}</b><span class="muted small">รับเข้า ${d}</span></div><span class="pill ${f ? 'p-ok' : 'p-low'}">${f ? 'ใส่เลขจริงแล้ว' : 'ยังไม่ใส่เลข'}</span></div>`).join('')}</div>`;
+    $$('[data-r]', sb).forEach((b) => b.addEventListener('click', receiveModal));
+  }
+  draw();
+}
+function receiveModal() {
+  const opts = ITEMS.map((i) => `<option value="${i.code}">${i.code} · ${esc(i.name)}</option>`).join('');
+  const m = modal('รับพัสดุเข้า', `<label class="f">บริษัท<select class="in">${SUPPLIERS.map((s) => `<option>${esc(s.n)}</option>`).join('')}<option>+ เพิ่มบริษัทใหม่…</option></select></label>
+    <div class="two"><label class="f">เลขใบส่งของ<input class="in" placeholder="INV-0000"></label><label class="f">วันที่รับเข้า<input class="in" inputmode="numeric" placeholder="วว/ดด/ปปปป" value="${new Date().toLocaleDateString('th-TH', {day:'2-digit', month:'2-digit', year:'numeric'})}"></label></div>
+    <label class="f">เพิ่มพัสดุ<select class="in" id="ra"><option value="">ค้นหา / เลือกพัสดุ…</option>${opts}</select></label>
+    <div class="list" id="rl"></div>
+    <label class="row small" style="flex-wrap:nowrap"><input type="checkbox" style="width:20px;height:20px"> ตั้งราคาต่อหน่วยปัจจุบันของพัสดุเป็นราคาล็อตนี้</label>`,
+    [['ยกเลิก','ghost'], ['บันทึกรับเข้า','mint', async () => { await busy('กำลังบันทึกรับเข้า', 'เพิ่มสต็อกและประวัติ…'); hud('รับพัสดุเข้าเรียบร้อย', 'สต็อกและมูลค่าอัปเดตแล้ว', 'ok'); }]]);
+  $('#ra', m).addEventListener('change', (e) => {
+    const i = item(e.target.value); if (!i) return;
+    $('#rl', m).insertAdjacentHTML('beforeend', `<div class="lr" style="box-shadow:none;background:var(--sky);flex-wrap:wrap"><div class="main" style="flex-basis:100%"><b>${esc(i.name)}</b></div>
+      <input class="in" style="flex:1;min-width:80px" inputmode="numeric" placeholder="จำนวน" aria-label="จำนวน"><input class="in" style="flex:1;min-width:80px" inputmode="decimal" placeholder="ราคา/หน่วย" value="${i.price}" aria-label="ราคาต่อหน่วย"><input class="in" style="flex:1;min-width:110px" placeholder="หมดอายุ วว/ดด/ปปปป" aria-label="วันหมดอายุ"></div>`);
+    e.target.value = '';
+  });
+}
+
+/* ================= STAFF: SETTINGS ================= */
+function settings(v) {
+  v.innerHTML = `<div class="wrap page">
+    <div class="ph"><div><h1>ตั้งค่า</h1><p class="lead">แผนก หัวหน้าแผนก ตัวเลือกในฟอร์ม บัญชีเจ้าหน้าที่ และการเชื่อม Google Sheet</p></div></div>
+    <div class="tabs" id="tt">${[['opt','รายการตัวเลือก'],['acc','บัญชีเจ้าหน้าที่'],['sheet','Google Sheet']].map(([k, l]) => `<button type="button" data-k="${k}" class="${S.setTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="tb"></div></div>`;
+  $('#tt').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; S.setTab = b.dataset.k; $$('#tt button').forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+  function draw() {
+    const tb = $('#tb');
+    if (S.setTab === 'opt') {
+      tb.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))">
+        <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:14px"><h2>แผนก</h2><button class="btn sm ghost" data-act="เพิ่มแผนก">+ เพิ่ม</button></div>
+          <div class="list">${DEPTS.slice(0, 6).map(([k, n, h, p]) => `<div class="lr click" data-act="แก้ไขแผนก ${k}" style="box-shadow:none;background:var(--sky)"><div class="main"><b>${k} · ${esc(n)}</b><span class="muted small">${esc(h)} ( ${esc(p)} )</span></div><span class="muted">แก้ไข</span></div>`).join('')}</div></div>
+        <div class="grid" style="gap:18px">${[['หมวดหมู่',['เวชภัณฑ์มิใช่ยา','วัสดุสำนักงาน']],['หน่วยนับ',['ชิ้น','กล่อง','ขวด','ม้วน','โหล','แพ็ค','ห่อ']],['สถานที่เก็บ',['คลัง NSO','ห้องพัสดุชั้น 2']]]
+          .map(([h, arr]) => `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h3>${h}</h3><button class="btn sm ghost" data-act="เพิ่ม${h}">+ เพิ่ม</button></div><div class="row">${arr.map((x) => `<span class="pill p-ok" style="background:var(--sky);color:var(--ink)">${x}</span>`).join('')}</div></div>`).join('')}</div></div>`;
+    } else if (S.setTab === 'acc') {
+      tb.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:14px"><h2>บัญชีเจ้าหน้าที่</h2><button class="btn sm" data-act="เพิ่มบัญชีเจ้าหน้าที่">+ เพิ่มบัญชี</button></div>
+        <div class="list">${STAFF.map((s) => `<div class="lr" style="box-shadow:none;background:var(--sky)">${tile('users', s.u === 'admin' ? 't-lav' : 't-mint')}<div class="main"><b>${esc(s.n)}</b><span class="muted small">ชื่อผู้ใช้ ${s.u} · ${s.r}</span></div><button class="btn sm soft" data-act="เปลี่ยน PIN ${s.u}">เปลี่ยน PIN</button></div>`).join('')}</div>
+        <p class="small muted" style="margin-top:14px">ใส่ PIN ผิดเกิน 10 ครั้งใน 15 นาที บัญชีถูกพักชั่วคราว · เก็บเฉพาะค่า hash ของรหัส</p></div>`;
+    } else {
+      tb.innerHTML = `<div class="grid g2"><div class="card"><div class="row" style="flex-wrap:nowrap">${tile('sheet','t-mint')}<div><h2>เชื่อมต่อแล้ว</h2><p class="muted small">ดึงข้อมูลล่าสุดเมื่อ ${new Date().toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'})} น.</p></div></div>
+        <div class="row" style="margin-top:18px"><button class="btn sm" data-act="ดึงข้อมูลใหม่">ดึงข้อมูลใหม่</button><button class="btn sm soft" data-act="เปิด Google Sheet">เปิด Google Sheet</button></div></div>
+        <div class="card"><h2>ใส่สต็อกชุดใหม่ / ล้างข้อมูลทดลอง</h2><p class="muted small" style="margin:8px 0 16px">แทนที่ข้อมูลเดิมทั้งหมดจากไฟล์ ใช้ตอนเริ่มระบบจริงเท่านั้น</p><button class="btn sm red" data-act="ล้างข้อมูลทดลอง">ล้างข้อมูลทดลอง</button></div></div>`;
+    }
+    $$('[data-act]', tb).forEach((b) => b.addEventListener('click', () => featureModal(b.dataset.act)));
+  }
+  draw();
+}
+
+/* ================= STAFF: LIVE BOARD ================= */
+function board(v) {
+  const low = ITEMS.filter((i) => stock(i) !== 'ok').slice(0, 5);
+  v.innerHTML = `<div class="board"><div style="max-width:1400px;margin:0 auto;display:flex;flex-direction:column;gap:18px">
+    <div class="row" style="justify-content:space-between"><div><p class="muted">Live board · คลังเวชภัณฑ์</p><div class="clock" id="clk"></div></div>
+      <div class="row"><button class="btn sm soft" id="snd">เปิดเสียง</button><button class="btn sm soft" id="fs">เต็มจอ</button><a class="btn sm" href="#dashboard">ออก</a></div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
+      <div class="bc"><p class="muted">ใบเบิกวันนี้</p><div class="big">${S.reqs.filter((r) => r.t.startsWith('16/12')).length}</div></div>
+      <div class="bc"><p class="muted">มูลค่าเบิกวันนี้</p><div class="big">${baht(3120)}</div></div>
+      <div class="bc"><p class="muted">แผนกที่เบิกวันนี้</p><div class="row" style="margin-top:10px">${['ICU','ER'].map((d) => `<span class="pill p-ok" style="font-size:20px;padding:6px 16px">${d}</span>`).join('')}</div></div>
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))">
+      <div class="bc"><h2 style="margin-bottom:14px">ใบเบิกล่าสุด</h2><div class="list">${S.reqs.slice(0, 4).map((r, k) => `<div class="lr ${k === 0 ? 'new' : ''}"><div class="main"><b style="font-size:20px">${esc(r.who)} · ${esc(r.d)}</b><span class="muted">${r.no} · ${esc(r.t)}</span></div>${k === 0 ? '<span class="pill p-low">ใหม่</span>' : ''}</div>`).join('')}</div></div>
+      <div class="bc"><h2 style="margin-bottom:14px">ใกล้หมด / หมด</h2><div class="list">${low.map((i) => `<div class="lr"><div class="main"><b style="font-size:18px">${esc(i.name)}</b><span class="muted">${i.code} · จุดสั่งซื้อ ${num(i.min)}</span></div><div class="qty" style="font-size:28px">${num(i.qty)}</div></div>`).join('')}</div></div>
+    </div>
+    <p class="muted small">ดึงข้อมูลใหม่ทุก 60 วินาที · ข้อมูลตัวอย่าง</p>
+  </div></div>`;
+  const tick = () => { const c = $('#clk'); if (c) c.textContent = new Date().toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit', second:'2-digit'}); };
+  tick(); const id = setInterval(tick, 1000);
+  $('#snd').addEventListener('click', (e) => { e.target.textContent = e.target.textContent === 'เปิดเสียง' ? 'ปิดเสียง' : 'เปิดเสียง'; });
+  $('#fs').addEventListener('click', () => { document.documentElement.requestFullscreen?.().catch(() => {}); });
+  cleanup = () => clearInterval(id);
+}
+
+/* ================= staff login (PIN pad) ================= */
+function login() {
+  let pin = '';
+  const m = modal('เข้าสู่ระบบเจ้าหน้าที่พัสดุ', `
+    <label class="f">ชื่อผู้ใช้<input class="in" id="lu" value="admin" autocomplete="username"></label>
+    <p class="muted small" style="text-align:center">ใส่รหัส PIN 4 หลัก <span class="sample">ต้นแบบ: 1234</span></p>
+    <div class="pin-dots" id="dots">${'<i></i>'.repeat(4)}</div>
+    <div class="pad" id="pad">${[1,2,3,4,5,6,7,8,9].map((n) => `<button type="button" data-n="${n}">${n}</button>`).join('')}<button type="button" class="t" data-x="c">ยกเลิก</button><button type="button" data-n="0">0</button><button type="button" class="t" data-x="b">ลบ</button></div>`, []);
+  const dots = () => $$('#dots i', m).forEach((d, k) => d.classList.toggle('f', k < pin.length));
+  const press = async (n) => {
+    if (pin.length >= 4) return;
+    pin += n; dots();
+    if (pin.length === 4) {
+      await sleep(180);
+      if (pin === PIN) {
+        closeModal(); await busy('กำลังเข้าสู่ระบบ', 'กำลังตรวจสอบรหัส PIN…');
+        S.staff = true; location.hash = 'dashboard'; route();
+        hud('เข้าสู่ระบบสำเร็จ', 'เมนูเจ้าหน้าที่พัสดุอยู่ที่แถบด้านบน', 'ok');
+      } else { const d = $('#dots', m); d.classList.add('shake'); await sleep(420); d.classList.remove('shake'); pin = ''; dots(); }
+    }
+  };
+  $('#pad', m).addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.n) press(b.dataset.n);
+    else if (b.dataset.x === 'b') { pin = pin.slice(0, -1); dots(); }
+    else closeModal();
+  });
+  m.addEventListener('keydown', (e) => { if (/^\d$/.test(e.key) && e.target.id !== 'lu') press(e.key); if (e.key === 'Backspace' && e.target.id !== 'lu') { pin = pin.slice(0, -1); dots(); } });
+}
+$('#staff').addEventListener('click', () => {
+  if (!S.staff) return login();
+  modal('ออกจากระบบ?', '<p>กลับไปหน้าสำหรับผู้เบิกทั่วไป</p>', [['ยกเลิก','ghost'], ['ออกจากระบบ','dark', () => { S.staff = false; location.hash = 'home'; route(); }]]);
+});
+function staffMenu() {
+  modal('เมนูเจ้าหน้าที่', `<div class="grid g2" style="gap:10px">${STF.slice(3).map(([k, l, ic]) => `<a class="lr sc" href="#${k}" style="box-shadow:none;background:var(--sky)">${tile(ic,'t-blue')}<b>${l}</b></a>`).join('')}<a class="lr sc" href="#board" style="box-shadow:none;background:var(--sky)">${tile('tv','t-lav')}<b>Live board</b></a></div>`, []);
+  $$('.scrim a').forEach((a) => a.addEventListener('click', closeModal));
+}
+
+/* ================= bell drawer ================= */
+function alerts() { return EXP.length + ITEMS.filter((i) => stock(i) === 'low').length + 2; }
+function updateBell() {
+  const b = $('#bell'); b.hidden = !S.staff;
+  $('#bell-n').textContent = alerts();
+}
+$('#bell').addEventListener('click', () => {
+  const d = $('#drawer');
+  d.innerHTML = `<div class="row" style="justify-content:space-between"><h2>การแจ้งเตือน</h2><button class="ib" id="dx" aria-label="ปิด">✕</button></div>
+    <h3>ใกล้หมดอายุ</h3><div class="list">${EXP.map(([c, n, l, w, red]) => `<div class="alert ${red ? 'red' : ''}">${tile('clock', red ? 't-pink' : 't-butter')}<div><b>${esc(n)}</b><br><span class="small muted">${c} · ${l} · ${w}</span></div></div>`).join('')}</div>
+    <h3>ใกล้หมดสต็อก</h3><div class="list">${ITEMS.filter((i) => stock(i) === 'low').map((i) => `<div class="alert">${tile(i.kind)}<div><b>${esc(i.name)}</b><br><span class="small muted">เหลือ ${num(i.qty)} · จุดสั่งซื้อ ${num(i.min)}</span></div></div>`).join('')}</div>
+    <h3>ใบส่งของชั่วคราว</h3><div class="alert blue">${tile('truck','t-blue')}<div><b>2 ใบยังไม่ใส่เลขจริง</b><br><a href="#suppliers" id="dgo">ไปหน้าบริษัท</a></div></div>`;
+  d.classList.add('show');
+  const close = () => d.classList.remove('show');
+  $('#dx').addEventListener('click', close); $('#dgo').addEventListener('click', () => { S.supTab = 'tmp'; close(); });
+});
+
+/* ================= modal + HUD ================= */
+let open = null;
+function modal(title, html, actions) {
+  closeModal(true);
+  const s = document.createElement('div');
+  s.className = 'scrim';
+  s.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="m-head"><h2>${esc(title)}</h2><button class="ib" type="button" data-close aria-label="ปิด">✕</button></div>
+    <div class="m-body">${html}${actions.length ? `<div class="m-foot">${actions.map(([l, c], k) => `<button type="button" class="btn ${c}" data-a="${k}">${l}</button>`).join('')}</div>` : ''}</div></div>`;
+  document.body.append(s);
+  $$('.m-body .btn svg', s).forEach(strokeIt);
+  requestAnimationFrame(() => s.classList.add('show'));
+  s.addEventListener('click', (e) => {
+    if (e.target === s || e.target.closest('[data-close]')) return closeModal();
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const fn = actions[b.dataset.a][2];
+    closeModal();
+    if (fn) setTimeout(fn, 60);
+  });
+  s.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+  open = s;
+  setTimeout(() => (s.querySelector('input,select,[data-a]') || s.querySelector('[data-close]')).focus(), 50);
+  return s;
+}
+function closeModal(now) {
+  const s = open; if (!s) return; open = null;
+  if (now || !motion) return s.remove();
+  s.classList.remove('show'); setTimeout(() => s.remove(), 200);
+}
+let hudEl = null;
+function hud(t, p, kind = 'ok', ms = 2200) {
+  hudEl?.remove();
+  const h = document.createElement('div');
+  h.className = 'hud'; h.setAttribute('role', 'status');
+  const icon = kind === 'busy' ? '<span class="spin"></span>' : kind === 'warn' ? `<span class="ok" style="background:var(--butter)">${svg('alarm')}</span>` : `<span class="ok">${svg('check')}</span>`;
+  h.innerHTML = `<div>${icon}<h3>${esc(t)}</h3>${p ? `<p class="muted small" style="max-width:300px;margin-top:4px">${esc(p)}</p>` : ''}</div>`;
+  document.body.append(h); hudEl = h;
+  if (kind !== 'busy') setTimeout(() => { if (hudEl === h) { h.remove(); hudEl = null; } }, ms);
+  return h;
+}
+async function busy(t, p) { const h = hud(t, p, 'busy'); await sleep(900); h.remove(); if (hudEl === h) hudEl = null; }
+
+/* generic sheet for every function that is only mocked in this prototype */
+function featureModal(name) {
+  const forms = {
+    'สรุปรายปี': `<div class="seg"><button class="on">ปีงบประมาณ</button><button>ปีปฏิทิน</button></div><label class="f">รหัสหน่วยเบิกจ่าย<input class="in" placeholder="กรอกเอง"></label><label class="f">ประธานกรรมการ<input class="in"></label><p class="muted small">+ กรรมการ 6 คน พร้อมเลือกตำแหน่ง · เครื่องจำค่าไว้ใช้ปีถัดไป</p>`,
+    'แก้ยอดคงเหลือ': `<p class="muted">พิมพ์ยอดใหม่หลายรายการในตารางเดียว Enter ไปแถวถัดไป</p>${ITEMS.slice(0, 4).map((i) => `<div class="lr" style="box-shadow:none;background:var(--sky)"><div class="main"><b>${esc(i.name)}</b></div><input class="in" style="width:100px" value="${i.qty}" aria-label="ยอดใหม่"></div>`).join('')}`,
+  };
+  const body = forms[name] || `<div class="seg"><button class="on">รายเดือน</button><button>รายปี</button></div><p class="muted">ฟังก์ชันนี้ยังทำงานเหมือนระบบเดิมทุกอย่าง ในต้นแบบแสดงเฉพาะหน้าตา</p>`;
+  modal(name, body, [['ยกเลิก','ghost'], ['ตกลง','', async () => { await busy('กำลังดำเนินการ', name); hud('สำเร็จ', name + ' (ต้นแบบ)', 'ok'); }]]);
+}
+
+addEventListener('hashchange', route);
+route();
+}
+</script>
+</body>
+</html>
