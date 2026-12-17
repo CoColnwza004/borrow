@@ -39,15 +39,16 @@ const items = D.items.map(([code, name, cat, unit, qty, min, price, img, loc]) =
 const byCode = Object.fromEntries(items.map((i) => [i.code, i]));
 const stOf = (i) => (i.qty === 0 ? 'bad' : i.qty <= i.min ? 'warn' : 'good');
 const stTx = { bad: 'หมด', warn: 'ใกล้หมด', good: 'พร้อมเบิก' };
-const reqs = D.requests.map(([no, at, who, dept, lines, paid, note]) => ({ no, at, who, dept, lines, paid, note, sum: lines.reduce((s, [c, q]) => s + byCode[c].price * q, 0) }));
+const MINE = ['2569/0151', '2569/0148'];
+const reqs = D.requests.map(([no, at, who, dept, lines, paid, note]) => ({ no, at, who, dept, lines, paid, note, mine: MINE.includes(no), sum: lines.reduce((s, [c, q]) => s + byCode[c].price * q, 0) }));
 const reqBy = (no) => reqs.find((r) => r.no === no);
 const deptName = (d) => (D.depts.find((x) => x[0] === d) || [d, d, ''])[1];
 const head = (d) => (D.depts.find((x) => x[0] === d) || ['', '', 'หัวหน้าหน่วยงาน'])[2];
-const S = { staff: false, cart: { 'NSO-240': 2, 'NSO-208': 10 }, form: { fn: '', ln: '', dept: 'ICU', note: '' }, iq: '', if: 'all', rq: '', rf: 'all', hf: 'all', hm: 'all', mf: 'all', tf: 'open', fy: 2570, sel: [], tour: 0, pin: '', user: 'admin', stock: 'receive', ref: 'all' };
+const S = { staff: false, cart: { 'NSO-240': 2, 'NSO-208': 10 }, form: { fn: '', ln: '', dept: 'ICU', note: '', rem: true }, err: {}, rc: 'ทั้งหมด', iq: '', if: 'all', rq: '', rf: 'all', hf: 'all', hm: 'all', mf: 'all', tf: 'open', fy: 2570, sel: [], tour: 0, pin: '', user: 'admin', stock: 'receive', ref: 'all' };
 
 // ---------- routes ----------
 const R = {
-  home: ['หน้าแรก', pHome], request: ['เบิกพัสดุ', pRequest], items: ['พัสดุคงเหลือ', pItems], help: ['วิธีใช้งาน', pHelp],
+  home: ['หน้าแรก', pHome], request: ['เบิกพัสดุ', pRequest], items: ['พัสดุคงเหลือ', pItems], mine: ['ใบเบิกของฉัน', pMine], help: ['วิธีใช้งาน', pHelp],
   dashboard: ['ภาพรวม', pDash, 'dash'], users: ['สถิติผู้ใช้งาน', pUsers, 'dash'], board: ['Live board', pBoard, 'dash'],
   requests: ['ประวัติใบเบิก', pReqs, 'hist'], movements: ['ความเคลื่อนไหวสต็อก', pMoves, 'hist'],
   reports: ['รายงาน', pReports, 'rep'], budget: ['งบประมาณแผนก', pBudget, 'rep'],
@@ -56,7 +57,7 @@ const R = {
   map: ['ทุกหน้าจอ', pMap]
 };
 const SUB = { dash: [['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน'], ['board', 'Live board']], hist: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']], rep: [['reports', 'รายงาน'], ['budget', 'งบประมาณแผนก']], sup: [['suppliers', 'บริษัท'], ['tempdn', 'ใบส่งของชั่วคราว']], set: [['options', 'รายการตัวเลือก'], ['sheet', 'Google Sheet']] };
-const PUB = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['help', 'วิธีใช้งาน']];
+const PUB = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['mine', 'ใบเบิกของฉัน'], ['help', 'วิธีใช้งาน']];
 const STAFF = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['dashboard', 'ภาพรวม', 'dash'], ['requests', 'ประวัติ', 'hist'], ['reports', 'รายงาน', 'rep'], ['suppliers', 'บริษัท', 'sup'], ['options', 'ตั้งค่า', 'set']];
 const route = () => { const k = location.hash.slice(1); return R[k] ? k : 'home'; };
 let clock = 0;
@@ -70,7 +71,7 @@ function nav() {
   $('#nav').innerHTML = `<div class="wrap"><a class="brand" href="#home"><img src="${IMG('cross')}" alt="">เบิกพัสดุ</a><nav class="links" aria-label="เมนูหลัก">${links}</nav>${right}</div>`;
   const tb = S.staff
     ? [['dashboard', 'ภาพรวม', 'grid'], ['requests', 'ใบเบิก', 'clip'], ['request', 'เบิก', 'plus', 1], ['items', 'สต็อก', 'box'], ['menu', 'เมนู', 'menu']]
-    : [['home', 'หน้าแรก', 'home'], ['items', 'คงเหลือ', 'box'], ['request', 'เบิก', 'plus', 1], ['help', 'วิธีใช้', 'help'], ['menu', 'เมนู', 'menu']];
+    : [['home', 'หน้าแรก', 'home'], ['items', 'คงเหลือ', 'box'], ['request', 'เบิก', 'plus', 1], ['mine', 'ของฉัน', 'clip'], ['menu', 'เมนู', 'menu']];
   $('#tabs').innerHTML = tb.map(([r, t, i, mid]) => r === 'menu'
     ? `<button data-m="menu">${ic(i)}${t}</button>`
     : mid ? `<a href="#${r}" class="mid" aria-label="${t}พัสดุ">${ic(i)}</a>` : `<a href="#${r}" class="${r === k || (R[r][2] && R[r][2] === g) ? 'on' : ''}">${ic(i)}${t}</a>`).join('');
@@ -95,64 +96,101 @@ const locked = (t) => `<div class="card empty" style="margin-top:40px"><img src=
 // ---------- public pages ----------
 function pHome() {
   const n = { good: 0, warn: 0, bad: 0 }; items.forEach((i) => n[stOf(i)]++);
-  const mine = reqs.slice(0, 2);
+  const mine = myReqs().slice(0, 3);
   return `<section class="hero">
     <div class="tx"><span class="tag good">เปิดรับใบเบิก 08:30–16:00</span>
       <h1 style="margin-top:14px">เบิกพัสดุ<span>ง่ายใน 3 ขั้นตอน</span></h1>
       <p>เห็นสต็อกจริงก่อนเบิก ไม่ต้องกรอกกระดาษ ได้ใบเบิก PDF ทันที</p>
-      <div class="cta"><a class="btn pri lg" href="#request">เริ่มเบิกพัสดุ</a><a class="btn lg" href="#items">ดูพัสดุคงเหลือ</a></div></div>
+      <form class="hsearch" data-act="hsearch"><label class="search">${ic('search')}<input id="hq" placeholder="พิมพ์ชื่อพัสดุ เช่น ถุงมือ, Foley" aria-label="ค้นหาพัสดุที่จะเบิก" enterkeyhint="search"></label><button class="btn pri lg" type="submit">เริ่มเบิก</button></form>
+      <p class="sm" style="margin-top:12px">หรือ <a href="#items">ดูพัสดุคงเหลือทั้งหมด</a></p></div>
     <div class="art" aria-hidden="true"><img class="f" src="${IMG('glove')}" alt="" style="left:6%;top:14%;transform:rotate(-12deg)"><img class="f" src="${IMG('mask')}" alt="" style="right:6%;top:8%;width:96px"><img class="big" src="${IMG('hero')}" alt=""></div>
   </section>
-  <div class="grid g3 sec keep">
-    <div class="card kpi"><img src="${IMG('box')}" alt=""><div><div class="v">${n.good}</div><div class="l">รายการพร้อมเบิก</div></div></div>
-    <div class="card kpi"><img src="${IMG('bottle')}" alt=""><div><div class="v" style="color:var(--warnf)">${n.warn}</div><div class="l">ใกล้หมด เบิกได้แต่เหลือน้อย</div></div></div>
-    <div class="card kpi"><img src="${IMG('tape')}" alt=""><div><div class="v" style="color:var(--badf)">${n.bad}</div><div class="l">หมดชั่วคราว ต้องโทรถามก่อน</div></div></div>
-  </div>
-  <div class="sec"><div class="row"><h2>เบิกอย่างไร</h2><span class="sp"></span><button class="link" data-m="tour">ดูแบบสไลด์ ›</button></div>
-    <div class="steps3">${[['เลือกพัสดุ', 'กด + ตามจำนวนที่ต้องการ ไม่เกินสต็อก'], ['กรอกชื่อและหน่วยงาน', 'ระบบใส่ชื่อผู้อนุมัติให้เอง'], ['ส่งและบันทึก PDF', 'เจ้าหน้าที่ได้รับแจ้งเตือนทันที']].map(([t, d], i) => `<div class="card"><span class="n">${i + 1}</span><div><h3>${t}</h3><p class="mut sm">${d}</p></div></div>`).join('')}</div></div>
+  <div class="grid g3 sec keep">${[['good', 'box', 'รายการพร้อมเบิก', 'var(--ink)'], ['warn', 'bottle', 'ใกล้หมด เบิกได้แต่เหลือน้อย', 'var(--warnf)'], ['bad', 'tape', 'หมดชั่วคราว ต้องโทรถามก่อน', 'var(--badf)']].map(([k, im, l, c]) => `<a class="card kpi lnk" href="#items" data-act="if" data-a="${k}"><img src="${IMG(im)}" alt=""><div><div class="v" style="color:${c}">${n[k]}</div><div class="l">${l}</div></div></a>`).join('')}</div>
   <div class="grid g2 sec">
-    <div class="card p0"><div class="row" style="padding:18px 20px 8px"><h3>ใบเบิกในเครื่องนี้</h3><span class="sp"></span><span class="sample">ข้อมูลตัวอย่าง</span></div>
-      <div class="list">${mine.map((r) => `<button class="li" data-m="success" data-a="${r.no}"><span class="dept d-${r.dept}">${r.dept}</span><span class="m"><b>${r.no} · ${r.lines.length} รายการ</b><small>${r.at}</small></span><span class="tag ${r.paid ? 'good' : 'warn'}">${r.paid ? 'รับของแล้ว' : 'รอจัดของ'}</span></button>`).join('')}</div></div>
-    <div class="card contact"><img src="${IMG('bell')}" alt=""><div class="sp"><h3>ของหมดหรือไม่แน่ใจ</h3><p class="mut sm">ติดต่องานพัสดุก่อนเบิก โทร ${D.phone}</p></div><div class="row"><a class="btn" href="tel:0817345983">${ic('phone')}โทร ${D.phone}</a><button class="btn" data-save="เปิด LINE งานพัสดุ (ตัวอย่าง)">${ic('chat')}LINE</button></div></div>
-  </div>`;
+    <div class="card p0"><div class="row" style="padding:18px 20px 8px"><h3>ใบเบิกของฉัน</h3><span class="sp"></span><a class="link" href="#mine">ดูทั้งหมด ›</a></div>
+      <div class="list">${mine.length ? mine.map((r) => `<div class="li" style="cursor:default"><span class="dept d-${r.dept}">${r.dept}</span><button class="m bare" data-m="myReq" data-a="${r.no}"><b>${r.no} · ${r.lines.length} รายการ</b><small>${r.at}</small></button>${stTag(r)}<button class="btn sm" data-act="repeat" data-a="${r.no}">เบิกซ้ำ</button></div>`).join('') : `<div class="empty sm">ยังไม่มีใบเบิกจากเครื่องนี้</div>`}</div></div>
+    <div class="card"><div class="row"><h3 class="sp">เบิกอย่างไร</h3><button class="link" data-m="tour">ดูแบบสไลด์ ›</button></div>
+      <ol class="how">${[['เลือกพัสดุ', 'กด + หรือพิมพ์จำนวน ไม่เกินสต็อก'], ['กรอกชื่อและหน่วยงาน', 'ระบบใส่ผู้อนุมัติให้ และจำชื่อไว้ครั้งต่อไป'], ['ส่งและบันทึก PDF', 'ติดตามสถานะได้ที่ ใบเบิกของฉัน']].map(([t, d]) => `<li><b>${t}</b><span class="mut sm">${d}</span></li>`).join('')}</ol></div>
+  </div>
+  <div class="card contact sec"><img src="${IMG('bell')}" alt=""><div class="sp"><h3>ของหมดหรือไม่แน่ใจ</h3><p class="mut sm">ติดต่องานพัสดุก่อนเบิก จันทร์–ศุกร์ 08:30–16:30</p></div><div class="row"><a class="btn" href="tel:0817345983">${ic('phone')}โทร ${D.phone}</a><button class="btn" data-save="เปิด LINE งานพัสดุ (ตัวอย่าง)">${ic('chat')}LINE</button></div></div>`;
+}
+const myReqs = () => reqs.filter((r) => r.mine);
+const stTag = (r) => (r.paid ? '<span class="tag good">รับของแล้ว</span>' : '<span class="tag warn">กำลังจัดของ</span>');
+const tline = (r) => `<div class="tl"><div class="dn">ส่งแล้ว<br><span class="mut2">${r.at.slice(-5)}</span></div><div class="${r.paid ? 'dn' : 'on'}">กำลังจัดของ<br><span class="mut2">งานพัสดุ</span></div><div class="${r.paid ? 'dn' : ''}">รับของแล้ว<br><span class="mut2">${r.paid ? 'ที่คลัง' : 'รอ'}</span></div></div>`;
+
+function pMine() {
+  const mine = myReqs();
+  return `${pageHead('ใบเบิกของฉัน', 'ใบเบิกที่ส่งจากเครื่องนี้ ดูสถานะ บันทึก PDF อีกครั้ง หรือเบิกซ้ำรายการเดิม', `<a class="btn pri" href="#request">${ic('plus')}เบิกใหม่</a>`)}
+  ${mine.length ? `<div class="grid g2">${mine.map((r) => `<div class="card"><div class="row"><span class="dept d-${r.dept}">${r.dept}</span><div class="sp"><h3>${r.no}</h3><p class="xs mut2">${r.at} · ${esc(r.who)}</p></div>${stTag(r)}</div>
+    <div class="thumbs">${r.lines.slice(0, 4).map(([c, q]) => `<span title="${esc(byCode[c].name)}"><img src="${IMG(byCode[c].img)}" alt=""><b>${q}</b></span>`).join('')}${r.lines.length > 4 ? `<span class="more">+${r.lines.length - 4}</span>` : ''}<span class="sm mut sp" style="align-self:center">${r.lines.length} รายการ · ${fmt(r.lines.reduce((a, l) => a + l[1], 0))} หน่วย</span></div>
+    ${tline(r)}
+    <div class="row" style="margin-top:16px"><button class="btn sm" data-m="myReq" data-a="${r.no}">รายละเอียด</button><button class="btn sm" data-save="บันทึก ใบเบิก-${r.no.replace('/', '-')}.pdf แล้ว (ตัวอย่าง)">${ic('dl')}PDF</button><span class="sp"></span><button class="btn sm pri" data-act="repeat" data-a="${r.no}">เบิกซ้ำ</button></div></div>`).join('')}</div>`
+    : `<div class="card empty"><img src="${IMG('clipboard')}" alt=""><h3>ยังไม่มีใบเบิกจากเครื่องนี้</h3><p class="mut sm" style="margin:6px 0 16px">ใบเบิกที่ส่งแล้วจะแสดงที่นี่ พร้อมสถานะการจัดของ</p><a class="btn pri" href="#request">เริ่มเบิกพัสดุ</a></div>`}
+  <p class="sample" style="margin-top:12px">รายการเก็บในเครื่องนี้เท่านั้น ถ้าเปลี่ยนเครื่องหรือล้างเบราว์เซอร์ ขอดูใบเบิกได้จากเจ้าหน้าที่พัสดุ · ข้อมูลตัวอย่าง</p>`;
 }
 
+const THAI = /^[\u0E00-\u0E7F\s.]+$/;
+function check() {
+  const f = S.form, e = {};
+  if (!f.fn.trim()) e.fn = 'กรอกชื่อ'; else if (!THAI.test(f.fn.trim())) e.fn = 'ใช้ตัวอักษรภาษาไทย';
+  if (!f.ln.trim()) e.ln = 'กรอกนามสกุล'; else if (!THAI.test(f.ln.trim())) e.ln = 'ใช้ตัวอักษรภาษาไทย';
+  return e;
+}
+const stepNow = () => (!cartN() ? 1 : Object.keys(check()).length ? 2 : 3);
 function pRequest() {
-  return `${pageHead('เลือกพัสดุ', 'กด + เพื่อใส่ของลงใบเบิก จำนวนจะไม่เกินสต็อกที่มี', `<div class="seg" aria-label="ขั้นตอน"><button class="on">1 เลือกพัสดุ</button><button>2 กรอกชื่อ</button><button>3 ส่งใบเบิก</button></div>`)}
+  return `${pageHead('เลือกพัสดุ', 'กด + หรือพิมพ์จำนวน ระบบไม่ให้เกินสต็อกที่มี', `<ol class="steps" id="steps" aria-label="ขั้นตอน"></ol>`)}
   <div class="req"><div>
-    <div class="tools"><label class="search">${ic('search')}<input id="rq" placeholder="ค้นหาชื่อหรือรหัส เช่น Foley, ถุงมือ" value="${esc(S.rq)}" aria-label="ค้นหาพัสดุ"></label>
+    <div class="tools"><label class="search">${ic('search')}<input id="rq" type="search" placeholder="ค้นหาชื่อหรือรหัส เช่น Foley, ถุงมือ" value="${esc(S.rq)}" aria-label="ค้นหาพัสดุ"></label>
       <div class="seg" id="rfseg"></div></div>
+    <div class="chips cats" id="rcat"></div>
+    <div id="freq"></div>
     <div class="items" id="ritems"></div></div>
-    <aside class="slip card" id="slip"></aside></div>
+    <aside class="slip card" id="slip" aria-label="ใบเบิก"></aside></div>
   <div class="mbar" id="mbar"></div>`;
 }
 after.request = () => { drawReq(); $('#rq').addEventListener('input', (e) => { S.rq = e.target.value; drawItems(); }); };
 const cartN = () => Object.keys(S.cart).length;
 const cartQ = () => Object.values(S.cart).reduce((a, b) => a + b, 0);
 function drawReq() { drawItems(); drawSlip(); }
+const stepper = (c, q, max, sm) => `<div class="step${sm ? ' sm' : ''}"><button data-act="dec" data-a="${c}" aria-label="ลดจำนวน">−</button><input class="qin" type="number" inputmode="numeric" min="0" max="${max}" value="${q}" data-q="${c}" aria-label="จำนวน ${esc(byCode[c].name)}"><button data-act="inc" data-a="${c}" aria-label="เพิ่มจำนวน" ${q >= max ? 'disabled' : ''}>+</button></div>`;
+function freqFor(d) {
+  const cnt = {}; reqs.filter((r) => r.dept === d).forEach((r) => r.lines.forEach(([c]) => (cnt[c] = (cnt[c] || 0) + 1)));
+  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+  return [...new Set([...top, 'NSO-240', 'NSO-262', 'NSO-089', 'NSO-208'])].filter((c) => byCode[c].qty > 0).slice(0, 4);
+}
 function drawItems() {
   $('#rfseg').innerHTML = [['all', 'ทั้งหมด'], ['has', 'มีของ'], ['pick', `เลือกแล้ว (${cartN()})`]].map(([v, t]) => `<button class="${S.rf === v ? 'on' : ''}" data-act="rf" data-a="${v}">${t}</button>`).join('');
+  $('#rcat').innerHTML = ['ทั้งหมด', ...D.cats].map((c) => `<button class="${S.rc === c ? 'on' : ''}" data-act="rc" data-a="${c}">${c}</button>`).join('');
+  const fq = freqFor(S.form.dept);
+  $('#freq').innerHTML = !S.rq && S.rf === 'all' && S.rc === 'ทั้งหมด' ? `<div class="freq"><p class="sm b">${S.form.dept} เบิกบ่อย <span class="mut2" style="font-weight:400">· กดเพื่อเพิ่มทีละ 1</span></p><div class="frow">${fq.map((c) => `<button data-act="inc" data-a="${c}"><img src="${IMG(byCode[c].img)}" alt=""><span>${esc(byCode[c].name)}</span>${S.cart[c] ? `<b class="cnt">${S.cart[c]}</b>` : `<i>${ic('plus')}</i>`}</button>`).join('')}</div></div>` : '';
   const q = S.rq.trim().toLowerCase();
-  const list = items.filter((i) => (!q || (i.name + i.code).toLowerCase().includes(q)) && (S.rf !== 'has' || i.qty > 0) && (S.rf !== 'pick' || S.cart[i.code]));
+  const list = items.filter((i) => (!q || (i.name + i.code).toLowerCase().includes(q)) && (S.rf !== 'has' || i.qty > 0) && (S.rf !== 'pick' || S.cart[i.code]) && (S.rc === 'ทั้งหมด' || i.cat === S.rc));
   $('#ritems').innerHTML = list.length ? list.map((i) => {
     const s = stOf(i), c = S.cart[i.code];
-    const ft = c ? `<div class="row" style="justify-content:space-between"><div class="step"><button data-act="dec" data-a="${i.code}" aria-label="ลด">−</button><b>${c}</b><button data-act="inc" data-a="${i.code}" aria-label="เพิ่ม">+</button></div><span class="xs mut2">${esc(i.unit)}</span></div>`
-      : i.qty === 0 ? `<button class="btn full" data-m="callus" data-a="${i.code}">หมดชั่วคราว · ติดต่อ</button>` : `<button class="btn pri full" data-act="inc" data-a="${i.code}">${ic('plus')}เพิ่มลงใบเบิก</button>`;
-    return `<div class="it${c ? ' pk' : ''}"><div class="pic"><img src="${IMG(i.img)}" alt=""><span class="tag ${s}">${stTx[s]}</span></div><span class="code">${i.code}</span><h4>${esc(i.name)}</h4><p class="q">คงเหลือ ${fmt(i.qty)} ${i.unit}</p><div class="ft">${ft}</div></div>`;
-  }).join('') : `<div class="card empty" style="grid-column:1/-1"><img src="${IMG('box')}" alt=""><p>ไม่พบพัสดุที่ค้นหา ลองพิมพ์ชื่อสั้นลง หรือรหัส NSO</p></div>`;
+    const ft = c ? `<div class="row" style="justify-content:space-between">${stepper(i.code, c, i.qty)}<span class="xs ${c >= i.qty ? 'b' : 'mut2'}" style="${c >= i.qty ? 'color:var(--warnf)' : ''}">${c >= i.qty ? 'สูงสุดแล้ว' : esc(i.unit)}</span></div>`
+      : i.qty === 0 ? `<button class="btn full" data-m="callus" data-a="${i.code}">${ic('phone')}หมด · ติดต่อเจ้าหน้าที่</button>` : `<button class="btn pri full" data-act="inc" data-a="${i.code}">${ic('plus')}เพิ่มลงใบเบิก</button>`;
+    return `<div class="it${c ? ' pk' : ''}${i.qty === 0 ? ' out' : ''}"><div class="pic"><img src="${IMG(i.img)}" alt=""><span class="tag ${s}">${stTx[s]}</span></div><span class="code">${i.code}</span><h4>${esc(i.name)}</h4><p class="q">คงเหลือ <b>${fmt(i.qty)}</b> ${i.unit}${s === 'warn' ? ' · เหลือน้อย' : ''}</p><div class="ft">${ft}</div></div>`;
+  }).join('') : `<div class="card empty" style="grid-column:1/-1"><img src="${IMG('box')}" alt=""><p>ไม่พบ "${esc(S.rq)}" ลองพิมพ์สั้นลง หรือค้นด้วยรหัส NSO</p><button class="btn" data-act="clearq" style="margin-top:12px">ล้างการค้นหา</button></div>`;
 }
+function slipHTML(p) {
+  const ln = Object.entries(S.cart), f = S.form, e = S.err || {};
+  const field = (k, l, ac) => `<label class="fl">${l}<input class="in${e[k] ? ' bad' : ''}" id="${p}${k}" data-f="${k}" value="${esc(f[k])}" autocomplete="${ac}" aria-invalid="${!!e[k]}" ${e[k] ? `aria-describedby="${p}${k}e"` : ''}>${e[k] ? `<span class="err" id="${p}${k}e">${e[k]}</span>` : ''}</label>`;
+  return `<div class="row">${p ? '' : '<h2>ใบเบิก</h2>'}<span class="cnt">${ln.length} รายการ · ${fmt(cartQ())} หน่วย</span><span class="sp"></span>${ln.length ? `<button class="link" data-act="clearCart">ล้างทั้งหมด</button>` : ''}</div>
+  <div class="lines">${ln.length ? ln.map(([c, q]) => `<div class="ln"><img src="${IMG(byCode[c].img)}" alt=""><span class="m">${esc(byCode[c].name)}<small>${q >= byCode[c].qty ? 'สูงสุดตามสต็อก' : `คงเหลือ ${fmt(byCode[c].qty)} ${byCode[c].unit}`}</small></span>${stepper(c, q, byCode[c].qty, 1)}<button class="rm" data-act="rm" data-a="${c}" aria-label="เอา ${esc(byCode[c].name)} ออก">${ic('x')}</button></div>`).join('') : `<div class="empty" style="padding:18px 0"><img src="${IMG('clipboard')}" alt="" style="width:80px"><p class="sm">ยังไม่ได้เลือกรายการ<br>กด + ที่พัสดุเพื่อเพิ่ม</p></div>`}</div>
+  <div class="f"><div class="f2">${field('fn', 'ชื่อ', 'given-name')}${field('ln', 'นามสกุล', 'family-name')}</div>
+  <label class="fl">หน่วยงาน<select class="in" id="${p}dept" data-f="dept">${D.depts.map(([d, n]) => `<option value="${d}" ${d === f.dept ? 'selected' : ''}>${d} · ${n}</option>`).join('')}</select></label>
+  <div class="note" style="align-items:center"><span class="dept d-${f.dept}" style="width:38px;height:38px;font-size:12px">${f.dept}</span><span class="sp sm"><span class="mut2 xs">ผู้อนุมัติ ใส่ให้อัตโนมัติ</span><br><b>${head(f.dept)}</b></span></div>
+  <label class="fl">หมายเหตุ <small>ถ้ามี เช่น ใช้เวรบ่าย</small><input class="in" id="${p}note" data-f="note" value="${esc(f.note)}"></label>
+  <label class="rem"><input type="checkbox" class="chk" id="${p}rem" data-f="rem" ${f.rem ? 'checked' : ''}>จำชื่อและหน่วยงานไว้ในเครื่องนี้</label>
+  <button class="btn pri lg full" data-act="review">${ln.length ? 'ตรวจและยืนยันใบเบิก' : 'เลือกพัสดุก่อน'}</button>
+  <p class="xs mut2" style="text-align:center">ตรวจรายการอีกครั้งก่อนส่ง · บันทึกเป็น PDF ได้หลังส่ง</p></div>`;
+}
+function drawSteps() { const st = $('#steps'); if (st) { const n = stepNow(); st.innerHTML = ['เลือกพัสดุ', 'กรอกชื่อ', 'ส่งใบเบิก'].map((t, i) => `<li class="${i + 1 < n ? 'dn' : i + 1 === n ? 'on' : ''}" ${i + 1 === n ? 'aria-current="step"' : ''}><i>${i + 1 < n ? ic('check') : i + 1}</i>${t}</li>`).join(''); } }
 function drawSlip() {
-  const ln = Object.entries(S.cart);
-  const f = S.form;
-  $('#slip').innerHTML = `<div class="row"><h2>ใบเบิก</h2><span class="sp"></span><span class="cnt">${ln.length} รายการ · ${fmt(cartQ())} หน่วย</span></div>
-  <div style="margin:10px 0 14px">${ln.length ? ln.map(([c, q]) => `<div class="ln"><img src="${IMG(byCode[c].img)}" alt=""><span class="m">${esc(byCode[c].name)}</span><span class="cnt">${q} ${byCode[c].unit}</span></div>`).join('') : `<div class="empty" style="padding:18px 0"><img src="${IMG('clipboard')}" alt="" style="width:80px"><p class="sm">ยังไม่ได้เลือกรายการ</p></div>`}</div>
-  <div class="f"><div class="f2"><label class="fl">ชื่อ<input class="in" id="fn" data-f="fn" value="${esc(f.fn)}" autocomplete="given-name"></label><label class="fl">นามสกุล<input class="in" id="ln" data-f="ln" value="${esc(f.ln)}" autocomplete="family-name"></label></div>
-  <label class="fl">หน่วยงาน<select class="in" id="dept" data-f="dept">${D.depts.map(([d, n]) => `<option value="${d}" ${d === f.dept ? 'selected' : ''}>${d} · ${n}</option>`).join('')}</select></label>
-  <div class="note" style="align-items:center"><span class="dept d-${f.dept}" style="width:38px;height:38px;font-size:12px">${f.dept}</span><span class="sp sm"><span class="mut2 xs">ผู้อนุมัติ (ใส่ให้อัตโนมัติ)</span><br><b>${head(f.dept)}</b></span><span class="tag good">อัตโนมัติ</span></div>
-  <label class="fl">หมายเหตุ <small>(ถ้ามี)</small><input class="in" id="note" data-f="note" value="${esc(f.note)}"></label>
-  <button class="btn pri lg full" data-act="review" ${ln.length ? '' : 'disabled'}>ตรวจและยืนยันใบเบิก</button>
-  <p class="xs mut2" style="text-align:center">ชื่อ–นามสกุลต้องเป็นภาษาไทย · บันทึกเป็น PDF ได้หลังส่ง</p></div>`;
-  $('#mbar').innerHTML = `<span class="sp"><b>${ln.length} รายการ</b> · ${fmt(cartQ())} หน่วย</span><button class="btn pri" data-act="toSlip">ไปที่ใบเบิก</button>`;
+  drawSteps();
+  const sl = $('#slip'); if (sl) sl.innerHTML = slipHTML('');
+  const mb = curM?.[0] === 'slip' && $('#ov .bd'); if (mb) mb.innerHTML = slipHTML('m');
+  const bar = $('#mbar'); if (bar) bar.innerHTML = cartN() ? `<span class="thumbs sm">${Object.keys(S.cart).slice(0, 3).map((c) => `<img src="${IMG(byCode[c].img)}" alt="">`).join('')}</span><span class="sp"><b>${cartN()} รายการ</b> · ${fmt(cartQ())} หน่วย</span><button class="btn pri" data-m="slip">ดูใบเบิก</button>` : `<span class="sp">ยังไม่ได้เลือกพัสดุ</span>`;
 }
 
 function pItems() {
@@ -298,6 +336,7 @@ const PAGES = [
   ['home', 'หน้าแรก', 'ทุกคน', 'ทางเข้าเบิก สรุปสต็อก ใบเบิกในเครื่องนี้ ติดต่องานพัสดุ'],
   ['request', 'เบิกพัสดุ', 'ทุกคน', 'ค้นหา เลือกจำนวน กรอกชื่อ ส่งใบเบิก'],
   ['items', 'พัสดุคงเหลือ', 'ทุกคน', 'ดูยอด กรองใกล้หมด/หมด · เจ้าหน้าที่จัดการสต็อกจากหน้านี้'],
+  ['mine', 'ใบเบิกของฉัน', 'ทุกคน', 'สถานะใบเบิกจากเครื่องนี้ บันทึก PDF อีกครั้ง เบิกซ้ำ'],
   ['help', 'วิธีใช้งาน', 'ทุกคน', 'ขั้นตอน คำถามที่พบบ่อย ติดต่อ'],
   ['dashboard', 'ภาพรวม', 'เจ้าหน้าที่', 'งานวันนี้ ใบเบิกรอจ่าย กราฟ ของต้องสั่ง'],
   ['users', 'สถิติผู้ใช้งาน', 'เจ้าหน้าที่', 'ผู้เบิก ช่วงเวลา หน่วยงาน'],
@@ -312,14 +351,15 @@ const PAGES = [
   ['sheet', 'ตั้งค่า · Google Sheet', 'เจ้าหน้าที่', 'การเชื่อมต่อ แท็บในชีต LINE OA']
 ];
 const POPS = [
-  ['ทุกคน', [['tour', 'วิธีใช้งานแบบสไลด์'], ['login', 'เข้าสู่ระบบเจ้าหน้าที่ (PIN)'], ['menu', 'เมนูบนมือถือ'], ['callus', 'ของหมด · ติดต่อก่อนเบิก', 'NSO-011'], ['confirmReq', 'ตรวจใบเบิกก่อนส่ง'], ['success', 'ส่งใบเบิกสำเร็จ + PDF', '2569/0151'], ['item', 'รายละเอียดพัสดุ', 'NSO-240']]],
+  ['ทุกคน', [['tour', 'วิธีใช้งานแบบสไลด์'], ['login', 'เข้าสู่ระบบเจ้าหน้าที่ (PIN)'], ['menu', 'เมนูบนมือถือ'], ['callus', 'ของหมด · ติดต่อก่อนเบิก', 'NSO-011'], ['slip', 'ใบเบิกบนมือถือ'], ['confirmReq', 'ตรวจใบเบิกก่อนส่ง'], ['success', 'ส่งใบเบิกสำเร็จ + PDF', '2569/0151'], ['item', 'รายละเอียดพัสดุ', 'NSO-240'], ['myReq', 'ใบเบิกของฉัน · สถานะ', '2569/0151'], ['askFix', 'ขอแก้ไข / ยกเลิกใบเบิก', '2569/0151']]],
   ['สต็อก', [['itemEdit', 'เพิ่ม / แก้ไขข้อมูลพัสดุ', 'NSO-240'], ['pack', 'ขนาดบรรจุ', 'NSO-240'], ['balance', 'แก้ยอดคงเหลือ'], ['stock', 'รับเข้า / ตรวจนับ / ตัดชำรุด', 'NSO-240'], ['batch', 'รับพัสดุเข้าตามใบส่งของ'], ['near', 'เตือนรับซ้ำใกล้วันเดิม'], ['backdate', 'เพิ่มประวัติย้อนหลัง', 'NSO-240'], ['lot', 'แก้ไขล็อตที่รับเข้า', 'NSO-262']]],
   ['ใบเบิก', [['notes', 'การแจ้งเตือน'], ['reqDetail', 'รายละเอียดใบเบิก + จ่ายของ', '2569/0150'], ['reqEdit', 'แก้ไขใบเบิก', '2569/0150'], ['merge', 'รวมใบเบิก'], ['cancelReq', 'ยกเลิกใบเบิก', '2569/0149']]],
   ['รายงานและงบ', [['repSummary', 'สรุปรายงาน (PDF)'], ['repAnnual', 'รายงานบัญชีวัสดุประจำปี'], ['repValue', 'สรุปมูลค่ารับเข้า–จ่ายออก'], ['repStock', 'รายงานพัสดุคงเหลือ'], ['budDept', 'งบประมาณแผนก', 'OR'], ['budSet', 'ตั้งงบประมาณ'], ['budAdj', 'เพิ่ม / ลดงบ', 'ICU'], ['deptStats', 'สถิติแผนก', 'ICU']]],
   ['บริษัทและตั้งค่า', [['supDetail', 'รายละเอียดบริษัท', '0'], ['supEdit', 'เพิ่ม / แก้ไขบริษัท', '0'], ['realNo', 'ใส่เลขใบส่งของจริง', 'ชค-2569/005'], ['optEdit', 'แก้ไขหน่วยงาน', 'dept|ICU'], ['staffEdit', 'บัญชีเจ้าหน้าที่', '0'], ['clearDemo', 'ล้างข้อมูลทดลอง'], ['logout', 'ออกจากระบบ']]]
 ];
 const FLOWS = [
-  ['เบิกพัสดุ', 'ผู้ใช้', [['เปิดหน้าแรก', 'go', 'home'], ['เลือกพัสดุ', 'go', 'request'], ['กรอกชื่อ หน่วยงาน', 'go', 'request'], ['ตรวจใบเบิก', 'm', 'confirmReq'], ['สำเร็จ · บันทึก PDF', 'm', 'success|2569/0151']]],
+  ['เบิกพัสดุ', 'ผู้ใช้', [['ค้นหาจากหน้าแรก', 'go', 'home'], ['เลือกพัสดุ / เบิกบ่อย', 'go', 'request'], ['กรอกชื่อ (จำไว้ให้)', 'm', 'slip'], ['ตรวจใบเบิก', 'm', 'confirmReq'], ['สำเร็จ · บันทึก PDF', 'm', 'success|2569/0151'], ['ติดตามสถานะ', 'go', 'mine']]],
+  ['เบิกซ้ำรายการเดิม', 'ผู้ใช้', [['ใบเบิกของฉัน', 'go', 'mine'], ['ดูใบเดิม', 'm', 'myReq|2569/0148'], ['กดเบิกซ้ำ · ปรับจำนวน', 'go', 'request'], ['ตรวจและส่ง', 'm', 'confirmReq']]],
   ['จ่ายของตามใบเบิก', 'เจ้าหน้าที่', [['ได้รับแจ้งเตือน', 'm', 'notes'], ['ดูใบเบิกรอจ่าย', 'go', 'requests'], ['เปิดใบเบิก ตรวจของ', 'm', 'reqDetail|2569/0150'], ['กดจ่ายของ · ตัดสต็อกและงบ', 'm', 'reqDetail|2569/0150']]],
   ['รับพัสดุเข้าตามใบส่งของ', 'เจ้าหน้าที่', [['เลือกบริษัท', 'go', 'suppliers'], ['กรอกเลขใบส่งของ วันที่', 'm', 'batch'], ['ใส่จำนวน ราคา วันหมดอายุ', 'm', 'batch'], ['เตือนถ้ารับซ้ำ', 'm', 'near'], ['บันทึก · ยอดเพิ่ม', 'go', 'movements']]],
   ['ของมาก่อนเลขใบส่งของ', 'เจ้าหน้าที่', [['รับด้วยใบชั่วคราว', 'm', 'batch|temp'], ['ระบบตั้งเลข ชค-', 'go', 'tempdn'], ['บริษัทส่งเลขจริง', 'm', 'realNo|ชค-2569/005'], ['รายงานใช้เลขจริง', 'go', 'reports']]],
@@ -349,9 +389,12 @@ const M = {
   menu: () => ({ t: 'เมนู', w: 'sm', b: `<div class="list">${(S.staff ? [...STAFF, ['users', 'สถิติผู้ใช้งาน'], ['board', 'Live board'], ['movements', 'ความเคลื่อนไหวสต็อก'], ['budget', 'งบประมาณแผนก'], ['tempdn', 'ใบส่งของชั่วคราว'], ['sheet', 'Google Sheet'], ['help', 'วิธีใช้งาน']] : PUB).map(([r, t]) => `<a class="li" href="#${r}" data-close style="text-decoration:none;color:inherit"><span class="m"><b>${t}</b></span>›</a>`).join('')}<a class="li" href="#map" data-close style="text-decoration:none;color:inherit"><span class="m"><b>ทุกหน้าจอและป๊อปอัป</b></span>›</a></div>`, f: S.staff ? `<button class="btn dang full" data-m="logout">${ic('out')}ออกจากระบบ</button>` : `<button class="btn ink full" data-m="login">${ic('lock')}เข้าสู่ระบบเจ้าหน้าที่</button>` }),
   callus: (c) => ({ t: 'ของหมดชั่วคราว', w: 'sm', b: `<div class="ok"><img src="${IMG(byCode[c || 'NSO-011'].img)}" alt="" style="width:110px"><h3 style="margin-top:8px">${esc(byCode[c || 'NSO-011'].name)}</h3><p class="mut" style="margin-top:6px">คงเหลือ 0 ติดต่องานพัสดุเพื่อสอบถามของเข้าหรือของทดแทนก่อนเบิก</p></div>`, f: `<button class="btn" data-close>ปิด</button><a class="btn pri" href="tel:0817345983">${ic('phone')}โทร ${D.phone}</a>` }),
   confirmReq: () => { const ln = Object.entries(S.cart).length ? Object.entries(S.cart) : [['NSO-240', 2], ['NSO-208', 10]]; const f = S.form; return { t: 'ตรวจใบเบิกก่อนส่ง', k: 'ขั้นที่ 3 จาก 3', b: `<div class="note" style="margin-bottom:10px"><span class="dept d-${f.dept}">${f.dept}</span><span><b>${esc((f.fn + ' ' + f.ln).trim() || 'สมหญิง ใจงาม')}</b><br><span class="sm mut">${deptName(f.dept)} · ผู้อนุมัติ ${head(f.dept)}</span></span></div>${ln.map(([c, q]) => line(c, q)).join('')}${f.note ? `<p class="sm mut">หมายเหตุ: ${esc(f.note)}</p>` : ''}`, f: `<button class="btn" data-close>กลับไปแก้</button><button class="btn pri" data-act="submit">ยืนยันส่งใบเบิก</button>` }; },
-  success: (no) => { const r = reqBy(no) || reqs[0]; return { t: '', w: 'sm', b: `<div class="ok"><div class="ck"><svg viewBox="0 0 64 64"><path d="M16 33.5l11 11L49 21"/></svg></div><h2>เบิกพัสดุเรียบร้อย</h2><div class="doc"><span class="sm mut">เลขที่เอกสาร</span><b>${r.no}</b></div><p class="sm mut" style="margin-top:8px">${r.lines.length} รายการ · เจ้าหน้าที่ได้รับแจ้งเตือนแล้ว</p><div class="tl"><div class="dn">ส่งแล้ว<br><span class="mut2">${r.at.slice(-5)}</span></div><div class="${r.paid ? 'dn' : 'on'}">กำลังจัดของ<br><span class="mut2">งานพัสดุ</span></div><div class="${r.paid ? 'dn' : ''}">รับของ<br><span class="mut2">ที่หน่วยงาน</span></div></div></div>`, f: `<button class="btn full" data-close>กลับหน้าแรก</button><button class="btn pri full" data-save="บันทึก ใบเบิก-${r.no.replace('/', '-')}.pdf แล้ว (ตัวอย่าง)">${ic('dl')}บันทึกเป็น PDF</button>` }; },
+  slip: () => ({ t: 'ใบเบิก', k: `${cartN()} รายการ · ${fmt(cartQ())} หน่วย`, b: slipHTML('m') }),
+  myReq: (no) => { const r = reqBy(no) || myReqs()[0]; return { t: `ใบเบิก ${r.no}`, k: `${r.at} · ${r.dept}`, b: `<div class="row">${stTag(r)}<span class="sm mut">${esc(r.who)} · ผู้อนุมัติ ${head(r.dept)}</span></div>${tline(r)}<div style="margin-top:14px">${r.lines.map(([c, q]) => line(c, q)).join('')}</div>${r.note ? `<p class="sm mut">หมายเหตุ: ${esc(r.note)}</p>` : ''}`, f: `<button class="btn sm" data-m="askFix" data-a="${r.no}">ขอแก้ไข / ยกเลิก</button><span class="sp"></span><button class="btn" data-save="บันทึก ใบเบิก-${r.no.replace('/', '-')}.pdf แล้ว (ตัวอย่าง)">${ic('dl')}PDF</button><button class="btn pri" data-act="repeat" data-a="${r.no}">เบิกซ้ำ</button>` }; },
+  askFix: (no) => ({ t: 'ขอแก้ไขหรือยกเลิกใบเบิก', w: 'sm', b: `<p>ใบเบิกที่ส่งแล้วแก้ได้โดยเจ้าหน้าที่พัสดุ แจ้งเลขที่ใบเบิก <b>${esc(no || '2569/0151')}</b> และสิ่งที่ต้องการแก้</p><div class="note" style="margin-top:12px">${ic('info')}<span class="sm">ถ้าของยังไม่ถูกจัด เจ้าหน้าที่แก้จำนวนหรือยกเลิกให้ได้ทันที</span></div>`, f: `<button class="btn" data-close>ปิด</button><a class="btn pri" href="tel:0817345983">${ic('phone')}โทร ${D.phone}</a>` }),
+  success: (no) => { const r = reqBy(no) || reqs[0]; return { t: '', w: 'sm', b: `<div class="ok"><div class="ck"><svg viewBox="0 0 64 64"><path d="M16 33.5l11 11L49 21"/></svg></div><h2>เบิกพัสดุเรียบร้อย</h2><div class="doc"><span class="sm mut">เลขที่เอกสาร</span><b>${r.no}</b></div><p class="sm mut" style="margin-top:8px">${r.lines.length} รายการ · เจ้าหน้าที่ได้รับแจ้งเตือนแล้ว</p><div class="tl"><div class="dn">ส่งแล้ว<br><span class="mut2">${r.at.slice(-5)}</span></div><div class="${r.paid ? 'dn' : 'on'}">กำลังจัดของ<br><span class="mut2">งานพัสดุ</span></div><div class="${r.paid ? 'dn' : ''}">รับของ<br><span class="mut2">ที่หน่วยงาน</span></div></div></div>`, f: `<a class="btn full" href="#mine" data-close>ดูใบเบิกของฉัน</a><button class="btn pri full" data-save="บันทึก ใบเบิก-${r.no.replace('/', '-')}.pdf แล้ว (ตัวอย่าง)">${ic('dl')}บันทึกเป็น PDF</button>` }; },
   notes: () => ({ t: 'การแจ้งเตือน', k: '5 รายการใหม่', b: `<div class="grid" style="gap:10px">${D.notes.map(([l, t, d, w]) => `<div class="note ${l === 'info' ? '' : l}">${ic(l === 'bad' ? 'alert' : l === 'warn' ? 'alert' : 'info')}<span class="sp"><b>${t}</b><br><span class="sm">${d}</span></span><span class="xs" style="white-space:nowrap">${w}</span></div>`).join('')}</div>`, f: `<button class="btn" data-save="อ่านทั้งหมดแล้ว">อ่านทั้งหมด</button><a class="btn pri" href="#requests" data-close>ดูใบเบิกรอจ่าย</a>` }),
-  item: (c) => { const i = byCode[c] || items[0], s = stOf(i); return { t: i.name, k: `${i.code} · ${i.cat}`, b: `<div class="row" style="align-items:center"><div class="thumb" style="width:110px;height:110px;border-radius:24px"><img src="${IMG(i.img)}" alt="" style="width:96px;height:96px"></div><div class="sp"><span class="tag ${s}">${stTx[s]}</span><p class="num" style="font-size:40px;margin-top:6px">${fmt(i.qty)} <small class="mut2" style="font-size:16px">${i.unit}</small></p><p class="sm mut">จุดสั่งซื้อ ${fmt(i.min)} · ${baht(i.price)}/${i.unit} · ${i.loc}</p></div></div>
+  item: (c) => { const i = byCode[c] || items[0], s = stOf(i); if (!S.staff) return { t: i.name, k: `${i.code} · ${i.cat}`, w: 'sm', b: `<div class="ok" style="text-align:left"><div class="thumb" style="width:100%;height:170px;border-radius:24px"><img src="${IMG(i.img)}" alt="" style="width:150px;height:150px"></div><div class="row" style="margin-top:14px"><span class="tag ${s}">${stTx[s]}</span><span class="sp"></span><span class="num" style="font-size:30px">${fmt(i.qty)} <small class="mut2" style="font-size:15px">${i.unit}</small></span></div><p class="sm mut" style="margin-top:6px">เก็บที่ ${i.loc} · ยอดอัปเดตเมื่อ 10:48${s === 'bad' ? ` · ของหมด ติดต่อ ${D.phone}` : ''}</p>${S.cart[i.code] ? `<div class="note good" style="margin-top:12px">${ic('check')}<span>อยู่ในใบเบิกแล้ว ${S.cart[i.code]} ${i.unit}</span></div>` : ''}</div>`, f: i.qty ? `<button class="btn" data-close>ปิด</button><a class="btn pri" href="#request" data-close data-act="addc" data-a="${i.code}">${S.cart[i.code] ? 'ไปที่ใบเบิก' : 'เบิกรายการนี้'}</a>` : `<button class="btn" data-close>ปิด</button><a class="btn pri" href="tel:0817345983">${ic('phone')}โทรถาม</a>` }; return { t: i.name, k: `${i.code} · ${i.cat}`, b: `<div class="row" style="align-items:center"><div class="thumb" style="width:110px;height:110px;border-radius:24px"><img src="${IMG(i.img)}" alt="" style="width:96px;height:96px"></div><div class="sp"><span class="tag ${s}">${stTx[s]}</span><p class="num" style="font-size:40px;margin-top:6px">${fmt(i.qty)} <small class="mut2" style="font-size:16px">${i.unit}</small></p><p class="sm mut">จุดสั่งซื้อ ${fmt(i.min)} · ${baht(i.price)}/${i.unit} · ${i.loc}</p></div></div>
       <h3 class="sec" style="margin-top:20px">ล็อตในคลัง</h3><div class="scroll"><table><thead><tr><th>ล็อต</th><th>รับเข้า</th><th>หมดอายุ</th><th class="r">คงเหลือ</th></tr></thead><tbody><tr><td>2412</td><td>16/12/2569</td><td><span class="tag warn">05/01/2570</span></td><td class="r num">${Math.round(i.qty * .4)}</td></tr><tr><td>2410</td><td>02/11/2569</td><td>30/06/2571</td><td class="r num">${i.qty - Math.round(i.qty * .4)}</td></tr></tbody></table></div>
       <h3 style="margin-top:18px">ความเคลื่อนไหวล่าสุด</h3><div class="xs mut" style="margin-top:6px;display:grid;gap:6px"><span>17/12 10:05 · รับเข้า +60 · จันทร์เพ็ญ</span><span>16/12 09:15 · จ่าย ICU −2 · ใบเบิก 2569/0146</span></div>`, f: S.staff ? `<button class="btn sm" data-m="itemEdit" data-a="${i.code}">${ic('edit')}แก้ไข</button><button class="btn sm" data-m="pack" data-a="${i.code}">ขนาดบรรจุ</button><button class="btn sm" data-m="backdate" data-a="${i.code}">ประวัติย้อนหลัง</button><button class="btn sm" data-m="stock" data-a="${i.code}|lost">ตัดชำรุด</button><button class="btn sm" data-m="stock" data-a="${i.code}|adjust">ตรวจนับ</button><button class="btn sm pri" data-m="stock" data-a="${i.code}|receive">รับเข้า</button>` : `<button class="btn" data-close>ปิด</button><a class="btn pri" href="#request" data-close data-act="addc" data-a="${i.code}">เบิกรายการนี้</a>` }; },
   itemEdit: (c) => { const i = byCode[c]; return { t: i ? 'แก้ไขข้อมูลพัสดุ' : 'เพิ่มพัสดุใหม่', k: i ? i.code : 'รหัสถัดไป NSO-302', b: `<div class="f">${fld('ชื่อพัสดุ', inp('ie1', i?.name))}<div class="f2">${fld('หมวดหมู่', sel('ie2', D.cats, i?.cat))}${fld('หน่วยนับ', sel('ie3', D.units, i?.unit))}${fld('จุดสั่งซื้อขั้นต่ำ', inp('ie4', i?.min ?? '', 'number'), 'เตือนเมื่อเหลือเท่านี้')}${fld('ราคาต่อหน่วย (บาท)', inp('ie5', i?.price ?? '', 'number'))}${fld('สถานที่เก็บ', sel('ie6', D.locs, i?.loc))}${fld('ยอดตั้งต้น', inp('ie7', i ? i.qty : 0, 'number'), i ? 'แก้ที่ ตรวจนับ' : '')}</div><label class="toggle"><span>ให้ผู้ใช้เห็นและเบิกได้</span><input type="checkbox" class="sw" id="ie8" checked></label></div>`, f: (i ? `<button class="btn dang" data-m="confirmDel" data-a="${i.code}">ลบ</button><span class="sp"></span>` : '') + foot(i ? 'บันทึกการแก้ไขแล้ว' : 'เพิ่มพัสดุแล้ว') }; },
@@ -402,15 +445,20 @@ function toast(m) { const t = $('#toast'); t.innerHTML = `${ic('check')}<span>${
 // ---------- actions ----------
 const A = {
   rf: (v) => { S.rf = v; drawItems(); },
-  if: (v) => { S.if = v; drawIL(); },
+  if: (v) => { S.if = v; if (route() === 'items') drawIL(); },
+  rc: (v) => { S.rc = v; drawItems(); },
+  clearq: () => { S.rq = ''; $('#rq').value = ''; drawItems(); },
   hf: (v) => { S.hf = v; render(); }, hm: (v) => { S.hm = v; render(); }, mf: (v) => { S.mf = v; render(); }, tf: (v) => { S.tf = v; render(); },
   fy: (v) => { S.fy = Number(v); render(); },
-  inc: (c) => { const i = byCode[c]; S.cart[c] = Math.min((S.cart[c] || 0) + 1, i.qty); drawReq(); },
+  inc: (c) => { const i = byCode[c]; if ((S.cart[c] || 0) >= i.qty) { toast(`เบิกได้สูงสุด ${fmt(i.qty)} ${i.unit} ตามสต็อก`); return; } S.cart[c] = (S.cart[c] || 0) + 1; drawReq(); },
   dec: (c) => { S.cart[c] = (S.cart[c] || 0) - 1; if (S.cart[c] <= 0) delete S.cart[c]; drawReq(); },
+  rm: (c) => { delete S.cart[c]; drawReq(); toast(`เอา ${byCode[c].name} ออกแล้ว`); },
+  clearCart: () => { S.cart = {}; drawReq(); },
+  repeat: (no) => { const r = reqBy(no); const skip = []; S.cart = {}; r.lines.forEach(([c, q]) => { const m = byCode[c].qty; if (!m) skip.push(byCode[c].name); else S.cart[c] = Math.min(q, m); }); S.form.dept = r.dept; closeM(); location.hash = 'request'; toast(skip.length ? `ใส่ ${cartN()} รายการแล้ว · ${skip.join(', ')} หมด` : `ใส่ ${cartN()} รายการจาก ${no} แล้ว ปรับจำนวนได้`); },
   addc: (c) => { if (!S.cart[c] && byCode[c].qty) S.cart[c] = 1; if (route() === 'request') drawReq(); },
   toSlip: () => $('#slip')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-  review: () => openM('confirmReq'),
-  submit: () => { const f = S.form, who = (f.fn + ' ' + f.ln).trim() || 'สมหญิง ใจงาม'; const no = `2569/0${152 + reqs.length - 9}`; const ln = Object.entries(S.cart); reqs.unshift({ no, at: '17/12/2569 10:49', who, dept: f.dept, lines: ln.length ? ln : [['NSO-240', 2]], paid: false, note: f.note, sum: ln.reduce((s, [c, q]) => s + byCode[c].price * q, 0) }); S.cart = {}; openM('success', no); if (route() === 'request') drawReq(); },
+  review: () => { if (!cartN()) { toast('เลือกพัสดุก่อน แล้วค่อยตรวจใบเบิก'); return; } S.err = check(); if (Object.keys(S.err).length) { const inModal = curM?.[0] === 'slip', aside = $('#slip'); if (!inModal && (!aside || !aside.offsetParent)) openM('slip'); drawSlip(); const k = Object.keys(S.err)[0]; (curM?.[0] === 'slip' ? $('#m' + k) : $('#' + k))?.focus(); return; } openM('confirmReq'); },
+  submit: () => { const f = S.form, who = (f.fn + ' ' + f.ln).trim() || 'สมหญิง ใจงาม'; const no = `2569/0${152 + reqs.length - 9}`; const ln = Object.entries(S.cart); reqs.unshift({ no, at: '17/12/2569 10:49', who, dept: f.dept, lines: ln.length ? ln : [['NSO-240', 2]], paid: false, note: f.note, mine: true, sum: ln.reduce((s, [c, q]) => s + byCode[c].price * q, 0) }); try { if (f.rem) localStorage.setItem('ui2-me', JSON.stringify({ fn: f.fn, ln: f.ln, dept: f.dept })); else localStorage.removeItem('ui2-me'); } catch (_) {} S.cart = {}; S.form.note = ''; openM('success', no); if (route() === 'request') drawReq(); },
   pay: (no) => { const r = reqBy(no); if (r) r.paid = true; closeM(); render(); toast(`จ่ายของใบ ${no} แล้ว ตัดสต็อกและงบ ${r?.dept || ''}`); },
   sel: (no, el) => { S.sel = el.checked ? [...S.sel, no] : S.sel.filter((x) => x !== no); render(); },
   clearSel: () => { S.sel = []; render(); },
@@ -433,13 +481,14 @@ document.addEventListener('click', (e) => {
   if (t.dataset.save) { closeM(); toast(t.dataset.save); return; }
   if (t.hasAttribute('data-close') || t.hasAttribute('data-bg')) closeM();
 });
-document.addEventListener('input', (e) => { const f = e.target.dataset?.f; if (f) { S.form[f] = e.target.value; if (f === 'dept') drawSlip(); } });
-document.addEventListener('change', (e) => { if (e.target.dataset?.f === 'dept') { S.form.dept = e.target.value; drawSlip(); } });
+document.addEventListener('input', (e) => { const t = e.target, f = t.dataset?.f; if (!f || f === 'dept') return; S.form[f] = t.type === 'checkbox' ? t.checked : t.value; if (S.err[f] && !check()[f]) { delete S.err[f]; t.classList.remove('bad'); t.removeAttribute('aria-describedby'); t.setAttribute('aria-invalid', 'false'); t.parentNode.querySelector('.err')?.remove(); } drawSteps(); });
+document.addEventListener('change', (e) => { const t = e.target; if (t.dataset?.f === 'dept') { S.form.dept = t.value; drawSlip(); if ($('#ritems')) drawItems(); } if (t.dataset?.q) { const c = t.dataset.q, max = byCode[c].qty; let v = Math.floor(Number(t.value) || 0); if (v > max) toast(`เบิกได้สูงสุด ${fmt(max)} ${byCode[c].unit} ตามสต็อก`); v = Math.max(0, Math.min(v, max)); if (v) S.cart[c] = v; else delete S.cart[c]; drawReq(); } });
+document.addEventListener('submit', (e) => { if (e.target.dataset?.act === 'hsearch') { e.preventDefault(); S.rq = $('#hq').value.trim(); S.rf = 'all'; S.rc = 'ทั้งหมด'; location.hash = 'request'; } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && curM) closeM(); });
 addEventListener('hashchange', () => { closeM(); render(); window.scrollTo(0, 0); });
 
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ staff: S.staff, cart: S.cart, form: S.form }));
-const start = (d) => { if (d && typeof d === 'object') { if ('staff' in d) S.staff = !!d.staff; if (d.cart) S.cart = d.cart; if (d.form) S.form = { ...S.form, ...d.form }; } render(); let seen = false; try { seen = localStorage.getItem('ui2-tour') === '1'; localStorage.setItem('ui2-tour', '1'); } catch (_) { seen = true; } if (!seen && route() === 'home') openM('tour'); };
+const start = (d) => { try { const me = JSON.parse(localStorage.getItem('ui2-me') || 'null'); if (me) S.form = { ...S.form, ...me, rem: true }; } catch (_) {} if (d && typeof d === 'object') { if ('staff' in d) S.staff = !!d.staff; if (d.cart) S.cart = d.cart; if (d.form) S.form = { ...S.form, ...d.form }; } render(); let seen = false; try { seen = localStorage.getItem('ui2-tour') === '1'; localStorage.setItem('ui2-tour', '1'); } catch (_) { seen = true; } if (!seen && route() === 'home') openM('tour'); };
 if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
 }
