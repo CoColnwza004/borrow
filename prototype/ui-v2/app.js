@@ -79,6 +79,70 @@ function nav() {
 const sub = (g) => `<div class="seg subnav" role="tablist">${SUB[g].map(([r, t]) => `<a href="#${r}" class="${r === route() ? 'on' : ''}">${t}${r === 'tempdn' ? ` <span class="c">${D.temps.filter((x) => !x[5]).length}</span>` : ''}</a>`).join('')}</div>`;
 const pageHead = (t, p, act = '', extra = '') => `<div class="head"><div class="t"><h1>${t}</h1>${p ? `<p>${p}</p>` : ''}</div>${act ? `<div class="row">${act}</div>` : ''}</div>${extra}`;
 
+// ---------- motion ----------
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FINE = matchMedia('(hover: hover) and (pointer: fine)').matches;
+if (!RM) document.documentElement.dataset.anim = '1';
+let lastK = null, io = null;
+function decorate(root) {
+  if (RM || !FINE) return;
+  root.querySelectorAll('.kpi, .mapc .card, .g4 > .card, .g3 > .card, .thumbs span, .frow button').forEach((el) => el.classList.add('tilt'));
+}
+function reveal(root) {
+  if (RM) return;
+  const per = new Map();
+  root.querySelectorAll('.head, .subnav, .hero, .dhero, .card, .it, .flow .s, .steps3 > *, .freq, .cats').forEach((el) => {
+    if (el.parentElement.closest('.rv') || !el.getClientRects().length) return;
+    const n = per.get(el.parentElement) || 0; per.set(el.parentElement, n + 1);
+    el.classList.add('rv'); el.style.setProperty('--d', Math.min(n, 8) * 70 + 'ms');
+  });
+  io?.disconnect();
+  if (!('IntersectionObserver' in window)) { root.querySelectorAll('.rv').forEach((el) => { el.classList.add('in'); countUp(el); }); return; }
+  io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); countUp(e.target); io.unobserve(e.target); } }), { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
+  root.querySelectorAll('.rv').forEach((el) => io.observe(el));
+}
+function countUp(root) {
+  if (RM) return;
+  root.querySelectorAll('.kpi .v, p.num, div.num').forEach((el) => {
+    if (el.id || el.children.length || el.dataset.cu) return;
+    const m = el.textContent.match(/^(\D*?)([\d,]+)(.*)$/s); if (!m) return;
+    const n = Number(m[2].replace(/,/g, '')); if (!(n > 2)) return;
+    el.dataset.cu = '1';
+    const t0 = performance.now(), dur = 900;
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - (1 - k) ** 3; el.textContent = m[1] + Math.round(n * e).toLocaleString('th-TH') + m[3]; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+function fly(btn) {
+  if (RM) return;
+  const img = btn.closest('.it, .frow button')?.querySelector('img'); if (!img) return;
+  const target = () => [$('#slip .cnt'), $('#mbar')].find((t) => t && t.getClientRects().length);
+  const tg = target(); if (!tg) return;
+  const a = img.getBoundingClientRect(), b = tg.getBoundingClientRect();
+  const c = img.cloneNode(); c.className = 'flyer'; c.alt = '';
+  Object.assign(c.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
+  document.body.appendChild(c);
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
+  c.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${dx * 0.45}px,${dy * 0.45 - 110}px) scale(.75) rotate(-18deg)`, opacity: 1, offset: 0.5 }, { transform: `translate(${dx}px,${dy}px) scale(.18) rotate(-40deg)`, opacity: 0.2 }], { duration: 720, easing: 'cubic-bezier(.5,0,.25,1)' }).onfinish = () => { c.remove(); const t = target(); if (t) { t.classList.remove('bump'); void t.offsetWidth; t.classList.add('bump'); } };
+}
+function confetti() {
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const C = ['#1d66dd', '#5b9bf5', '#38b6a0', '#f0a13a', '#f06b8b', '#a9c8f5'];
+  return `<div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => { const ang = rnd() * Math.PI * 2, d = 70 + rnd() * 120; return `<i style="--x:${Math.round(Math.cos(ang) * d * 1.3)}px;--y:${Math.round(Math.sin(ang) * d - 40)}px;--r:${Math.round(rnd() * 720 - 360)}deg;--t:${(rnd() * 0.25).toFixed(2)}s;background:${C[i % C.length]};${i % 3 ? '' : 'border-radius:50%;'}"></i>`; }).join('')}</div>`;
+}
+let sraf = 0, tiltEl = null;
+addEventListener('scroll', () => { if (RM || sraf) return; sraf = requestAnimationFrame(() => { sraf = 0; document.documentElement.style.setProperty('--s', Math.round(scrollY)); }); }, { passive: true });
+const untilt = () => { if (tiltEl) { tiltEl.classList.remove('on'); tiltEl.style.removeProperty('--rx'); tiltEl.style.removeProperty('--ry'); tiltEl = null; } };
+document.addEventListener('pointermove', (e) => {
+  if (RM || e.pointerType !== 'mouse') return;
+  const h = e.target.closest?.('.hero, .dhero');
+  if (h) { const r = h.getBoundingClientRect(); h.style.setProperty('--mx', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(3)); h.style.setProperty('--my', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(3)); }
+  const t = e.target.closest?.('.tilt');
+  if (t !== tiltEl) untilt();
+  if (t) { tiltEl = t; const r = t.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; t.style.setProperty('--rx', ((0.5 - y) * 7).toFixed(2) + 'deg'); t.style.setProperty('--ry', ((x - 0.5) * 9).toFixed(2) + 'deg'); t.style.setProperty('--gx', Math.round(x * 100) + '%'); t.style.setProperty('--gy', Math.round(y * 100) + '%'); t.classList.add('on'); }
+}, { passive: true });
+document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) untilt(); });
+
 function render() {
   const k = route();
   clearInterval(clock);
@@ -86,9 +150,11 @@ function render() {
   nav();
   const main = $('#main');
   if (R[k][2] && !S.staff) { main.innerHTML = `<div class="wrap">${locked(R[k][0])}</div>`; return; }
-  main.innerHTML = `<div class="wrap">${R[k][1]()}</div>`;
+  const fresh = k !== lastK; lastK = k;
+  main.innerHTML = `<div class="wrap${fresh && !RM ? ' enter' : ''}">${R[k][1]()}</div>`;
   document.title = R[k][0] + ' · ต้นแบบระบบเบิกพัสดุ';
   after[k]?.();
+  decorate(main); if (fresh) reveal(main);
 }
 const after = {};
 const locked = (t) => `<div class="card empty" style="margin-top:40px"><img src="${IMG('bell')}" alt=""><h2 style="margin-top:8px">${t} สำหรับเจ้าหน้าที่พัสดุ</h2><p class="mut" style="margin:8px auto 18px;max-width:40ch">เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัส PIN ก่อน หน้านี้จึงจะเปิดได้</p><div class="row" style="justify-content:center"><button class="btn pri" data-m="login">${ic('lock')}เข้าสู่ระบบ</button><button class="btn" data-act="asStaff">ดูตัวอย่างในโหมดเจ้าหน้าที่</button></div></div>`;
@@ -103,7 +169,7 @@ function pHome() {
       <p>เห็นสต็อกจริงก่อนเบิก ไม่ต้องกรอกกระดาษ ได้ใบเบิก PDF ทันที</p>
       <form class="hsearch" data-act="hsearch"><label class="search">${ic('search')}<input id="hq" placeholder="พิมพ์ชื่อพัสดุ เช่น ถุงมือ, Foley" aria-label="ค้นหาพัสดุที่จะเบิก" enterkeyhint="search"></label><button class="btn pri lg" type="submit">เริ่มเบิก</button></form>
       <p class="sm" style="margin-top:12px">หรือ <a href="#items">ดูพัสดุคงเหลือทั้งหมด</a></p></div>
-    <div class="art" aria-hidden="true"><img class="f" src="${IMG('glove')}" alt="" style="left:6%;top:14%;transform:rotate(-12deg)"><img class="f" src="${IMG('mask')}" alt="" style="right:6%;top:8%;width:96px"><img class="big" src="${IMG('hero')}" alt=""></div>
+    <div class="art" aria-hidden="true"><img class="f" src="${IMG('glove')}" alt="" style="left:6%;top:14%;rotate:-12deg;--k:1.8"><img class="f" src="${IMG('mask')}" alt="" style="right:6%;top:8%;width:96px;--k:-1.4;animation-delay:-2s"><img class="f" src="${IMG('capsule')}" alt="" style="left:2%;bottom:8%;width:84px;--k:2.4;animation-delay:-4s"><img class="big" src="${IMG('hero')}" alt=""></div>
   </section>
   <div class="grid g3 sec keep">${[['good', 'box', 'รายการพร้อมเบิก', 'var(--ink)'], ['warn', 'bottle', 'ใกล้หมด เบิกได้แต่เหลือน้อย', 'var(--warnf)'], ['bad', 'tape', 'หมดชั่วคราว ต้องโทรถามก่อน', 'var(--badf)']].map(([k, im, l, c]) => `<a class="card kpi lnk" href="#items" data-act="if" data-a="${k}"><img src="${IMG(im)}" alt=""><div><div class="v" style="color:${c}">${n[k]}</div><div class="l">${l}</div></div></a>`).join('')}</div>
   <div class="grid g2 sec">
@@ -169,7 +235,7 @@ function drawItems() {
     const s = stOf(i), c = S.cart[i.code];
     const ft = c ? `<div class="row" style="justify-content:space-between">${stepper(i.code, c, i.qty)}<span class="xs ${c >= i.qty ? 'b' : 'mut2'}" style="${c >= i.qty ? 'color:var(--warnf)' : ''}">${c >= i.qty ? 'สูงสุดแล้ว' : esc(i.unit)}</span></div>`
       : i.qty === 0 ? `<button class="btn full" data-m="callus" data-a="${i.code}">${ic('phone')}หมด · ติดต่อเจ้าหน้าที่</button>` : `<button class="btn pri full" data-act="inc" data-a="${i.code}">${ic('plus')}เพิ่มลงใบเบิก</button>`;
-    return `<div class="it${c ? ' pk' : ''}${i.qty === 0 ? ' out' : ''}"><div class="pic"><img src="${IMG(i.img)}" alt=""><span class="tag ${s}">${stTx[s]}</span></div><span class="code">${i.code}</span><h4>${esc(i.name)}</h4><p class="q">คงเหลือ <b>${fmt(i.qty)}</b> ${i.unit}${s === 'warn' ? ' · เหลือน้อย' : ''}</p><div class="ft">${ft}</div></div>`;
+    return `<div class="it tilt${c ? ' pk' : ''}${i.qty === 0 ? ' out' : ''}"><div class="pic"><img src="${IMG(i.img)}" alt=""><span class="tag ${s}">${stTx[s]}</span></div><span class="code">${i.code}</span><h4>${esc(i.name)}</h4><p class="q">คงเหลือ <b>${fmt(i.qty)}</b> ${i.unit}${s === 'warn' ? ' · เหลือน้อย' : ''}</p><div class="ft">${ft}</div></div>`;
   }).join('') : `<div class="card empty" style="grid-column:1/-1"><img src="${IMG('box')}" alt=""><p>ไม่พบ "${esc(S.rq)}" ลองพิมพ์สั้นลง หรือค้นด้วยรหัส NSO</p><button class="btn" data-act="clearq" style="margin-top:12px">ล้างการค้นหา</button></div>`;
 }
 function slipHTML(p) {
@@ -392,7 +458,7 @@ const M = {
   slip: () => ({ t: 'ใบเบิก', k: `${cartN()} รายการ · ${fmt(cartQ())} หน่วย`, b: slipHTML('m') }),
   myReq: (no) => { const r = reqBy(no) || myReqs()[0]; return { t: `ใบเบิก ${r.no}`, k: `${r.at} · ${r.dept}`, b: `<div class="row">${stTag(r)}<span class="sm mut">${esc(r.who)} · ผู้อนุมัติ ${head(r.dept)}</span></div>${tline(r)}<div style="margin-top:14px">${r.lines.map(([c, q]) => line(c, q)).join('')}</div>${r.note ? `<p class="sm mut">หมายเหตุ: ${esc(r.note)}</p>` : ''}`, f: `<button class="btn sm" data-m="askFix" data-a="${r.no}">ขอแก้ไข / ยกเลิก</button><span class="sp"></span><button class="btn" data-save="บันทึก ใบเบิก-${r.no.replace('/', '-')}.pdf แล้ว (ตัวอย่าง)">${ic('dl')}PDF</button><button class="btn pri" data-act="repeat" data-a="${r.no}">เบิกซ้ำ</button>` }; },
   askFix: (no) => ({ t: 'ขอแก้ไขหรือยกเลิกใบเบิก', w: 'sm', b: `<p>ใบเบิกที่ส่งแล้วแก้ได้โดยเจ้าหน้าที่พัสดุ แจ้งเลขที่ใบเบิก <b>${esc(no || '2569/0151')}</b> และสิ่งที่ต้องการแก้</p><div class="note" style="margin-top:12px">${ic('info')}<span class="sm">ถ้าของยังไม่ถูกจัด เจ้าหน้าที่แก้จำนวนหรือยกเลิกให้ได้ทันที</span></div>`, f: `<button class="btn" data-close>ปิด</button><a class="btn pri" href="tel:0817345983">${ic('phone')}โทร ${D.phone}</a>` }),
-  success: (no) => { const r = reqBy(no) || reqs[0]; return { t: '', w: 'sm', b: `<div class="ok"><div class="ck"><svg viewBox="0 0 64 64"><path d="M16 33.5l11 11L49 21"/></svg></div><h2>เบิกพัสดุเรียบร้อย</h2><div class="doc"><span class="sm mut">เลขที่เอกสาร</span><b>${r.no}</b></div><p class="sm mut" style="margin-top:8px">${r.lines.length} รายการ · เจ้าหน้าที่ได้รับแจ้งเตือนแล้ว</p><div class="tl"><div class="dn">ส่งแล้ว<br><span class="mut2">${r.at.slice(-5)}</span></div><div class="${r.paid ? 'dn' : 'on'}">กำลังจัดของ<br><span class="mut2">งานพัสดุ</span></div><div class="${r.paid ? 'dn' : ''}">รับของ<br><span class="mut2">ที่หน่วยงาน</span></div></div></div>`, f: `<a class="btn full" href="#mine" data-close>ดูใบเบิกของฉัน</a><button class="btn pri full" data-save="บันทึก ใบเบิก-${r.no.replace('/', '-')}.pdf แล้ว (ตัวอย่าง)">${ic('dl')}บันทึกเป็น PDF</button>` }; },
+  success: (no) => { const r = reqBy(no) || reqs[0]; return { t: '', w: 'sm', b: `<div class="ok">${confetti()}<div class="ck"><svg viewBox="0 0 64 64"><path d="M16 33.5l11 11L49 21"/></svg></div><h2>เบิกพัสดุเรียบร้อย</h2><div class="doc"><span class="sm mut">เลขที่เอกสาร</span><b>${r.no}</b></div><p class="sm mut" style="margin-top:8px">${r.lines.length} รายการ · เจ้าหน้าที่ได้รับแจ้งเตือนแล้ว</p><div class="tl"><div class="dn">ส่งแล้ว<br><span class="mut2">${r.at.slice(-5)}</span></div><div class="${r.paid ? 'dn' : 'on'}">กำลังจัดของ<br><span class="mut2">งานพัสดุ</span></div><div class="${r.paid ? 'dn' : ''}">รับของ<br><span class="mut2">ที่หน่วยงาน</span></div></div></div>`, f: `<a class="btn full" href="#mine" data-close>ดูใบเบิกของฉัน</a><button class="btn pri full" data-save="บันทึก ใบเบิก-${r.no.replace('/', '-')}.pdf แล้ว (ตัวอย่าง)">${ic('dl')}บันทึกเป็น PDF</button>` }; },
   notes: () => ({ t: 'การแจ้งเตือน', k: '5 รายการใหม่', b: `<div class="grid" style="gap:10px">${D.notes.map(([l, t, d, w]) => `<div class="note ${l === 'info' ? '' : l}">${ic(l === 'bad' ? 'alert' : l === 'warn' ? 'alert' : 'info')}<span class="sp"><b>${t}</b><br><span class="sm">${d}</span></span><span class="xs" style="white-space:nowrap">${w}</span></div>`).join('')}</div>`, f: `<button class="btn" data-save="อ่านทั้งหมดแล้ว">อ่านทั้งหมด</button><a class="btn pri" href="#requests" data-close>ดูใบเบิกรอจ่าย</a>` }),
   item: (c) => { const i = byCode[c] || items[0], s = stOf(i); if (!S.staff) return { t: i.name, k: `${i.code} · ${i.cat}`, w: 'sm', b: `<div class="ok" style="text-align:left"><div class="thumb" style="width:100%;height:170px;border-radius:24px"><img src="${IMG(i.img)}" alt="" style="width:150px;height:150px"></div><div class="row" style="margin-top:14px"><span class="tag ${s}">${stTx[s]}</span><span class="sp"></span><span class="num" style="font-size:30px">${fmt(i.qty)} <small class="mut2" style="font-size:15px">${i.unit}</small></span></div><p class="sm mut" style="margin-top:6px">เก็บที่ ${i.loc} · ยอดอัปเดตเมื่อ 10:48${s === 'bad' ? ` · ของหมด ติดต่อ ${D.phone}` : ''}</p>${S.cart[i.code] ? `<div class="note good" style="margin-top:12px">${ic('check')}<span>อยู่ในใบเบิกแล้ว ${S.cart[i.code]} ${i.unit}</span></div>` : ''}</div>`, f: i.qty ? `<button class="btn" data-close>ปิด</button><a class="btn pri" href="#request" data-close data-act="addc" data-a="${i.code}">${S.cart[i.code] ? 'ไปที่ใบเบิก' : 'เบิกรายการนี้'}</a>` : `<button class="btn" data-close>ปิด</button><a class="btn pri" href="tel:0817345983">${ic('phone')}โทรถาม</a>` }; return { t: i.name, k: `${i.code} · ${i.cat}`, b: `<div class="row" style="align-items:center"><div class="thumb" style="width:110px;height:110px;border-radius:24px"><img src="${IMG(i.img)}" alt="" style="width:96px;height:96px"></div><div class="sp"><span class="tag ${s}">${stTx[s]}</span><p class="num" style="font-size:40px;margin-top:6px">${fmt(i.qty)} <small class="mut2" style="font-size:16px">${i.unit}</small></p><p class="sm mut">จุดสั่งซื้อ ${fmt(i.min)} · ${baht(i.price)}/${i.unit} · ${i.loc}</p></div></div>
       <h3 class="sec" style="margin-top:20px">ล็อตในคลัง</h3><div class="scroll"><table><thead><tr><th>ล็อต</th><th>รับเข้า</th><th>หมดอายุ</th><th class="r">คงเหลือ</th></tr></thead><tbody><tr><td>2412</td><td>16/12/2569</td><td><span class="tag warn">05/01/2570</span></td><td class="r num">${Math.round(i.qty * .4)}</td></tr><tr><td>2410</td><td>02/11/2569</td><td>30/06/2571</td><td class="r num">${i.qty - Math.round(i.qty * .4)}</td></tr></tbody></table></div>
@@ -450,7 +516,7 @@ const A = {
   clearq: () => { S.rq = ''; $('#rq').value = ''; drawItems(); },
   hf: (v) => { S.hf = v; render(); }, hm: (v) => { S.hm = v; render(); }, mf: (v) => { S.mf = v; render(); }, tf: (v) => { S.tf = v; render(); },
   fy: (v) => { S.fy = Number(v); render(); },
-  inc: (c) => { const i = byCode[c]; if ((S.cart[c] || 0) >= i.qty) { toast(`เบิกได้สูงสุด ${fmt(i.qty)} ${i.unit} ตามสต็อก`); return; } S.cart[c] = (S.cart[c] || 0) + 1; drawReq(); },
+  inc: (c, el) => { const i = byCode[c]; if ((S.cart[c] || 0) < i.qty && el?.closest('.it, .frow')) fly(el); if ((S.cart[c] || 0) >= i.qty) { toast(`เบิกได้สูงสุด ${fmt(i.qty)} ${i.unit} ตามสต็อก`); return; } S.cart[c] = (S.cart[c] || 0) + 1; drawReq(); },
   dec: (c) => { S.cart[c] = (S.cart[c] || 0) - 1; if (S.cart[c] <= 0) delete S.cart[c]; drawReq(); },
   rm: (c) => { delete S.cart[c]; drawReq(); toast(`เอา ${byCode[c].name} ออกแล้ว`); },
   clearCart: () => { S.cart = {}; drawReq(); },

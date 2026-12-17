@@ -283,8 +283,8 @@ a.link{text-decoration:none}
 /* requester v2 */
 .hsearch{margin-top:24px;display:flex;gap:10px;flex-wrap:wrap;max-width:560px}
 .hsearch .search{flex:1 1 260px;min-height:56px;border-radius:18px;box-shadow:0 14px 30px -24px rgba(14,34,64,.5)}
-.lnk{text-decoration:none;color:inherit;transition:transform .15s ease}
-.lnk:hover{transform:translateY(-2px);border-color:var(--line2)}
+.lnk{text-decoration:none;color:inherit}
+.lnk:hover{border-color:var(--line2)}
 .how{margin:14px 0 0;padding:0;list-style:none;counter-reset:h;display:grid;gap:12px}
 .how li{counter-increment:h;display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:12px;align-items:center}
 .how li::before{content:counter(h);grid-row:span 2;width:40px;height:40px;border-radius:13px;background:var(--soft);color:var(--acc);font:600 18px Kanit,sans-serif;display:grid;place-items:center}
@@ -331,3 +331,75 @@ a.link{text-decoration:none}
 .rem{display:flex;align-items:center;gap:10px;font-size:15px;min-height:44px;cursor:pointer}
 @media(max-width:1020px){.req>.slip{display:none}.mbar .thumbs{margin:0}}
 .md .lines{margin-top:0}
+
+
+/* ---------- motion ---------- */
+@keyframes rise{from{opacity:0;translate:0 26px}}
+@keyframes pagein{from{opacity:0;translate:0 14px}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+@keyframes burst{0%{transform:translate(0,0) rotate(0) scale(1);opacity:1}100%{transform:translate(var(--x),var(--y)) rotate(var(--r)) scale(.6);opacity:0}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(29,102,221,.45)}100%{box-shadow:0 0 0 12px rgba(29,102,221,0)}}
+@keyframes bump{40%{scale:1.07}}
+@keyframes ringin{from{stroke-dashoffset:402}}
+@keyframes shine{from{translate:-120% 0}to{translate:220% 0}}
+
+/* page enter + scroll reveal (only when motion is allowed: JS sets data-anim) */
+[data-anim] .wrap.enter{animation:pagein .5s cubic-bezier(.16,1,.3,1)}
+[data-anim] .rv{opacity:0;translate:0 30px;scale:.985;transition:opacity .7s ease var(--d,0s),translate .9s cubic-bezier(.16,1,.3,1) var(--d,0s),scale .9s cubic-bezier(.16,1,.3,1) var(--d,0s)}
+[data-anim] .rv.in{opacity:1;translate:none;scale:none}
+
+/* hero: staggered text, floating + parallax 3D */
+[data-anim] .hero .tx>*{animation:rise .8s cubic-bezier(.16,1,.3,1) both}
+.hero .tx>:nth-child(2){animation-delay:.08s}.hero .tx>:nth-child(3){animation-delay:.16s}.hero .tx>:nth-child(4){animation-delay:.24s}.hero .tx>:nth-child(5){animation-delay:.32s}
+[data-anim] .hero .art img.big{animation:bob 7s ease-in-out infinite;translate:calc(var(--mx,0)*-16px) calc(var(--s,0)*-.14px + var(--my,0)*-10px);transition:translate .4s ease-out}
+[data-anim] .hero .art img.f{animation:bob 5.5s ease-in-out infinite;translate:calc(var(--mx,0)*var(--k,1)*14px) calc(var(--s,0)*-.3px*var(--k,1) + var(--my,0)*var(--k,1)*10px);transition:translate .4s ease-out}
+[data-anim] .dhero img.art{animation:bob 7s ease-in-out infinite;translate:calc(var(--mx,0)*-14px) calc(var(--my,0)*-8px);transition:translate .4s ease-out}
+.hero::before{translate:calc(var(--mx,0)*24px) calc(var(--my,0)*18px);transition:translate .6s ease-out}
+.hsearch .search{transition:box-shadow .25s,border-color .25s}
+.hsearch .search:focus-within{border-color:var(--acc);box-shadow:0 0 0 4px #d6e6fc,0 18px 34px -24px rgba(29,102,221,.6)}
+
+/* pointer tilt + glare */
+.tilt{position:relative;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s;will-change:transform}
+.tilt.on{transition:transform .08s linear,box-shadow .35s;box-shadow:0 30px 50px -30px rgba(14,34,64,.45)}
+.tilt::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.6),rgba(255,255,255,0) 55%);opacity:0;transition:opacity .3s}
+.tilt.on::after{opacity:1}
+
+/* product cards */
+.it .pic img,.kpi img,.thumb img{transition:scale .45s cubic-bezier(.3,1.5,.5,1),rotate .45s cubic-bezier(.3,1.5,.5,1)}
+.it:hover .pic img{scale:1.1;rotate:-6deg}
+.kpi:hover img,.li:hover .thumb img{scale:1.1;rotate:-8deg}
+.it.pk{transition:box-shadow .3s,border-color .3s}
+.btn{transition:background .2s,box-shadow .2s,scale .15s}
+.btn:active{scale:.97}
+.btn.pri{position:relative;overflow:hidden}
+.btn.pri.lg::after{content:'';position:absolute;top:0;bottom:0;width:40%;background:linear-gradient(100deg,rgba(255,255,255,0),rgba(255,255,255,.35),rgba(255,255,255,0));translate:-120% 0}
+[data-anim] .btn.pri.lg:hover::after{animation:shine .9s ease}
+
+/* fly to slip */
+.flyer{position:fixed;z-index:95;pointer-events:none;border-radius:12px;will-change:transform}
+.bump{animation:bump .45s cubic-bezier(.3,1.6,.5,1)}
+.mbar{transition:translate .35s cubic-bezier(.16,1,.3,1)}
+
+/* charts grow when revealed */
+.bars i{transform-origin:bottom;transition:scale 1s cubic-bezier(.16,1,.3,1)}
+.bars div:nth-child(2) i{transition-delay:.06s}.bars div:nth-child(3) i{transition-delay:.12s}.bars div:nth-child(4) i{transition-delay:.18s}.bars div:nth-child(5) i{transition-delay:.24s}.bars div:nth-child(6) i{transition-delay:.3s}.bars div:nth-child(n+7) i{transition-delay:.36s}
+.bar i{transform-origin:left;transition:scale 1.1s cubic-bezier(.16,1,.3,1) .15s}
+[data-anim] .rv:not(.in) .bars i{scale:1 0}
+[data-anim] .rv:not(.in) .bar i{scale:0 1}
+[data-anim] .rv.in .ring circle+circle{animation:ringin 1.4s cubic-bezier(.16,1,.3,1) .2s backwards}
+
+/* steps + status */
+.steps li,.steps li i{transition:background .35s,color .35s}
+.tl div.on::before{animation:pulse 1.8s ease-out infinite}
+
+/* confetti on success */
+.ok{position:relative}
+.confetti{position:absolute;left:50%;top:58px;width:0;height:0;pointer-events:none}
+.confetti i{position:absolute;left:-4px;top:-5px;width:8px;height:12px;border-radius:2px;opacity:0;animation:burst 1.2s cubic-bezier(.2,.7,.3,1) calc(.25s + var(--t)) both}
+.ok .ck{animation:pop .5s cubic-bezier(.3,1.6,.5,1) both}
+.ok h2,.ok .doc,.ok p,.ok .tl{animation:rise .6s cubic-bezier(.16,1,.3,1) both}
+.ok h2{animation-delay:.2s}.ok .doc{animation-delay:.28s}.ok p{animation-delay:.34s}.ok .tl{animation-delay:.42s}
+
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.confetti{display:none}}
+@media(max-width:1020px){.req{padding-bottom:90px}}
+.hero h1{font-size:clamp(44px,5.6vw,76px)}@media(min-width:861px){.hero h1 span{white-space:nowrap}}
