@@ -1278,7 +1278,6 @@ function renderHome(page) {
       </div>
     </section>
 
-    ${helpNotice(true)}
 
     <section class="hx-stats stat-strip" data-rv aria-label="ภาพรวมพัสดุตอนนี้">
       <a href="#/items"><span class="v">${fmtNum(items.length)}</span><span class="l">รายการพัสดุ</span></a>
@@ -5190,18 +5189,6 @@ function editDepartment(name) {
 }
 
 // ===================== หน้าวิธีใช้งาน =====================
-// แถบแจ้งเตือนให้อ่านวิธีใช้งาน (หน้าแรกเป็นการ์ดใหญ่ หน้าเบิกเป็นแถบเล็ก)
-function helpNotice(slim = false) {
-  return slim
-    ? `<a class="help-notice slim" href="#/help">${ICON.book}<span><b>ใช้งานครั้งแรก?</b> อ่านวิธีเบิก เลือกหลายรายการ และบันทึก/พิมพ์ PDF</span><span class="help-go">อ่านเลย ›</span></a>`
-    : `<a class="help-notice" href="#/help">
-        <span class="help-ic" aria-hidden="true">${ICON.book}</span>
-        <span class="help-txt"><b>โปรดอ่านวิธีใช้งานก่อนเบิกพัสดุ</b>
-          <span>ขั้นตอนการเบิก · เบิกหลายรายการในใบเดียว · วิธีบันทึกและพิมพ์ใบเบิกบน iPhone และ Android</span></span>
-        <span class="btn help-btn">อ่านวิธีใช้งาน</span>
-      </a>`;
-}
-
 const DEVICE = PdfDoc.isIOS ? 'ios' : /Android/i.test(navigator.userAgent) ? 'android' : 'pc';
 // ชื่ออุปกรณ์และเคล็ดลับในหน้าวิธีใช้งาน (ขั้นตอนเป็นภาพใน SAVE_DEMO)
 const SAVE_GUIDE = {

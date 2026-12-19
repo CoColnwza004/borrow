@@ -1370,29 +1370,6 @@ dialog.ask.confirm p { font-size: 15px; }
 .saved-ok { width: 100%; margin-top: 12px; }
 .hud.saved .hud-bar i { background: var(--green, #34c759); }
 
-/* ============ แจ้งเตือนให้อ่านวิธีใช้งาน ============ */
-.help-notice {
-  display: flex; align-items: center; gap: 16px; width: 100%; max-width: 760px; align-self: center;
-  padding: 18px 20px; border-radius: var(--r-lg); color: var(--text); text-decoration: none;
-  background: linear-gradient(135deg, #fff7e6, #fff1d6); box-shadow: 0 0 0 1.5px #ffcf73 inset, var(--shadow);
-}
-.help-notice:hover { text-decoration: none; }
-.help-ic { width: 48px; height: 48px; flex: none; border-radius: 14px; display: grid; place-items: center; font-size: 26px; color: #fff;
-  background: linear-gradient(135deg, #ff9f0a, #e8590c); box-shadow: 0 8px 18px -8px rgba(232,89,12,.7); }
-.help-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.help-txt b { font-size: 18px; }
-.help-txt > span { font-size: 14px; color: var(--text-2); line-height: 1.4; }
-.help-btn { flex: none; background: #e8590c; color: #fff; font-weight: 600; box-shadow: 0 8px 18px -8px rgba(232,89,12,.8); }
-.help-notice:hover .help-btn { background: #c94a06; }
-.help-notice.slim { max-width: none; align-self: stretch; padding: 10px 14px; gap: 10px; font-size: 14px; border-radius: 14px; margin-top: 6px; }
-.help-notice.slim svg { font-size: 20px; color: #e8590c; flex: none; }
-.help-notice.slim > span:first-of-type { flex: 1; }
-.help-go { font-weight: 700; color: #c94a06; white-space: nowrap; }
-@media (max-width: 600px) {
-  .help-notice:not(.slim) { flex-wrap: wrap; padding: 16px; gap: 12px; }
-  .help-notice:not(.slim) .help-txt { flex-basis: calc(100% - 64px); }
-  .help-btn { width: 100%; }
-}
 .help-link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; margin-top: 4px; }
 .help-link svg { font-size: 18px; }
 .tour-link { font-size: 15px; font-weight: 600; margin-top: 4px; }
@@ -2470,7 +2447,7 @@ thead th { background: rgba(238, 245, 254, .7); }
 }
 
 /* ตัวเลขหน้าแรก: การ์ดกระจกแยก 3 ใบพร้อมภาพ 3 มิติ */
-.choice-grid.single, .choice-grid.single + .stat-strip, .stat-strip, .help-notice:not(.slim) { max-width: none; align-self: stretch; }
+.choice-grid.single, .choice-grid.single + .stat-strip, .stat-strip { max-width: none; align-self: stretch; }
 .stat-strip { background: none; box-shadow: none; border-radius: 0; overflow: visible; gap: 14px; }
 .stat-strip a, .stat-strip > div { flex-direction: row; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 24px; transition: transform .45s var(--spring); }
 .stat-strip a img { width: 60px; height: 60px; flex: none; filter: drop-shadow(0 8px 12px rgba(29, 102, 221, .18)); transition: transform .45s var(--spring); }
@@ -2498,9 +2475,6 @@ thead th { background: rgba(238, 245, 254, .7); }
 @media (max-width: 600px) { .choice.withdraw .cta { background: none; box-shadow: none; } }
 
 /* แจ้งอ่านวิธีใช้งาน: กระจกโทนส้มอ่อน */
-.help-notice { background: linear-gradient(135deg, rgba(255, 247, 230, .92), rgba(255, 238, 205, .82)); box-shadow: var(--spec), 0 0 0 1px rgba(236, 154, 43, .35), var(--gsh); border-radius: 24px; }
-.help-ic { background: linear-gradient(180deg, #f6b65c, #e8590c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 8px 18px -8px rgba(232, 89, 12, .7); }
-.help-btn { background: linear-gradient(180deg, #f07a2d, #d9520a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 8px 18px -8px rgba(232, 89, 12, .8); }
 
 /* ลดความโปร่งใส / ไม่รองรับ blur: พื้นทึบ อ่านง่าย */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -2604,7 +2578,6 @@ body.board-mode .nav { background: none; }
   }
   @keyframes hx-scroll { to { transform: scale(1.08) translateY(-4%); opacity: .35; } }
 }
-.page > .help-notice.slim { align-self: center; width: min(760px, 100%); margin-top: 0; }
 
 /* ตัวเลขสด: ตัวใหญ่แบบหน้าโชว์สินค้า */
 .hx-stats.stat-strip { margin-top: clamp(10px, 3vw, 30px); grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
