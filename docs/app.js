@@ -1441,6 +1441,7 @@ function renderRequestForm(page) {
         <div class="slip-head">
           <span class="slip-ic" aria-hidden="true">${ICON.withdraw}</span>
           <div><h2>ใบเบิกพัสดุ</h2><p class="slip-sub">ข้อมูลผู้เบิก</p></div>
+          <button type="button" class="slip-close" data-slip-close aria-label="ปิดใบเบิก">×</button>
         </div>
         <div class="slip-items" id="rf-slip" aria-live="polite"></div>
         <div class="fields">
@@ -1452,11 +1453,14 @@ function renderRequestForm(page) {
             <span class="hint warn-t" id="rf-back" hidden>ลงย้อนหลัง: ใบนี้นับในรายงาน/งบของวันที่นี้ · เลขที่ใบเบิกตามปีของวันที่นี้ · ไม่แจ้งเตือน LINE</span></label>` : ''}
         </div>
         <div class="checkout">
+          <span class="sum-thumbs" id="rf-thumbs" aria-hidden="true"></span>
           <div class="sum"><strong id="rf-count"></strong><b class="sum-money" id="rf-money" hidden></b><span id="rf-detail"></span></div>
           <p class="thai-block-note" hidden>⚠️ ชื่อ-นามสกุลมีภาษาอังกฤษ — แก้เป็นภาษาไทยก่อนจึงจะส่งได้</p>
+          <button type="button" class="btn primary lg" id="rf-open">ดูใบเบิก</button>
           <button class="btn primary lg" id="rf-submit"></button>
         </div>
       </aside>
+      <div class="slip-scrim" data-slip-close hidden></div>
       <section class="pick-col" aria-labelledby="rf-pick-h">
         <h2 class="sr-only" id="rf-pick-h">เลือกพัสดุ</h2>
         ${stockOutNotice()}
@@ -1478,6 +1482,20 @@ function renderRequestForm(page) {
     </form>`);
 
   const form = $('#rf');
+  // มือถือ/แท็บเล็ต (ตามต้นแบบ): เลือกพัสดุก่อน แล้วกด "ดูใบเบิก" เปิดใบเบิกขึ้นจากด้านล่างเพื่อกรอกชื่อและยืนยัน
+  const html = document.documentElement;
+  html.classList.remove('sheet-lock');
+  const sheetMq = matchMedia('(max-width: 999px)');
+  const setSheet = (open) => {
+    form.classList.toggle('slip-open', open);
+    html.classList.toggle('sheet-lock', open && sheetMq.matches);
+    $('.slip-scrim', form).hidden = !open;
+    if (open) { $('.slip', form).scrollTop = 0; addEventListener('hashchange', () => html.classList.remove('sheet-lock'), { once: true }); }
+  };
+  $('#rf-open').addEventListener('click', () => setSheet(true));
+  form.addEventListener('click', (e) => { if (e.target.closest('[data-slip-close]')) setSheet(false); });
+  form.addEventListener('keydown', (e) => { if (e.key === 'Escape' && form.classList.contains('slip-open')) setSheet(false); });
+  sheetMq.addEventListener?.('change', () => setSheet(false));
   // วันที่เบิกย้อนหลัง: บอกว่าเป็นใบย้อนหลัง
   const drawBack = () => { const d = form.date && parseThDate(form.date.value); $('#rf-back').hidden = !(d && d < today()); };
   form.date?.addEventListener('input', drawBack);
@@ -1540,7 +1558,8 @@ function renderRequestForm(page) {
     $('#rf-money').hidden = !money;
     $('#rf-money').textContent = `ราคารวม ${fmtMoney(money)} บาท`;
     $('#rf-detail').textContent = chosen.length ? chosen.map((x) => `${x.item.name} ${fmtNum(x.q)} ${x.item.unit}${hasPack(x.item) ? ` (${pcsText(x.item, x.q)})` : ''}`).join(', ') : 'เลือกพัสดุที่ต้องการเบิกจากรายการด้านบน';
-    $('#rf-submit').textContent = 'ตรวจและยืนยันใบเบิก';
+    $('#rf-submit').textContent = matchMedia('(max-width: 600px)').matches ? 'ยืนยันใบเบิก' : 'ตรวจและยืนยันใบเบิก';
+    $('#rf-thumbs').innerHTML = chosen.slice(0, 3).map((x) => `<img src="${itemArt(x.item)}" alt="" width="34" height="34">`).join('');
     form.classList.toggle('has-picks', chosen.length > 0);
     drawSteps();
     // ใบเบิกด้านขวา (จอกว้าง): รายการที่เลือกพร้อมปุ่มปรับจำนวน
@@ -1788,6 +1807,7 @@ function renderRequestForm(page) {
         lsSet('freq', JSON.stringify(all));
       } catch { /* เก็บไม่ได้ก็ไม่เป็นไร */ }
       state.picks = {};
+      setSheet(false);
       lastSnapshot = JSON.stringify(state.db);
       form.note.value = '';
       if (form.date) { form.date.value = thDate(today()); drawBack(); }
