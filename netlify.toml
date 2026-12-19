@@ -25,6 +25,11 @@
   for = "/vendor/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+# ภาพพัสดุ 3 มิติของหน้าเว็บ (docs/img)
+[[headers]]
+  for = "/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
 [[headers]]
   for = "/icons/*"
   [headers.values]

@@ -1140,6 +1140,30 @@ function refresh() {
   render();
 }
 
+// ===================== ภาพพัสดุ 3 มิติ (docs/img) =====================
+// เดาภาพจากชื่อ/หมวดพัสดุ ไม่ต้องตั้งในชีต (ไม่ตรงคำไหนใช้ภาพกล่อง)
+const ART = [
+  ['glove', /ถุงมือ|glove/],
+  ['mask', /หน้ากาก|mask|n95/],
+  ['blade', /ใบมีด|blade|เข็ม|needle|syringe|ไซริ|กรรไกร|lancet|scalpel|มีด/],
+  ['tape', /เทป|tape|พลาสเตอร์|plaster|transpore|micropore|tegaderm|opsite|ปิดแผล|dressing|film/],
+  ['gauze', /ก๊อซ|ก็อซ|ก๊อส|gauze|สำลี|cotton|sponge|swab|ผ้า|pad/],
+  ['tube', /สาย|ท่อ|tube|foley|cath|line|airway|suction|cannula|canula|ett|way|connector|set/],
+  ['bottle', /ขวด|น้ำเกลือ|alcohol|แอลกอฮอล์|nss|solution|เจล|gel|สบู่|น้ำยา|ml|humidifier|spray/],
+  ['capsule', /ยา|capsule|tablet|เม็ด/],
+  ['clipboard', /กระดาษ|ปากกา|แฟ้ม|แบบฟอร์ม|ซอง|สมุด|paper|pen|สำนักงาน|เครื่องเขียน/],
+];
+const artCache = new Map();
+function itemArt(i) {
+  const key = `${i.name}|${i.category || ''}`;
+  if (!artCache.has(key)) {
+    const t = key.toLowerCase();
+    artCache.set(key, (ART.find(([, re]) => re.test(t)) || ['box'])[0]);
+  }
+  return `img/${artCache.get(key)}.webp`;
+}
+const artImg = (i, cls = 'art-thumb') => `<span class="${cls}" aria-hidden="true"><img src="${itemArt(i)}" alt="" loading="lazy" decoding="async" width="88" height="88"></span>`;
+
 // ===================== Home =====================
 function renderHome(page) {
   const items = state.db.items.filter((i) => i.active);
@@ -1147,28 +1171,61 @@ function renderHome(page) {
   const low = items.filter(isLow);
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' });
   // กดตัวเลขเพื่อดูหน้าพัสดุคงเหลือ
-  const stat = (v, l, q = '', warn = false) =>
-    `<a href="#/items${q}" class="${warn ? 'warn' : ''}"><span class="v">${v}</span><span class="l">${l}</span></a>`;
+  const stat = (img, v, l, q = '', tone = '') =>
+    `<a href="#/items${q}" class="${tone}"><img src="img/${img}.webp" alt="" width="64" height="64" decoding="async"><span class="stat-txt"><span class="v">${v}</span><span class="l">${l}</span></span></a>`;
   page.insertAdjacentHTML('beforeend', `
-    <section class="hero">
-      <p class="eyebrow">${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
-      <h1>เบิกพัสดุ<br><span class="gradient-text">ง่าย ๆ ด้วยคลิกเดียว</span></h1>
-      <p class="lead">เลือกพัสดุ กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+    <section class="hero hero-3d">
+      <div class="hero-tx">
+        <p class="hero-pill"><i aria-hidden="true"></i>${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
+        <h1>เบิกพัสดุ<br><span class="gradient-text">ง่าย ๆ <span class="nw">ด้วยคลิกเดียว</span></span></h1>
+        <p class="lead">เห็นยอดคงเหลือจริงก่อนเบิก กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+        <form class="hero-search" id="home-q" role="search">
+          <label class="search">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="พิมพ์ชื่อพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
+          <button class="btn primary lg" type="submit">เริ่มเบิก</button>
+        </form>
+        <p class="hero-alt">หรือ <a href="#/items">ดูพัสดุคงเหลือทั้งหมด</a></p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <img class="big" src="img/hero.webp" alt="" width="1099" height="878" decoding="async" fetchpriority="high">
+        <img class="f f1" src="img/cross.webp" alt="" width="120" height="120">
+        <img class="f f2" src="img/capsule.webp" alt="" width="120" height="120">
+        <img class="f f3" src="img/mask.webp" alt="" width="120" height="120">
+      </div>
     </section>
     ${helpNotice()}
+    <div class="stat-strip">
+      ${stat('box', fmtNum(items.length), 'รายการพัสดุทั้งหมด')}
+      ${stat('cross', fmtNum(ready.length), 'มีของพร้อมเบิก', '', 'ok')}
+      ${stat('bottle', fmtNum(low.length), 'หมด / ใกล้หมด', '?low=1', low.length > 0 ? 'warn' : '')}
+    </div>
     <div class="choice-grid single">
       <a class="choice withdraw" href="#/request">
-        <span class="choice-icon">${ICON.withdraw}</span>
+        <span class="choice-icon"><img src="img/clipboard.webp" alt="" width="88" height="88" decoding="async"></span>
         <h2>เบิกพัสดุ</h2>
-        <p>เวชภัณฑ์และวัสดุสิ้นเปลือง เบิกไปใช้ในหน่วยงานได้ทันที</p>
+        <p>เวชภัณฑ์และวัสดุสิ้นเปลือง เลือกได้หลายรายการในใบเดียว เบิกไปใช้ในหน่วยงานได้ทันที</p>
         <span class="cta">เริ่มเบิกพัสดุ</span>
       </a>
-    </div>
-    <div class="stat-strip">
-      ${stat(fmtNum(items.length), 'รายการพัสดุ')}
-      ${stat(fmtNum(ready.length), 'มีของพร้อมเบิก')}
-      ${stat(fmtNum(low.length), 'หมด / ใกล้หมด', '?low=1', low.length > 0)}
     </div>`);
+  $('#home-q').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = e.target.q.value.trim();
+    location.hash = q ? `#/request?q=${encodeURIComponent(q)}` : '#/request';
+  });
+  heroParallax($('.hero-3d'));
+}
+// ของ 3D ขยับตามเมาส์เล็กน้อย (เฉพาะคอมที่มีเมาส์ และไม่ได้ตั้งค่าลดการเคลื่อนไหว)
+function heroParallax(hero) {
+  if (!hero || !motionOK() || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  let raf = 0;
+  hero.addEventListener('pointermove', (e) => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const r = hero.getBoundingClientRect();
+      hero.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3));
+      hero.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5).toFixed(3));
+    });
+  });
+  hero.addEventListener('pointerleave', () => { hero.style.setProperty('--px', 0); hero.style.setProperty('--py', 0); });
 }
 
 // ===================== Request form (เบิก) =====================
@@ -1220,6 +1277,8 @@ function renderRequestForm(page) {
   if (pre && pre.active && !state.picks[pre.id]) state.picks[pre.id] = 1;
   // มาจาก "เพิ่มประวัติย้อนหลัง → เบิกย้อนหลัง" ของหน้าพัสดุ: เปิดช่องวันที่ไว้ให้
   const backDate = isAdmin() && /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') ? params.get('date') : '';
+  // มาจากช่องค้นหาในหน้าแรก: ใส่คำค้นไว้ให้
+  const q0 = (params.get('q') || '').slice(0, 80);
   if (params.toString()) history.replaceState(null, '', '#/request');
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -1362,6 +1421,7 @@ function renderRequestForm(page) {
       const n = state.picks[i.id] || 0;
       const out = i.available_qty <= 0;
       return `<li class="pick ${out ? 'out' : ''} ${n ? 'selected' : ''}">
+        ${artImg(i, 'pick-art')}
         <div class="pick-body">
           <div class="pick-name">${esc(i.name)}</div>
           <div class="pick-meta"><span class="code">${esc(i.code)}</span>${stockBadge(i)}${i.price > 0 ? `<span class="price">${fmtMoney(i.price)} บาท / ${esc(i.unit)}</span>` : ''}</div>
@@ -1543,7 +1603,9 @@ function renderRequestForm(page) {
 
   // ตัดรายการที่ถูกลบ/ปิดใช้งานออกจากที่เลือกไว้
   for (const id of Object.keys(state.picks)) if (!itemById(id)?.active) delete state.picks[id];
+  if (q0) $('#rf-q').value = q0;
   drawList();
+  if (q0) requestAnimationFrame(() => $('.pick-col')?.scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' }));
 }
 
 // รายการพัสดุในใบเบิก บรรทัดละ 1 รายการ ลงท้ายด้วยจำนวน (ยาวเกิน max แสดง "และอีก n รายการ")
@@ -1867,7 +1929,7 @@ function renderItems(page) {
       return `
       <div class="item-card${i.available_qty <= 0 ? ' out' : ''}${changed ? ' changed' : ''}" data-item="${i.id}">
         <div class="top">
-          <span class="pick-icon">${ICON.box}</span>
+          ${artImg(i, 'item-art')}
           <div style="flex:1;min-width:0"><div class="name">${esc(i.name)}</div><div class="code">${esc(i.code)} · ${esc(i.category || 'ไม่ระบุหมวด')}</div>${packChip(i)}</div>
         </div>
         ${(() => {
