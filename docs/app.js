@@ -795,6 +795,45 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
   }, { passive: true });
 }
 
+// ===================== Liquid motion =====================
+// แสงบนผิวกระจกวิ่งตามเมาส์ (การ์ด/ไทล์) · แถบเมนูทึบขึ้นเมื่อเลื่อนหน้า · ป๊อปอัปโตจากจุดที่กด
+if (motionOK() && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  let glassEl = null;
+  addEventListener('pointermove', (e) => {
+    const g = e.target.closest?.('.card, .item-card, .choice, .stat-strip a, .hx-steps li, .hx-tile, .hx-help');
+    if (g !== glassEl) { glassEl?.classList.remove('lit'); glassEl = g; g?.classList.add('lit'); }
+    if (!g) return;
+    const r = g.getBoundingClientRect();
+    g.style.setProperty('--gx', `${Math.round(e.clientX - r.left)}px`);
+    g.style.setProperty('--gy', `${Math.round(e.clientY - r.top)}px`);
+  }, { passive: true });
+}
+{
+  let sraf = 0;
+  const onScroll = () => {
+    if (sraf) return;
+    sraf = requestAnimationFrame(() => { sraf = 0; document.documentElement.classList.toggle('scrolled', scrollY > 8); });
+  };
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+}
+{
+  let lastPt = null;
+  addEventListener('pointerdown', (e) => { lastPt = [e.clientX, e.clientY, Date.now()]; }, { capture: true, passive: true });
+  new MutationObserver((ms) => {
+    for (const m of ms) {
+      const d = m.target;
+      if (!d.matches('dialog.sheet') || !d.open) continue;
+      // จอใหญ่: โตจากจุดที่เพิ่งกด (ภายใน 1 วินาที) · มือถือเป็นแผ่นเลื่อนขึ้นตามเดิม
+      if (lastPt && Date.now() - lastPt[2] < 1000 && innerWidth > 600 && motionOK()) {
+        const r = d.getBoundingClientRect();
+        d.style.transformOrigin = `${Math.round(lastPt[0] - r.left)}px ${Math.round(lastPt[1] - r.top)}px`;
+        d.classList.add('grow');
+      } else { d.style.transformOrigin = ''; d.classList.remove('grow'); }
+    }
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+}
+
 // ===================== Routing =====================
 // ผู้ใช้ทั่วไปเห็นหน้าแรก หน้าเบิกพัสดุ และพัสดุคงเหลือ (ดูอย่างเดียว) หน้าอื่นเปิดได้หลังเข้าสู่ระบบเจ้าหน้าที่
 const ROUTES = {
@@ -1034,7 +1073,7 @@ function render(enter = false) {
   const tabs = SUBTABS[ROUTES[key].group];
   if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${typeof label === 'function' ? label() : label}</a>`).join('')}</nav>`);
   ROUTES[key].render(page);
-  if (enter) { choreograph(page); if (key === 'home') countUp(page); }
+  if (enter) choreograph(page);
 }
 
 let lastSnapshot = '';
@@ -1055,14 +1094,12 @@ async function route() {
     if (changed) window.scrollTo(0, 0);
     render(changed && !sameGroup);
     if (useVT && from === 'request' && key === 'home') {
-      const h = $('.choice.withdraw h2');
-      mark(h);
-      h?.closest('.choice')?.classList.remove('in');
+      mark($('#home-title'));
     }
     if (morph && key === 'request') $('#rf-title')?.closest('.page-head')?.classList.remove('in');
   };
   if (useVT) {
-    if (from === 'home' && key === 'request') mark($('.choice.withdraw h2'));
+    if (from === 'home' && key === 'request') mark($('#home-title'));
     document.documentElement.classList.add('vt');
     let vt;
     try { vt = document.startViewTransition(update); } catch { document.documentElement.classList.remove('vt'); update(); }
@@ -1150,14 +1187,14 @@ const ART = [
   ['gauze', /ก๊อซ|ก็อซ|ก๊อส|gauze|สำลี|cotton|sponge|swab|ผ้า|pad/],
   ['tube', /สาย|ท่อ|tube|foley|cath|line|airway|suction|cannula|canula|ett|way|connector|set/],
   ['bottle', /ขวด|น้ำเกลือ|alcohol|แอลกอฮอล์|nss|solution|เจล|gel|สบู่|น้ำยา|ml|humidifier|spray/],
-  ['capsule', /ยา|capsule|tablet|เม็ด/],
+  ['capsule', /ยา(?!ง)|capsule|tablet|เม็ด/],
   ['clipboard', /กระดาษ|ปากกา|แฟ้ม|แบบฟอร์ม|ซอง|สมุด|paper|pen|สำนักงาน|เครื่องเขียน/],
 ];
 const artCache = new Map();
 function itemArt(i) {
   const key = `${i.name}|${i.category || ''}`;
   if (!artCache.has(key)) {
-    const t = key.toLowerCase();
+    const t = key.toLowerCase().replace(/(มิ|ไม่)ใช่ยา/g, ''); // หมวด "เวชภัณฑ์มิใช่ยา" ไม่ใช่ยา
     artCache.set(key, (ART.find(([, re]) => re.test(t)) || ['box'])[0]);
   }
   return `img/${artCache.get(key)}.webp`;
@@ -1165,53 +1202,91 @@ function itemArt(i) {
 const artImg = (i, cls = 'art-thumb') => `<span class="${cls}" aria-hidden="true"><img src="${itemArt(i)}" alt="" loading="lazy" decoding="async" width="88" height="88"></span>`;
 
 // ===================== Home =====================
+// หน้าแรกแบบหน้าโชว์สินค้า: หัวเรื่องใหญ่กลางจอ ภาพ 3 มิติ ตัวเลขสด ขั้นตอน 3 ขั้น หมวดพัสดุ ช่วยเหลือ
+const ART_LABEL = { glove: 'ถุงมือ', mask: 'หน้ากาก', gauze: 'ผ้าก๊อซ / สำลี', tube: 'สาย / ท่อ', tape: 'เทป / ปิดแผล', bottle: 'น้ำยา / ขวด', blade: 'เข็ม / ใบมีด', capsule: 'ยา', clipboard: 'สำนักงาน', box: 'อื่น ๆ' };
+const artKind = (i) => itemArt(i).slice(4, -5);
 function renderHome(page) {
   const items = state.db.items.filter((i) => i.active);
   const ready = items.filter((i) => i.available_qty > 0);
   const low = items.filter(isLow);
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' });
-  // กดตัวเลขเพื่อดูหน้าพัสดุคงเหลือ
-  const stat = (img, v, l, q = '', tone = '') =>
-    `<a href="#/items${q}" class="${tone}"><img src="img/${img}.webp" alt="" width="64" height="64" decoding="async"><span class="stat-txt"><span class="v">${v}</span><span class="l">${l}</span></span></a>`;
+  // หมวดพัสดุ (เดาจากชื่อ) เรียงตามจำนวนรายการ ไม่รวม "อื่น ๆ"
+  const kinds = new Map();
+  for (const i of items) { const k = artKind(i); if (k !== 'box') kinds.set(k, (kinds.get(k) || 0) + 1); }
+  const topKinds = [...kinds].sort((x, y) => y[1] - x[1]).slice(0, 5); // ใบใหญ่ 1 + ใบเล็ก 4 เต็มตารางพอดี
+  const tel = CONTACT_PHONE.replace(/[^\d+]/g, '');
   page.insertAdjacentHTML('beforeend', `
-    <section class="hero hero-3d">
-      <div class="hero-tx">
-        <p class="hero-pill"><i aria-hidden="true"></i>${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
-        <h1>เบิกพัสดุ<br><span class="gradient-text">ง่าย ๆ <span class="nw">ด้วยคลิกเดียว</span></span></h1>
-        <p class="lead">เห็นยอดคงเหลือจริงก่อนเบิก กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
-        <form class="hero-search" id="home-q" role="search">
-          <label class="search">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="พิมพ์ชื่อพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
-          <button class="btn primary lg" type="submit">เริ่มเบิก</button>
-        </form>
-        <p class="hero-alt">หรือ <a href="#/items">ดูพัสดุคงเหลือทั้งหมด</a></p>
+    <section class="hx">
+      <p class="hx-pill"><i aria-hidden="true"></i>${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')}<span>· ${esc(todayTh)}</span></p>
+      <h1 class="hx-title"><span id="home-title">เบิกพัสดุ</span><span class="hx-grad">ง่าย ๆ <span class="nw">ในคลิกเดียว</span></span></h1>
+      <p class="hx-lead">เห็นยอดคงเหลือจริงก่อนเบิก กรอกชื่อและแผนก<br class="desk-br"> แล้วรับใบเบิก PDF ได้ทันที</p>
+      <div class="hx-cta">
+        <a class="btn primary lg hx-go" href="#/request">เริ่มเบิกพัสดุ</a>
+        <a class="hx-link" href="#/items">ดูพัสดุคงเหลือ <span aria-hidden="true">›</span></a>
       </div>
-      <div class="hero-art" aria-hidden="true">
-        <img class="big" src="img/hero.webp" alt="" width="1099" height="878" decoding="async" fetchpriority="high">
-        <img class="f f1" src="img/cross.webp" alt="" width="120" height="120">
-        <img class="f f2" src="img/capsule.webp" alt="" width="120" height="120">
-        <img class="f f3" src="img/mask.webp" alt="" width="120" height="120">
+      <form class="hx-search" id="home-q" role="search">
+        <label class="search">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="ค้นหาพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
+        <button class="hx-search-go" type="submit" aria-label="ค้นหาแล้วเริ่มเบิก">›</button>
+      </form>
+      <div class="hx-stage" aria-hidden="true">
+        <span class="hx-glow"></span>
+        <img class="hx-main" src="img/hero.webp" alt="" width="1099" height="878" decoding="async" fetchpriority="high">
+        <img class="hx-f f1" src="img/cross.webp" alt="" width="120" height="120">
+        <img class="hx-f f2" src="img/capsule.webp" alt="" width="120" height="120">
+        <img class="hx-f f3" src="img/mask.webp" alt="" width="120" height="120">
+        <img class="hx-f f4" src="img/glove.webp" alt="" width="120" height="120">
       </div>
     </section>
-    ${helpNotice()}
-    <div class="stat-strip">
-      ${stat('box', fmtNum(items.length), 'รายการพัสดุทั้งหมด')}
-      ${stat('cross', fmtNum(ready.length), 'มีของพร้อมเบิก', '', 'ok')}
-      ${stat('bottle', fmtNum(low.length), 'หมด / ใกล้หมด', '?low=1', low.length > 0 ? 'warn' : '')}
-    </div>
-    <div class="choice-grid single">
-      <a class="choice withdraw" href="#/request">
-        <span class="choice-icon"><img src="img/clipboard.webp" alt="" width="88" height="88" decoding="async"></span>
-        <h2>เบิกพัสดุ</h2>
-        <p>เวชภัณฑ์และวัสดุสิ้นเปลือง เลือกได้หลายรายการในใบเดียว เบิกไปใช้ในหน่วยงานได้ทันที</p>
-        <span class="cta">เริ่มเบิกพัสดุ</span>
-      </a>
-    </div>`);
+
+    ${helpNotice(true)}
+
+    <section class="hx-stats stat-strip" data-rv aria-label="ภาพรวมพัสดุตอนนี้">
+      <a href="#/items"><span class="v">${fmtNum(items.length)}</span><span class="l">รายการพัสดุ</span></a>
+      <a href="#/items" class="ok"><span class="v">${fmtNum(ready.length)}</span><span class="l">มีของพร้อมเบิก</span></a>
+      <a href="#/items?low=1" class="${low.length ? 'warn' : ''}"><span class="v">${fmtNum(low.length)}</span><span class="l">หมด / ใกล้หมด</span></a>
+    </section>
+
+    <section class="hx-sec" aria-labelledby="hx-steps-t">
+      <p class="hx-kicker" data-rv>ใช้งานง่าย</p>
+      <h2 class="hx-h2" id="hx-steps-t" data-rv>3 ขั้นตอน ได้ใบเบิกทันที</h2>
+      <ol class="hx-steps">
+        <li data-rv><img src="img/box.webp" alt="" width="120" height="120" loading="lazy"><b><i>1</i>เลือกพัสดุ</b><span>ค้นหาหรือไล่ตาม A–Z / ก–ฮ เลือกได้หลายรายการในใบเดียว</span></li>
+        <li data-rv><img src="img/clipboard.webp" alt="" width="120" height="120" loading="lazy"><b><i>2</i>กรอกชื่อและแผนก</b><span>ชื่อหัวหน้าแผนก ระบบใส่ให้อัตโนมัติ ไม่ต้องกรอกกระดาษ</span></li>
+        <li data-rv><img src="img/chart.webp" alt="" width="120" height="120" loading="lazy"><b><i>3</i>รับใบเบิก PDF</b><span>บันทึกหรือพิมพ์ได้ทันที ทั้ง iPhone Android และคอม</span></li>
+      </ol>
+    </section>
+
+    ${topKinds.length ? `<section class="hx-sec" aria-labelledby="hx-kinds-t">
+      <p class="hx-kicker" data-rv>เลือกตามหมวด</p>
+      <h2 class="hx-h2" id="hx-kinds-t" data-rv>หาของที่ต้องการได้เร็วขึ้น</h2>
+      <div class="hx-bento">
+        ${topKinds.map(([k, n]) => `<a class="hx-tile" data-rv href="#/request?kind=${k}">
+          <img src="img/${k}.webp" alt="" width="120" height="120" loading="lazy">
+          <b>${esc(ART_LABEL[k])}</b><span>${fmtNum(n)} รายการ</span><i aria-hidden="true">›</i></a>`).join('')}
+      </div>
+    </section>` : ''}
+
+    <section class="hx-help" data-rv aria-label="ต้องการความช่วยเหลือ">
+      <img src="img/bell.webp" alt="" width="120" height="120" loading="lazy">
+      <div class="hx-help-tx"><h2>ของหมด หรือไม่แน่ใจ?</h2><p>ของที่หมดหรือคงเหลือ 0 ต้องติดต่อเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p></div>
+      <div class="hx-help-act">
+        ${tel ? `<a class="btn contact-call" href="tel:${esc(tel)}">${ICON.phone}<span>โทร ${esc(CONTACT_PHONE)}</span></a>` : ''}
+        ${CONTACT_LINE ? `<a class="btn contact-line" href="${esc(CONTACT_LINE)}" target="_blank" rel="noopener">${ICON.chat}<span>LINE</span></a>` : ''}
+        <a class="btn" href="#/help">${ICON.book}<span>วิธีใช้งาน</span></a>
+      </div>
+    </section>
+
+    <section class="hx-end" data-rv>
+      <h2>พร้อมเบิกแล้วใช่ไหม</h2>
+      <a class="btn primary lg" href="#/request">เริ่มเบิกพัสดุ</a>
+    </section>`);
   $('#home-q').addEventListener('submit', (e) => {
     e.preventDefault();
     const q = e.target.q.value.trim();
     location.hash = q ? `#/request?q=${encodeURIComponent(q)}` : '#/request';
   });
-  heroParallax($('.hero-3d'));
+  heroParallax($('.hx'));
+  reveal(page);
 }
 // ของ 3D ขยับตามเมาส์เล็กน้อย (เฉพาะคอมที่มีเมาส์ และไม่ได้ตั้งค่าลดการเคลื่อนไหว)
 function heroParallax(hero) {
@@ -1226,6 +1301,28 @@ function heroParallax(hero) {
     });
   });
   hero.addEventListener('pointerleave', () => { hero.style.setProperty('--px', 0); hero.style.setProperty('--py', 0); });
+}
+// เนื้อหาค่อย ๆ ปรากฏเมื่อเลื่อนมาถึง (เบลอ → ชัด) · ลดการเคลื่อนไหว / ไม่รองรับ = แสดงทันที
+let revealIO = null;
+function reveal(root) {
+  revealIO?.disconnect();
+  const els = $$('[data-rv]', root);
+  if (!motionOK() || !('IntersectionObserver' in window)) return;
+  const groups = new Map();
+  els.forEach((el) => {
+    const p = el.parentElement;
+    const n = groups.get(p) || 0;
+    groups.set(p, n + 1);
+    el.style.setProperty('--rv-i', n);
+    el.classList.add('rv');
+  });
+  revealIO = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add('rv-in');
+    if (e.target.matches('.stat-strip')) countUp(e.target.parentElement);
+    revealIO.unobserve(e.target);
+  }), { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+  els.forEach((el) => revealIO.observe(el));
 }
 
 // ===================== Request form (เบิก) =====================
@@ -1279,6 +1376,7 @@ function renderRequestForm(page) {
   const backDate = isAdmin() && /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') ? params.get('date') : '';
   // มาจากช่องค้นหาในหน้าแรก: ใส่คำค้นไว้ให้
   const q0 = (params.get('q') || '').slice(0, 80);
+  let kind = ART_LABEL[params.get('kind')] ? params.get('kind') : '';
   if (params.toString()) history.replaceState(null, '', '#/request');
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -1322,6 +1420,7 @@ function renderRequestForm(page) {
               <button type="button" data-show="picked">ที่เลือก<span class="seg-count" id="rf-picked-n"></span></button>
             </div>
             <span class="muted small" id="rf-shown"></span>
+            <button type="button" class="kind-chip" id="rf-kind" hidden></button>
           </div>
           <div class="az" id="rf-az"></div>
         </div>
@@ -1404,6 +1503,10 @@ function renderRequestForm(page) {
     if (show === 'ready') items = items.filter((i) => i.available_qty > 0 || state.picks[i.id]);
     if (show === 'picked') items = items.filter((i) => state.picks[i.id]);
     if (q) items = items.filter((i) => norm(i.name + ' ' + i.code).includes(q));
+    if (kind) items = items.filter((i) => artKind(i) === kind);
+    const kc = $('#rf-kind');
+    kc.hidden = !kind;
+    if (kind) { kc.innerHTML = `<img src="img/${kind}.webp" alt="" width="22" height="22">หมวด ${esc(ART_LABEL[kind])} <span aria-hidden="true">✕</span>`; kc.setAttribute('aria-label', `เอาตัวกรองหมวด ${ART_LABEL[kind]} ออก`); }
     const pickedN = Object.keys(state.picks).length;
     $$('#rf-show button').forEach((b) => b.classList.toggle('active', b.dataset.show === show));
     const pn = pickedN ? ` ${pickedN}` : '';
@@ -1529,6 +1632,7 @@ function renderRequestForm(page) {
   });
   // พิมพ์ค้นหาเร็ว ๆ วาดรายการใหม่ครั้งเดียวต่อเฟรม (ไม่วาด 301 แถวทุกตัวอักษร)
   let qFrame = 0;
+  $('#rf-kind').addEventListener('click', () => { kind = ''; drawList(); $('#rf-q').focus(); });
   $('#rf-q').addEventListener('input', () => { cancelAnimationFrame(qFrame); qFrame = requestAnimationFrame(drawList); });
   $$('#rf-show button').forEach((b) => b.addEventListener('click', () => { show = b.dataset.show; drawList(); }));
   // กดตัวอักษร → เลื่อนไปที่กลุ่มนั้น (เผื่อความสูงแถบเมนูและแถบค้นหาที่ติดอยู่ด้านบน)
@@ -1605,7 +1709,7 @@ function renderRequestForm(page) {
   for (const id of Object.keys(state.picks)) if (!itemById(id)?.active) delete state.picks[id];
   if (q0) $('#rf-q').value = q0;
   drawList();
-  if (q0) requestAnimationFrame(() => $('.pick-col')?.scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' }));
+  if (q0 || kind) requestAnimationFrame(() => $('.pick-col')?.scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' }));
 }
 
 // รายการพัสดุในใบเบิก บรรทัดละ 1 รายการ ลงท้ายด้วยจำนวน (ยาวเกิน max แสดง "และอีก n รายการ")
