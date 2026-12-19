@@ -1016,7 +1016,7 @@ document.addEventListener('click', (e) => {
 });
 
 // องค์ประกอบที่ค่อย ๆ ลอยขึ้นตามลำดับการอ่าน เมื่อเปลี่ยนหน้า (ไม่เล่นซ้ำตอนซิงก์ข้อมูล/พิมพ์ค้นหา)
-const ENTER = '.page > .banner, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
+const ENTER = '.page > .banner, .dash-hero, .task-row > .task, .dash-grid > .card, .stat3-row > .stat3, .page > .v2-bar, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
 let enterTimer;
 function choreograph(page) {
   if (!motionOK()) return;
@@ -1047,7 +1047,7 @@ function countUp(root) {
 
 // แท็บย่อยของหน้าที่รวมกัน
 const SUBTABS = {
-  dashboard: [['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน']],
+  dashboard: [['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน'], ['board', 'Live board']],
   history: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']],
   settings: [['settings', 'รายการตัวเลือก'], ['sheet', 'Google Sheet']],
   reports: [['reports', 'รายงาน'], ['budget', 'งบประมาณแผนก']],
@@ -1200,6 +1200,46 @@ function itemArt(i) {
   return `img/${artCache.get(key)}.webp`;
 }
 const artImg = (i, cls = 'art-thumb') => `<span class="${cls}" aria-hidden="true"><img src="${itemArt(i)}" alt="" loading="lazy" decoding="async" width="88" height="88"></span>`;
+
+// ===================== ส่วนประกอบ UI v2 (ตามต้นแบบ) =====================
+// ป้ายแผนกสีเจล: สีตามชื่อแผนก (แผนกที่ไม่รู้จักได้สีจากชุดสีเดิมเสมอ)
+const DEPT_COLORS = { ICU: '#1d66dd', ER: '#c24a20', OR: '#17785f', LR: '#a3407a', IPD5: '#5b4fc4', IPD6: '#356d9e', OPD: '#7a5a17', CSSD: '#3d5577' };
+const DEPT_PALETTE = ['#1d66dd', '#c24a20', '#17785f', '#a3407a', '#5b4fc4', '#356d9e', '#7a5a17', '#3d5577', '#0e7c86', '#9a4d14'];
+function deptColor(d) {
+  const k = String(d || '').trim().toUpperCase();
+  if (DEPT_COLORS[k]) return DEPT_COLORS[k];
+  let h = 0;
+  for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return DEPT_PALETTE[h % DEPT_PALETTE.length];
+}
+const deptBadge = (d) => {
+  const t = String(d || '?').trim();
+  const short = t.length > 5 ? t.slice(0, 4) : t;
+  return `<span class="dept${short.length > 3 ? ' long' : ''}" style="--dc:${deptColor(t)}" aria-hidden="true">${esc(short)}</span>`;
+};
+// ป้ายสถานะมีจุด (good / warn / bad / info)
+const tag = (tone, text) => `<span class="tag ${tone}">${text}</span>`;
+// วันเวลาในข้อมูลเป็น "YYYY-MM-DD HH:MM:SS" (Safari อ่านแบบมีช่องว่างไม่ได้)
+const parseStamp = (s) => new Date(String(s || '').replace(' ', 'T'));
+const TIME_FMT = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit' });
+const fmtTime = (s) => { const d = parseStamp(s); return isNaN(d) ? '' : TIME_FMT.format(d); };
+const IC_DL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4L11 12.2V3ZM5 18h14v2H5v-2Z"/></svg>';
+// เวลาที่รอ (นาที/ชม.) จากเวลาที่เบิก
+function waitText(iso) {
+  const m = Math.max(0, Math.round((Date.now() - parseStamp(iso).getTime()) / 60000));
+  if (m < 60) return `${fmtNum(m)} นาที`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)} ชม.${m % 60 ? ` ${m % 60} นาที` : ''}`;
+  return `${fmtNum(Math.floor(m / 1440))} วัน`;
+}
+// หัววันในรายการ: วันนี้ / เมื่อวาน / วันที่
+function dayLabel(ymd) {
+  const d = new Date(ymd + 'T00:00:00');
+  const wd = d.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' });
+  const t = today();
+  const y = new Date(Date.now() - 864e5);
+  const yd = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+  return ymd === t ? `วันนี้ · ${wd}` : ymd === yd ? `เมื่อวาน · ${wd}` : wd;
+}
 
 // ===================== Home =====================
 // หน้าแรกแบบหน้าโชว์สินค้า: หัวเรื่องใหญ่กลางจอ ภาพ 3 มิติ ตัวเลขสด ขั้นตอน 3 ขั้น หมวดพัสดุ ช่วยเหลือ
@@ -1383,9 +1423,18 @@ function renderRequestForm(page) {
   page.insertAdjacentHTML('beforeend', `
     <form id="rf" class="wd" novalidate>
       <div class="page-head wd-head">
-        <p class="eyebrow">${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
-        <h1 id="rf-title">เบิกพัสดุ</h1>
-        <p class="lead" id="rf-lead">เลือกพัสดุ กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+        <div class="wd-head-row">
+          <div class="wd-head-text">
+            <p class="eyebrow">${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
+            <h1 id="rf-title">เบิกพัสดุ</h1>
+            <p class="lead" id="rf-lead">กด + หรือพิมพ์จำนวน กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+          </div>
+          <ol class="steps" id="rf-steps" aria-label="ขั้นตอนการเบิก">
+            <li data-step="1"><b>1</b><span>เลือกพัสดุ</span></li>
+            <li data-step="2"><b>2</b><span>กรอกชื่อ</span></li>
+            <li data-step="3"><b>3</b><span>ส่งใบเบิก</span></li>
+          </ol>
+        </div>
         ${helpNotice(true)}
       </div>
       <aside class="group slip">
@@ -1393,6 +1442,7 @@ function renderRequestForm(page) {
           <span class="slip-ic" aria-hidden="true">${ICON.withdraw}</span>
           <div><h2>ใบเบิกพัสดุ</h2><p class="slip-sub">ข้อมูลผู้เบิก</p></div>
         </div>
+        <div class="slip-items" id="rf-slip" aria-live="polite"></div>
         <div class="fields">
           ${nameFields(lsGet('last-first') || splitName(lsGet('last-name'))[0], lsGet('last-first') ? lsGet('last-last') : splitName(lsGet('last-name'))[1],
             null, lsGet('last-dept'))}
@@ -1401,29 +1451,28 @@ function renderRequestForm(page) {
           ${isAdmin() ? `<label class="field full rf-date">วันที่เบิก <span class="hint">(เจ้าหน้าที่ · ลงใบเบิกย้อนหลังได้)</span>${dateInput('date', backDate || today())}
             <span class="hint warn-t" id="rf-back" hidden>ลงย้อนหลัง: ใบนี้นับในรายงาน/งบของวันที่นี้ · เลขที่ใบเบิกตามปีของวันที่นี้ · ไม่แจ้งเตือน LINE</span></label>` : ''}
         </div>
-        <div class="slip-items" id="rf-slip" aria-live="polite"></div>
         <div class="checkout">
           <div class="sum"><strong id="rf-count"></strong><b class="sum-money" id="rf-money" hidden></b><span id="rf-detail"></span></div>
           <p class="thai-block-note" hidden>⚠️ ชื่อ-นามสกุลมีภาษาอังกฤษ — แก้เป็นภาษาไทยก่อนจึงจะส่งได้</p>
           <button class="btn primary lg" id="rf-submit"></button>
         </div>
       </aside>
-      <section class="group pick-col">
-        <div class="group-head"><h2>เลือกพัสดุ</h2></div>
+      <section class="pick-col" aria-labelledby="rf-pick-h">
+        <h2 class="sr-only" id="rf-pick-h">เลือกพัสดุ</h2>
         ${stockOutNotice()}
         <div class="pick-tools">
-          <div class="search">${ICON.search}<input type="search" id="rf-q" autocomplete="off" placeholder="ค้นหา เช่น airway, ถุงมือ, NSO-010"></div>
-          <div class="pick-filter">
+          <div class="v2-bar pick-bar">
+            <div class="search">${ICON.search}<input type="search" id="rf-q" autocomplete="off" placeholder="ค้นหาชื่อหรือรหัส เช่น Foley, ถุงมือ, NSO-010"></div>
             <div class="segmented" id="rf-show">
               <button type="button" data-show="all">ทั้งหมด</button>
               <button type="button" data-show="ready">มีของ</button>
-              <button type="button" data-show="picked">ที่เลือก<span class="seg-count" id="rf-picked-n"></span></button>
+              <button type="button" data-show="picked">เลือกแล้ว<span class="seg-count" id="rf-picked-n"></span></button>
             </div>
-            <span class="muted small" id="rf-shown"></span>
-            <button type="button" class="kind-chip" id="rf-kind" hidden></button>
           </div>
           <div class="az" id="rf-az"></div>
         </div>
+        <div class="v2-bar chips-bar"><div class="chips scroll" id="rf-kinds" role="group" aria-label="หมวดพัสดุ"></div><span class="muted small" id="rf-shown"></span></div>
+        <div class="v2-bar freq" id="rf-freq" hidden></div>
         <div id="rf-list"></div>
       </section>
     </form>`);
@@ -1454,6 +1503,33 @@ function renderRequestForm(page) {
     if (on) az.scrollTo({ left: on.offsetLeft - (az.clientWidth - on.offsetWidth) / 2, behavior: motionOK() ? 'smooth' : 'auto' });
   }
   const allowed = () => itemsView().filter((i) => i.active);
+  // ขั้นตอน 1 เลือกพัสดุ → 2 กรอกชื่อ → 3 ส่งใบเบิก
+  function drawSteps() {
+    const picked = Object.keys(state.picks).length > 0;
+    const named = !!(form.first_name?.value.trim() && form.last_name?.value.trim() && form.department?.value);
+    const st = [picked ? 'done' : 'on', named ? 'done' : picked ? 'on' : '', picked && named ? 'on' : ''];
+    $$('#rf-steps li').forEach((li, k) => {
+      li.className = st[k];
+      li.querySelector('b').innerHTML = st[k] === 'done' ? TOAST_IC.ok : String(k + 1);
+      if (st[k] === 'on') li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+  }
+  form.addEventListener('input', drawSteps);
+  form.addEventListener('change', drawSteps);
+  // เบิกบ่อยของแผนกนี้ (จำในเครื่องนี้หลังส่งใบเบิกสำเร็จ) · กดเพื่อเพิ่มทีละ 1
+  const freqOf = (d) => { try { return JSON.parse(lsGet('freq') || '{}')[d] || {}; } catch { return {}; } };
+  function drawFreq() {
+    const box = $('#rf-freq');
+    const d = form.department?.value || lsGet('last-dept') || '';
+    const f = freqOf(d);
+    const top = Object.keys(f).sort((a, b) => f[b] - f[a]).map(itemById).filter((i) => i && i.active).slice(0, 4);
+    box.hidden = top.length < 2;
+    if (box.hidden) return;
+    box.innerHTML = `<p class="freq-h"><b>${esc(d)} เบิกบ่อย</b> · กดเพื่อเพิ่มทีละ 1</p><div class="freq-list">${top.map((i) => {
+      const n = state.picks[i.id] || 0;
+      return `<button type="button" class="freq-it${n ? ' on' : ''}" data-inc="${i.id}" aria-label="เพิ่ม ${esc(i.name)}">${artImg(i, 'freq-art')}<span class="freq-n">${esc(i.name)}</span>${n ? `<b class="freq-q">${fmtNum(n)}</b>` : `<i class="freq-add">${IC.plus}</i>`}</button>`;
+    }).join('')}</div>`;
+  }
 
   function drawSummary() {
     const chosen = Object.entries(state.picks).map(([id, q]) => ({ item: itemById(id), q })).filter((x) => x.item);
@@ -1464,8 +1540,9 @@ function renderRequestForm(page) {
     $('#rf-money').hidden = !money;
     $('#rf-money').textContent = `ราคารวม ${fmtMoney(money)} บาท`;
     $('#rf-detail').textContent = chosen.length ? chosen.map((x) => `${x.item.name} ${fmtNum(x.q)} ${x.item.unit}${hasPack(x.item) ? ` (${pcsText(x.item, x.q)})` : ''}`).join(', ') : 'เลือกพัสดุที่ต้องการเบิกจากรายการด้านบน';
-    $('#rf-submit').textContent = 'ยืนยันการเบิก';
+    $('#rf-submit').textContent = 'ตรวจและยืนยันใบเบิก';
     form.classList.toggle('has-picks', chosen.length > 0);
+    drawSteps();
     // ใบเบิกด้านขวา (จอกว้าง): รายการที่เลือกพร้อมปุ่มปรับจำนวน
     $('#rf-slip').innerHTML = chosen.length
       ? `<ul class="slip-list">${chosen.map(({ item: i, q }) => `<li>
@@ -1475,7 +1552,7 @@ function renderRequestForm(page) {
             <b>${fmtNum(q)}</b>
             <button type="button" data-inc="${i.id}" aria-label="เพิ่ม ${esc(i.name)}" ${q >= MAX_QTY ? 'disabled' : ''}>${IC.plus}</button>
           </div></li>`).join('')}</ul>`
-      : `<div class="slip-empty">${ICON.box}<span>ยังไม่ได้เลือกพัสดุ<br><small>แตะ "+ เลือก" ที่รายการด้านซ้าย</small></span></div>`;
+      : `<div class="slip-empty">${ICON.box}<span>ยังไม่ได้เลือกพัสดุ<br><small>แตะ "+ เพิ่มลงใบเบิก" ที่การ์ดพัสดุ</small></span></div>`;
     if (chosen.length && money) $('#rf-slip').insertAdjacentHTML('beforeend', `<div class="slip-total"><span>ราคารวมทั้งหมด</span><b>${fmtMoney(money)} บาท</b></div>`);
   }
 
@@ -1493,8 +1570,8 @@ function renderRequestForm(page) {
   let tick = null; // การเปลี่ยนจำนวนล่าสุด ใช้เล่นอนิเมชันหลังวาดรายการใหม่
   // เบิกของที่หมดได้ ยอดจะติดลบ (ค้างจ่าย) แล้วหักล้างเมื่อรับเข้าครั้งถัดไป
   const stockBadge = (i) => i.available_qty < 0 ? `<span class="stock out">ติดลบ ${fmtNum(-i.available_qty)} ${esc(i.unit)}</span>`
-    : i.available_qty === 0 ? '<span class="stock out">หมด</span>'
-    : `<span class="stock ${isLow(i) ? 'low' : 'ok'}">${isLow(i) ? 'เหลือน้อย' : 'เหลือ'} ${fmtNum(i.available_qty)} ${esc(i.unit)}</span>`;
+    : `<span class="stock ${i.available_qty === 0 ? 'out' : isLow(i) ? 'low' : 'ok'}">คงเหลือ <b>${fmtNum(i.available_qty)}</b> ${esc(i.unit)}${isLow(i) && i.available_qty > 0 ? ' · เหลือน้อย' : ''}</span>`;
+  const stockTag = (i) => i.available_qty <= 0 ? tag('bad', 'หมด') : isLow(i) ? tag('warn', 'ใกล้หมด') : tag('good', 'พร้อมเบิก');
 
   function drawList() {
     const q = norm($('#rf-q').value.trim());
@@ -1503,10 +1580,13 @@ function renderRequestForm(page) {
     if (show === 'ready') items = items.filter((i) => i.available_qty > 0 || state.picks[i.id]);
     if (show === 'picked') items = items.filter((i) => state.picks[i.id]);
     if (q) items = items.filter((i) => norm(i.name + ' ' + i.code).includes(q));
+    const kn = {};
+    items.forEach((i) => { const k = artKind(i); kn[k] = (kn[k] || 0) + 1; });
     if (kind) items = items.filter((i) => artKind(i) === kind);
-    const kc = $('#rf-kind');
-    kc.hidden = !kind;
-    if (kind) { kc.innerHTML = `<img src="img/${kind}.webp" alt="" width="22" height="22">หมวด ${esc(ART_LABEL[kind])} <span aria-hidden="true">✕</span>`; kc.setAttribute('aria-label', `เอาตัวกรองหมวด ${ART_LABEL[kind]} ออก`); }
+    $('#rf-kinds').innerHTML = `<button type="button" data-kind="" class="${kind ? '' : 'on'}">ทั้งหมด</button>` +
+      Object.keys(ART_LABEL).filter((k) => kn[k] || k === kind).sort((a, b) => (a === 'box') - (b === 'box') || (kn[b] || 0) - (kn[a] || 0))
+        .map((k) => `<button type="button" data-kind="${k}" class="${k === kind ? 'on' : ''}"><img src="img/${k}.webp" alt="" width="20" height="20">${esc(ART_LABEL[k])}<small>${fmtNum(kn[k] || 0)}</small></button>`).join('');
+    drawFreq();
     const pickedN = Object.keys(state.picks).length;
     $$('#rf-show button').forEach((b) => b.classList.toggle('active', b.dataset.show === show));
     const pn = pickedN ? ` ${pickedN}` : '';
@@ -1524,10 +1604,11 @@ function renderRequestForm(page) {
       const n = state.picks[i.id] || 0;
       const out = i.available_qty <= 0;
       return `<li class="pick ${out ? 'out' : ''} ${n ? 'selected' : ''}">
+        <div class="card-top"><span class="code">${esc(i.code)}</span>${stockTag(i)}</div>
         ${artImg(i, 'pick-art')}
         <div class="pick-body">
           <div class="pick-name">${esc(i.name)}</div>
-          <div class="pick-meta"><span class="code">${esc(i.code)}</span>${stockBadge(i)}${i.price > 0 ? `<span class="price">${fmtMoney(i.price)} บาท / ${esc(i.unit)}</span>` : ''}</div>
+          <div class="pick-meta">${stockBadge(i)}${i.price > 0 ? `<span class="price">${fmtMoney(i.price)} บาท / ${esc(i.unit)}</span>` : ''}</div>
           ${hasPack(i) ? `<div class="pick-pack">${packChip(i)}</div>` : ''}
           ${n && (hasPack(i) || i.price > 0) ? `<div class="pick-sum">เบิก <b>${fmtNum(n)} ${esc(i.unit)}</b>${hasPack(i) ? ` <b class="pcs">= ${esc(pcsText(i, n))}</b>` : ''}${i.price > 0 ? ` · รวม ${fmtMoney(i.price * n)} บาท` : ''}</div>` : ''}
         </div>
@@ -1536,7 +1617,7 @@ function renderRequestForm(page) {
             <input type="number" inputmode="numeric" min="0" max="${MAX_QTY}" value="${n}" data-qty="${i.id}" aria-label="จำนวน">
             <button type="button" data-inc="${i.id}" aria-label="เพิ่ม" ${n >= MAX_QTY ? 'disabled' : ''}>${IC.plus}</button>
           </div><span class="step-unit">${esc(i.unit)}</span></div>`
-          : `<button type="button" class="btn add-btn" data-inc="${i.id}">+ เลือก</button>`}
+          : `<button type="button" class="btn add-btn${out ? ' out-btn' : ''}" data-inc="${i.id}">${out ? `${ICON.phone}หมด · ขอเบิก` : `${IC.plus}เพิ่มลงใบเบิก`}</button>`}
       </li>`;
     };
     // แสดงหัวข้อ A B C … ก ข ค เฉพาะตอนดูรายการยาว ๆ
@@ -1552,7 +1633,7 @@ function renderRequestForm(page) {
             <ul class="list">${groups.get(k).map(row).join('')}</ul></div>`).join('')
         : `<ul class="list">${items.map(row).join('')}</ul>`)
       : (show === 'picked'
-        ? E(ICON.box, 'ยังไม่ได้เลือกพัสดุ', 'แตะ "+ เลือก" ที่รายการพัสดุ', '<button type="button" class="btn sm" data-show-set="ready">ดูรายการที่มีของ</button>')
+        ? E(ICON.box, 'ยังไม่ได้เลือกพัสดุ', 'แตะ "+ เพิ่มลงใบเบิก" ที่การ์ดพัสดุ', '<button type="button" class="btn sm" data-show-set="ready">ดูรายการที่มีของ</button>')
         : q && show === 'ready'
           ? E(ICON.search, `ไม่พบ "${qv}" ในรายการที่มีของ`, '', '<button type="button" class="btn sm" data-show-set="all">ค้นในทั้งหมด</button><button type="button" class="btn sm plain" data-clear-q>ล้างคำค้น</button>')
           : q
@@ -1632,7 +1713,15 @@ function renderRequestForm(page) {
   });
   // พิมพ์ค้นหาเร็ว ๆ วาดรายการใหม่ครั้งเดียวต่อเฟรม (ไม่วาด 301 แถวทุกตัวอักษร)
   let qFrame = 0;
-  $('#rf-kind').addEventListener('click', () => { kind = ''; drawList(); $('#rf-q').focus(); });
+  $('#rf-kinds').addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; drawList(); } });
+  $('#rf-freq').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-inc]');
+    if (!b) return;
+    const it = itemById(b.dataset.inc);
+    const add = () => setQty(b.dataset.inc, (state.picks[b.dataset.inc] || 0) + 1);
+    if (it && it.available_qty <= 0 && !state.picks[it.id]) askOutOfStock(it, add); else add();
+  });
+  form.department.addEventListener('change', drawFreq);
   $('#rf-q').addEventListener('input', () => { cancelAnimationFrame(qFrame); qFrame = requestAnimationFrame(drawList); });
   $$('#rf-show button').forEach((b) => b.addEventListener('click', () => { show = b.dataset.show; drawList(); }));
   // กดตัวอักษร → เลื่อนไปที่กลุ่มนั้น (เผื่อความสูงแถบเมนูและแถบค้นหาที่ติดอยู่ด้านบน)
@@ -1692,6 +1781,12 @@ function renderRequestForm(page) {
       lsSet('last-first', data.first_name);
       lsSet('last-last', data.last_name);
       lsSet('last-dept', data.department);
+      try {
+        const all = JSON.parse(lsGet('freq') || '{}');
+        const f = all[data.department] || (all[data.department] = {});
+        items.forEach((l) => { f[l.item_id] = (f[l.item_id] || 0) + 1; });
+        lsSet('freq', JSON.stringify(all));
+      } catch { /* เก็บไม่ได้ก็ไม่เป็นไร */ }
       state.picks = {};
       lastSnapshot = JSON.stringify(state.db);
       form.note.value = '';
@@ -1983,79 +2078,123 @@ async function downloadPdf(r, btn) {
 }
 
 // ===================== Items / Stock =====================
+// การ์ดสรุป 3 ใบ (ตามต้นแบบ): มูลค่าคลัง (เจ้าหน้าที่) / พร้อมเบิก (ผู้ใช้ทั่วไป) · ใกล้หมด · หมด
+function stockStats() {
+  const items = itemsView().filter((i) => i.active);
+  const low = items.filter((i) => i.available_qty > 0 && isLow(i)).length;
+  const out = items.filter((i) => i.available_qty <= 0).length;
+  const card = (img, value, label, sub, tone, show) => `<button type="button" class="stat3 ${tone}" ${show ? `data-show-set="${show}"` : 'data-stop'}>
+      <img src="img/${img}.webp" alt="" width="64" height="64"><span><b>${value}</b><small>${label}</small>${sub ? `<em>${sub}</em>` : ''}</span></button>`;
+  let first;
+  if (isAdmin()) {
+    const v = stockValueView();
+    first = card('chart', `฿${fmtMoney(v.value).replace(/\.00$/, '')}`, 'มูลค่าพัสดุในคลังตอนนี้',
+      `${fmtNum(v.count)} รายการ · ${fmtNum(v.qty)} หน่วย${v.noPrice ? ` · <span class="warn-t">${fmtNum(v.noPrice)} รายการยังไม่ใส่ราคา</span>` : ''}`, 'value', '');
+  } else first = card('box', fmtNum(items.length - out), 'รายการพร้อมเบิก', `จากทั้งหมด ${fmtNum(items.length)} รายการ`, 'value', 'ready');
+  return `<div class="stat3-row" aria-live="polite">${first}${card('bottle', fmtNum(low), 'ใกล้หมด (ถึงจุดสั่งซื้อ)', '', 'warn', 'low')}${card('tape', fmtNum(out), 'หมด / คงเหลือ 0', '', 'bad', 'out')}</div>`;
+}
+
 function renderItems(page) {
   const params = hashParams();
+  let show = ['low', 'out', 'ready'].includes(params.get('show')) ? params.get('show') : params.get('low') === '1' ? 'low' : '';
+  const cats = state.db.categories || [];
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
-      <div class="page-head"><h1>พัสดุคงเหลือ</h1><p class="lead">ยอดคงเหลือจาก Google Sheet อัปเดตให้อัตโนมัติ</p></div>
-      ${isAdmin() ? `<div class="head-actions"><button class="btn" id="btn-pack">${ICON.box} ขนาดบรรจุ${(() => { const n = state.db.items.filter(needsPack).length; return n ? ` <span class="seg-count warn">ยังขาด ${fmtNum(n)}</span>` : ''; })()}</button><button class="btn" id="btn-bulk">แก้ยอดคงเหลือ</button><button class="btn primary" id="btn-add">+ เพิ่มพัสดุ</button></div>` : ''}
+      <div class="page-head"><h1>พัสดุคงเหลือ</h1><p class="lead">ยอดล่าสุดจาก Google Sheet อัปเดตให้อัตโนมัติ</p></div>
+      ${isAdmin() ? `<div class="head-actions">
+        <button class="btn" id="btn-pack">${ICON.box} ขนาดบรรจุ${(() => { const n = state.db.items.filter(needsPack).length; return n ? ` <span class="seg-count warn">ยังขาด ${fmtNum(n)}</span>` : ''; })()}</button>
+        <button class="btn" id="btn-bulk">แก้ยอดคงเหลือ</button>
+        <button class="btn" id="btn-export">${IC_DL}ส่งออก CSV</button>
+        <button class="btn" id="btn-add">${IC.plus} เพิ่มพัสดุ</button>
+        <button class="btn primary" id="btn-recv">${ICON.truck} รับพัสดุเข้า</button>
+      </div>` : ''}
     </div>
-    ${isAdmin() ? `<div id="items-value">${stockValueCard()}</div>` : stockOutNotice()}
+    ${isAdmin() ? '' : stockOutNotice()}
+    <div id="items-value">${stockStats()}</div>
     ${DEMO ? '' : `<div class="live" id="live"><span class="live-dot" aria-hidden="true"></span>
       <span id="live-text">${liveText()}</span>
       <button type="button" class="btn sm" id="live-refresh">รีเฟรช</button></div>`}
-    <div class="toolbar">
+    <div class="v2-bar">
       <div class="search">${ICON.search}<input type="search" id="f-q" placeholder="ค้นหาชื่อ รหัส หรือสถานที่เก็บ" value="${esc(params.get('q') || '')}"></div>
-      <select id="f-cat" style="width:auto">${options(state.db.categories, params.get('cat'), 'ทุกหมวดหมู่')}</select>
-      <label class="check"><input type="checkbox" id="f-low" ${params.get('low') === '1' ? 'checked' : ''}> ใกล้หมด</label>
+      ${cats.length > 1 ? `<select id="f-cat" class="chip-sel" style="width:auto">${options(cats, params.get('cat'), 'ทุกหมวดหมู่')}</select>` : ''}
       ${isAdmin() ? `<label class="check"><input type="checkbox" id="f-hidden" ${params.get('hidden') === '1' ? 'checked' : ''}> แสดงที่ซ่อน</label>` : ''}
-      <span class="spacer"></span>
-      ${isAdmin() ? `<button class="btn" id="btn-export">ส่งออก CSV</button><a class="btn" href="#/reports">${ICON.doc} รายงาน</a>` : ''}
+      <div class="segmented" id="f-show" role="group" aria-label="สถานะสต็อก">
+        <button type="button" data-v="">ทั้งหมด</button><button type="button" data-v="low">ใกล้หมด</button><button type="button" data-v="out">หมด</button><button type="button" data-v="ready">พร้อมเบิก</button>
+      </div>
     </div>
-    <div class="item-grid" id="items-grid"></div>`);
+    <p class="muted small" id="items-sum"></p>
+    <section class="card stock-list"><ul class="rows" id="items-grid"></ul></section>`);
 
   const filtered = () => {
     const q = $('#f-q').value.trim().toLowerCase();
-    const cat = $('#f-cat').value;
-    const low = $('#f-low').checked;
+    const cat = $('#f-cat')?.value || '';
     const hidden = !!$('#f-hidden')?.checked;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (cat) qs.set('cat', cat);
-    if (low) qs.set('low', '1');
+    if (show) qs.set('show', show);
     if (hidden) qs.set('hidden', '1');
     history.replaceState(null, '', `#/items${qs.toString() ? '?' + qs : ''}`);
     return itemsView().filter((i) => (i.active || (isAdmin() && hidden)) &&
       (!q || [i.name, i.code, i.location].some((s) => s.toLowerCase().includes(q))) &&
-      (!cat || i.category === cat) && (!low || isLow(i)));
+      (!cat || i.category === cat) &&
+      (!show || (show === 'out' ? i.available_qty <= 0 : show === 'low' ? i.available_qty > 0 && isLow(i) : i.available_qty > 0)));
   };
 
-  const actionBtns = (i) => `<a class="btn sm primary" href="#/request?item=${i.id}" ${i.active ? '' : 'hidden'}>เบิก</a>${isAdmin() ? delItemBtn(i) : ''}`;
+  const statusTag = (i) => i.available_qty < 0 ? tag('bad', `ติดลบ ${fmtNum(-i.available_qty)}`) : i.available_qty === 0 ? tag('bad', 'หมด') : isLow(i) ? tag('warn', 'ใกล้หมด') : tag('good', 'พร้อมเบิก');
+  const actionBtns = (i) => isAdmin()
+    ? `<button type="button" class="btn sm" data-stock="receive" data-id="${i.id}">${IC.plus} รับเข้า</button><button type="button" class="btn sm plain" data-stock="adjust" data-id="${i.id}">นับ</button>${delItemBtn(i)}`
+    : `<a class="btn sm primary" href="#/request?item=${i.id}" ${i.active ? '' : 'hidden'}>เบิก</a>`;
 
-  // จำยอดที่แสดงอยู่ เมื่อดึงจาก Google Sheet แล้วยอดเปลี่ยน การ์ดนั้นจะกะพริบให้เห็น
+  // จำยอดที่แสดงอยู่ เมื่อดึงจาก Google Sheet แล้วยอดเปลี่ยน แถวนั้นจะกะพริบให้เห็น
   let shown = null;
+  let limit = 120;
   const draw = () => {
     const prev = shown;
     shown = {};
-    $('#items-grid').innerHTML = filtered().map((i) => {
+    $$('#f-show button').forEach((b) => b.classList.toggle('active', b.dataset.v === show));
+    const list = filtered();
+    $('#items-sum').textContent = `${fmtNum(list.length)} รายการ${show || $('#f-q').value.trim() ? ` จากทั้งหมด ${fmtNum(itemsView().filter((i) => i.active).length)}` : ''} · แตะแถวเพื่อดูรายละเอียดและประวัติ`;
+    $('#items-grid').innerHTML = list.slice(0, limit).map((i) => {
       shown[i.id] = i.available_qty;
       const changed = prev && i.id in prev && prev[i.id] !== i.available_qty;
       return `
-      <div class="item-card${i.available_qty <= 0 ? ' out' : ''}${changed ? ' changed' : ''}" data-item="${i.id}">
-        <div class="top">
-          ${artImg(i, 'item-art')}
-          <div style="flex:1;min-width:0"><div class="name">${esc(i.name)}</div><div class="code">${esc(i.code)} · ${esc(i.category || 'ไม่ระบุหมวด')}</div>${packChip(i)}</div>
+      <li class="row v2-row stock-row${i.available_qty <= 0 ? ' out' : ''}${changed ? ' changed' : ''}" data-item="${i.id}">
+        ${artImg(i, 'item-art')}
+        <div class="row-body">
+          <div class="row-title">${esc(i.name)}${i.active ? '' : ' <span class="pill">ปิดใช้งาน</span>'}</div>
+          <div class="row-sub">${[esc(i.code), i.min_qty ? `จุดสั่งซื้อ ${fmtNum(i.min_qty)}` : '', i.price > 0 ? `฿${fmtMoney(i.price).replace(/\.00$/, '')}/${esc(i.unit)}` : '', esc(i.location || '')].filter(Boolean).join(' · ')}</div>
+          ${hasPack(i) ? `<div class="row-pack">${packChip(i)}</div>` : ''}
+          ${stockBar(i)}
         </div>
-        ${(() => {
-          const p = (i.available_qty < 0 ? `<span class="pill out">ติดลบ ${fmtNum(-i.available_qty)}</span>` : i.available_qty === 0 ? '<span class="pill out">หมด</span>' : isLow(i) ? '<span class="pill low">ใกล้หมด</span>' : '') +
-            (i.active ? '' : '<span class="pill">ปิดใช้งาน</span>');
-          return p ? `<div class="item-pills">${p}</div>` : '';
-        })()}
-        <div class="qty"><b>${fmtNum(i.available_qty)}</b><span>${esc(i.unit)} คงเหลือ</span><span class="spacer"></span>
-          <span class="actions">${actionBtns(i)}</span></div>
-        ${stockBar(i)}
-      </div>`;
-    }).join('') || '<div class="card empty" style="grid-column:1/-1">ไม่พบรายการ</div>';
+        <div class="row-acts" data-stop>${actionBtns(i)}</div>
+        <div class="row-qty">${statusTag(i)}<b>${fmtNum(i.available_qty)}</b><span>${esc(i.unit)}</span></div>
+      </li>`;
+    }).join('') || `<li class="v2-empty"><img src="img/box.webp" alt="" width="96" height="96"><b>ไม่พบรายการ</b><span class="muted small">ลองเปลี่ยนคำค้นหรือตัวกรอง</span></li>`;
+    if (list.length > limit) $('#items-grid').insertAdjacentHTML('beforeend', `<li class="more-row"><button type="button" class="btn" id="items-more">แสดงเพิ่ม (อีก ${fmtNum(list.length - limit)} รายการ)</button></li>`);
     bindRowClicks($('#items-grid'));
-    $$('#items-grid a.btn').forEach((a) => a.addEventListener('click', (e) => e.stopPropagation()));
   };
 
-  $('#f-q').addEventListener('input', draw);
-  $('#f-cat').addEventListener('change', draw);
-  $('#f-low').addEventListener('change', draw);
+  $('#f-q').addEventListener('input', () => { limit = 120; draw(); });
+  $('#f-cat')?.addEventListener('change', draw);
   $('#f-hidden')?.addEventListener('change', draw);
-  // ปุ่มถังขยะบนการ์ด: ไม่เปิดรายละเอียดพัสดุ
-  $('#items-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-del-item]'); if (b) { e.stopPropagation(); deleteItemAsk(Number(b.dataset.delItem)); } }, true);
+  $('#f-show').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { show = b.dataset.v; limit = 120; draw(); } });
+  $('#items-value').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-show-set]');
+    if (!b) return;
+    show = show === b.dataset.showSet ? '' : b.dataset.showSet;
+    limit = 120;
+    draw();
+    $('#f-show').scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'center' });
+  });
+  $('#items-grid').addEventListener('click', (e) => {
+    if (e.target.closest('#items-more')) { limit += 200; draw(); return; }
+    const del = e.target.closest('[data-del-item]');
+    if (del) { e.stopPropagation(); deleteItemAsk(Number(del.dataset.delItem)); return; }
+    const st = e.target.closest('[data-stock]');
+    if (st) { e.stopPropagation(); const it = itemById(st.dataset.id); if (it) stockForm(it, st.dataset.stock); return; }
+    if (e.target.closest('a.btn')) e.stopPropagation();
+  }, true);
   $('#btn-export')?.addEventListener('click', () => downloadCsv('stock',
     ['รหัส', 'ชื่อ', 'หมวดหมู่', 'หน่วย', 'คงเหลือ', 'จุดสั่งซื้อขั้นต่ำ', 'สถานที่เก็บ', 'ราคาต่อหน่วย (บาท)', 'ขนาดบรรจุ'],
     filtered().map((i) => [i.code, i.name, i.category, i.unit, i.available_qty, i.min_qty, i.location, i.price || 0, packText(i)])));
@@ -2063,9 +2202,10 @@ function renderItems(page) {
     $('#btn-add').addEventListener('click', () => itemForm(null));
     $('#btn-bulk').addEventListener('click', () => bulkStockForm());
     $('#btn-pack').addEventListener('click', () => packListForm());
+    $('#btn-recv').addEventListener('click', () => receiveBatchForm(''));
   }
   $('#live-refresh')?.addEventListener('click', () => syncFromSheet({ manual: true }));
-  redrawItems = () => { draw(); if ($('#items-value')) $('#items-value').innerHTML = stockValueCard(); };
+  redrawItems = () => { draw(); if ($('#items-value')) $('#items-value').innerHTML = stockStats(); };
   draw();
 }
 
@@ -2746,41 +2886,79 @@ function renderRequests(page) {
   const params = hashParams();
   const thisMonth = today().slice(0, 7);
   let when = params.get('m') || (params.get('tab') === 'today' ? 'today' : params.get('tab') === 'month' ? thisMonth : '');
+  let dept = params.get('dept') || '';
   const counts = {};
   state.db.requests.forEach((r) => { const m = r.created_at.slice(0, 7); counts[m] = (counts[m] || 0) + 1; });
   const months = [...new Set([thisMonth, ...Object.keys(counts), ...(/^\d{4}-\d{2}$/.test(when) ? [when] : [])])].sort().reverse();
+  const dn = {};
+  state.db.requests.forEach((r) => { dn[r.department] = (dn[r.department] || 0) + 1; });
+  const depts = [...new Set([...state.db.departments.map((d) => d.name), ...Object.keys(dn)].filter(Boolean))]
+    .map((d, i) => [d, i]).sort((a, b) => (dn[b[0]] || 0) - (dn[a[0]] || 0) || a[1] - b[1]).map((x) => x[0]);
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ประวัติเบิก</h1><p class="lead">ดูใบเบิกย้อนหลัง เลือกเดือน ดาวน์โหลดใบเบิกเป็น PDF หรือลบใบที่บันทึกผิด</p></div>
-    <div class="toolbar">
-      <label class="month-pick">${ICON.cal}<select id="r-month" aria-label="เลือกเดือน">
-        <option value="">ทุกเดือน</option><option value="today">วันนี้</option>
-        ${months.map((m) => `<option value="${m}">${esc(PdfDoc.monthName(m))} (${fmtNum(counts[m] || 0)} ใบ)</option>`).join('')}
-      </select></label>
-      <div class="search">${ICON.search}<input type="search" id="r-q" placeholder="ค้นหาเลขที่ ชื่อ แผนก หรือพัสดุ"></div>
+    <div class="page-head-row">
+      <div class="page-head"><h1>ใบเบิก</h1><p class="lead">ดูใบเบิกย้อนหลัง ติ๊กรับของ/เซ็นแล้ว ดาวน์โหลดใบเบิกเป็น PDF หรือลบใบที่บันทึกผิด</p></div>
+      <div class="head-actions">
+        <button class="btn" id="r-export">${IC_DL}ส่งออก CSV</button>
+        <button class="btn primary" data-monthly id="r-monthly">${ICON.doc} สรุปรายงาน (PDF)</button>
+      </div>
+    </div>
+    <div class="v2-bar">
+      <div class="search">${ICON.search}<input type="search" id="r-q" placeholder="ค้นหาเลขที่ ชื่อผู้เบิก แผนก หรือพัสดุ"></div>
       <div class="segmented" id="r-rcv" role="group" aria-label="สถานะรับของ">
         <button type="button" data-v="">ทั้งหมด</button><button type="button" data-v="no">ยังไม่รับ<span class="seg-count" id="r-rcv-no"></span></button><button type="button" data-v="yes">รับแล้ว</button>
       </div>
-      <button class="btn" id="r-export">ส่งออก CSV</button>
-      <button class="btn primary" data-monthly id="r-monthly">${ICON.doc} สรุปรายงาน (PDF)</button>
+    </div>
+    <div class="v2-bar chips-bar">
+      <div class="chips" id="r-when" role="group" aria-label="ช่วงเวลา">
+        <button type="button" data-w="">ทุกวัน</button><button type="button" data-w="today">วันนี้</button>
+        <label class="chip-select">${ICON.cal}<select id="r-month" aria-label="เลือกเดือน">
+          <option value="">เลือกเดือน</option>
+          ${months.map((m) => `<option value="${m}">${esc(PdfDoc.monthName(m))} (${fmtNum(counts[m] || 0)} ใบ)</option>`).join('')}
+        </select></label>
+      </div>
+      <div class="chips scroll" id="r-dept" role="group" aria-label="หน่วยงาน">
+        <button type="button" data-d="">ทุกหน่วยงาน</button>
+        ${depts.map((d) => `<button type="button" data-d="${esc(d)}">${esc(d)}</button>`).join('')}
+      </div>
     </div>
     <p class="muted small" id="r-sum"></p>
-    <section class="card"><ul class="rows" id="req-body"></ul></section>`);
-  $('#r-month').value = when;
+    <div id="req-body"></div>`);
   if (params.get('q')) $('#r-q').value = params.get('q');
 
   let rcvf = ['no', 'yes'].includes(params.get('rcv')) ? params.get('rcv') : '';
-  const match = (r) => !when || r.created_at.startsWith(when === 'today' ? today() : when);
+  const match = (r) => (!when || r.created_at.startsWith(when === 'today' ? today() : when)) && (!dept || r.department === dept);
   const filtered = (useRcv = true) => {
     const q = $('#r-q').value.trim().toLowerCase();
     return requestsView().filter((r) => match(r) && (!useRcv || !rcvf || (rcvf === 'yes') === !!r.received_at) &&
       (!q || [r.request_no, r.borrower_name, r.department, r.item_summary].some((s) => s.toLowerCase().includes(q))));
   };
+  const row = (r) => {
+    const n = r.items.length;
+    const status = r.received_at ? tag('good', 'รับแล้ว')
+      : r.created_at.startsWith(today()) ? tag(Date.now() - parseStamp(r.created_at).getTime() > 30 * 60e3 ? 'warn' : 'info', `รอ ${waitText(r.created_at)}`)
+      : tag('warn', 'ยังไม่รับ');
+    return `<li><div class="row v2-row${r.received_at ? ' rcv-on' : ''}" data-request="${r.id}">
+      ${rcvButton(r)}
+      ${deptBadge(r.department)}
+      <div class="row-body">
+        <div class="row-title">${esc(r.borrower_name)}</div>
+        <div class="row-sub">${esc(r.request_no)} · ${fmtTime(r.created_at)} · ${fmtNum(n)} รายการ${r.total ? ` · ฿${fmtMoney(r.total)}` : ''}</div>
+        <div class="row-items">${esc(r.item_summary)}</div>
+      </div>
+      <div class="row-end">${status}</div>
+    </div></li>`;
+  };
   const draw = () => {
     const qs = new URLSearchParams();
     if (when === 'today') qs.set('tab', 'today'); else if (when) qs.set('m', when);
     if (rcvf) qs.set('rcv', rcvf);
+    if (dept) qs.set('dept', dept);
     history.replaceState(null, '', `#/requests${qs.toString() ? '?' + qs : ''}`);
     $$('#r-rcv button').forEach((b) => b.classList.toggle('active', b.dataset.v === rcvf));
+    $$('#r-when button').forEach((b) => b.classList.toggle('on', b.dataset.w === when));
+    $('#r-month').value = /^\d{4}-\d{2}$/.test(when) ? when : '';
+    $('#r-month').closest('.chip-select').classList.toggle('on', /^\d{4}-\d{2}$/.test(when));
+    $$('#r-dept button').forEach((b) => b.classList.toggle('on', b.dataset.d === dept));
     const waiting = filtered(false).filter((r) => !r.received_at).length;
     $('#r-rcv-no').textContent = waiting ? ` ${fmtNum(waiting)}` : '';
     // สรุปรายเดือนเปิดที่เดือนที่เลือกไว้
@@ -2788,27 +2966,24 @@ function renderRequests(page) {
     const rows = filtered();
     const qty = rows.reduce((s, r) => s + r.items.reduce((n, l) => n + l.qty, 0), 0);
     const money = rows.reduce((s, r) => s + r.total, 0);
-    $('#r-sum').textContent = `${fmtNum(rows.length)} ใบ · ${fmtNum(qty)} หน่วย${money ? ` · รวม ${fmtMoney(money)} บาท` : ''}`;
+    $('#r-sum').textContent = `${fmtNum(rows.length)} ใบ · ${fmtNum(qty)} หน่วย${money ? ` · รวม ${fmtMoney(money)} บาท` : ''} · ติ๊กวงกลมหน้าใบเบิกเมื่อรับของ/เซ็นแล้ว`;
     const shown = rows.slice(0, limit);
-    $('#req-body').innerHTML = shown.map((r) => `
-      <li><div class="row${r.received_at ? ' rcv-on' : ''}" data-request="${r.id}">
-        ${rcvButton(r)}
-        <div class="row-body">
-          <div class="row-title">${esc(r.borrower_name)} <span class="muted small" style="font-weight:400">· ${esc(r.department)}</span></div>
-          <div class="row-sub">${esc(r.request_no)}<span class="when-m"> · ${fmtDateTime(r.created_at)}</span></div>
-          ${r.received_at ? `<div class="rcv-note">✓ รับของ/เซ็นแล้ว ${fmtDateTime(r.received_at)}</div>` : ''}
-          ${itemLines(r.items)}
-        </div>
-        <div class="row-end"><span class="when">${fmtDateTime(r.created_at)}</span>${r.total ? `<span class="row-money">${fmtMoney(r.total)} บาท</span>` : ''}</div>
-        <span class="chev">${ICON.chev}</span>
-      </div></li>`).join('') || `<li class="empty">${when ? 'ไม่มีใบเบิกในช่วงเวลานี้' : 'ไม่พบรายการ'}</li>`;
+    // แยกตามวัน
+    const days = new Map();
+    shown.forEach((r) => { const d = r.created_at.slice(0, 10); if (!days.has(d)) days.set(d, []); days.get(d).push(r); });
+    $('#req-body').innerHTML = shown.length
+      ? [...days].map(([d, list]) => `<section class="day-group"><h3 class="day-h">${esc(dayLabel(d))} <span>${fmtNum(list.length)} ใบ</span></h3>
+          <div class="card"><ul class="rows">${list.map(row).join('')}</ul></div></section>`).join('')
+      : `<div class="card empty v2-empty"><img src="img/clipboard.webp" alt="" width="96" height="96"><p class="empty-t">${when || dept ? 'ไม่มีใบเบิกในช่วงที่เลือก' : 'ไม่พบรายการ'}</p></div>`;
     // แสดงทีละ 200 ใบ หน้าเว็บไม่หน่วงเมื่อมีใบเบิกหลายพันใบ
-    if (rows.length > limit) $('#req-body').insertAdjacentHTML('beforeend', `<li class="more-row"><button type="button" class="btn" id="r-more">แสดงเพิ่ม (อีก ${fmtNum(rows.length - limit)} ใบ)</button></li>`);
+    if (rows.length > limit) $('#req-body').insertAdjacentHTML('beforeend', `<div class="more-row"><button type="button" class="btn" id="r-more">แสดงเพิ่ม (อีก ${fmtNum(rows.length - limit)} ใบ)</button></div>`);
     $('#r-more')?.addEventListener('click', () => { limit += PAGE; draw(); });
     bindRowClicks($('#req-body'));
   };
   redrawRequests = draw;
   $('#r-rcv').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { rcvf = b.dataset.v; limit = PAGE; draw(); } });
+  $('#r-when').addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (b) { when = b.dataset.w; limit = PAGE; draw(); } });
+  $('#r-dept').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) { dept = b.dataset.d; limit = PAGE; draw(); } });
   const PAGE = 200;
   let limit = PAGE;
   $('#r-month').addEventListener('change', (e) => { when = e.target.value; limit = PAGE; draw(); });
@@ -3588,66 +3763,98 @@ function stockValueCard() {
 function renderDashboard(page) {
   const items = itemsView().filter((i) => i.active);
   const reqs = requestsView();
-  const low = items.filter(isLow);
-  const month = today().slice(0, 7);
-  const thisMonth = reqs.filter((r) => r.created_at.startsWith(month)).length;
-  const todayN = reqs.filter((r) => r.created_at.startsWith(today())).length;
-  const negative = items.filter((i) => i.available_qty < 0).length;
-  const recentReqs = reqs.slice(0, 8);
-  const recent = state.db.movements.slice().sort((a, b) => b.id - a.id).slice(0, 10);
-  page.insertAdjacentHTML('beforeend', `
-    <div class="page-head-row">
-      <div class="page-head"><h1>ภาพรวม</h1><p class="lead">สรุปสต็อกและการเบิกพัสดุ</p></div>
-
-    </div>
-    ${tempDeliveryBanner()}
-    ${stockValueCard()}
-    <div class="shortcuts">
-      <a class="card shortcut" href="#/board"><span class="sc-ic tv">${ICON.tv}</span><span><b>Live board</b><small>เปิดบนจอทีวีห้องพัสดุ</small></span></a>
-      <a class="card shortcut" href="#/reports"><span class="sc-ic">${ICON.doc}</span><span><b>รายงาน</b><small>สรุปการเบิก · คงเหลือ · รับเข้า–จ่ายออก</small></span></a>
-      <a class="card shortcut" href="#/users"><span class="sc-ic">${ICON.withdraw}</span><span><b>สถิติผู้ใช้งาน</b><small>ใครเบิกบ่อย · แผนก · ช่วงเวลา</small></span></a>
-      <button type="button" class="card shortcut" id="dash-alerts"><span class="sc-ic bell">${ICON.bell}</span><span><b>การแจ้งเตือน</b><small id="dash-alerts-sub"></small></span></button>
-    </div>
-    <div class="stats">
-      <a class="card stat" href="#/items"><span class="label">พัสดุในระบบ</span><span class="value">${fmtNum(items.length)}</span><span class="sub">รายการ</span></a>
-      <a class="card stat" href="#/requests?tab=today"><span class="label">เบิกวันนี้</span><span class="value">${fmtNum(todayN)}</span><span class="sub">ใบเบิก</span></a>
-      <a class="card stat" href="#/requests?tab=month"><span class="label">เบิกเดือนนี้</span><span class="value">${fmtNum(thisMonth)}</span><span class="sub">ใบเบิก</span></a>
-      <a class="card stat warn" href="#/items?low=1"><span class="label">ใกล้หมด</span><span class="value">${fmtNum(low.length)}</span><span class="sub">รายการ</span></a>
-      <a class="card stat danger" href="#/items?low=1"><span class="label">ยอดติดลบ (ค้างจ่าย)</span><span class="value">${fmtNum(negative)}</span><span class="sub">รายการ</span></a>
-    </div>
-    <div class="grid-2">
-      <section class="card">
-        <div class="card-head"><h3>ใกล้หมด</h3><a href="#/items?low=1" class="link">ดูทั้งหมด</a></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>พัสดุ</th><th class="num">คงเหลือ</th><th class="num">ขั้นต่ำ</th></tr></thead>
-          <tbody>${low.map((i) => `<tr class="clickable" data-item="${i.id}"><td>${esc(i.name)}<div class="muted small">${esc(i.code)}</div></td>
-            <td class="num"><span class="pill ${i.available_qty < 0 ? 'out' : 'low'}">${fmtNum(i.available_qty)} ${esc(i.unit)}</span></td><td class="num">${fmtNum(i.min_qty)}</td></tr>`).join('') ||
-            '<tr><td colspan="3" class="empty">สต็อกทุกรายการอยู่ในระดับปกติ</td></tr>'}</tbody>
-        </table></div>
-      </section>
-      <section class="card">
-        <div class="card-head"><h3>ใบเบิกล่าสุด</h3><a href="#/requests" class="link">ดูทั้งหมด</a></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>เลขที่ / ผู้เบิก</th><th>วันเวลา</th><th class="num">รายการ</th></tr></thead>
-          <tbody>${recentReqs.map((r) => `<tr class="clickable" data-request="${r.id}"><td>${esc(r.request_no)}<div class="muted small">${esc(r.borrower_name)} · ${esc(r.department)}</div></td>
-            <td>${fmtDateTime(r.created_at)}</td><td class="num">${fmtNum(r.items.length)}</td></tr>`).join('') ||
-            '<tr><td colspan="3" class="empty">ยังไม่มีใบเบิก</td></tr>'}</tbody>
-        </table></div>
-      </section>
-    </div>
-    <section class="card">
-      <div class="card-head"><h3>ความเคลื่อนไหวล่าสุด</h3><a href="#/movements" class="link">ดูทั้งหมด</a></div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>วันเวลา</th><th>พัสดุ</th><th>ประเภท</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th><th>อ้างอิง</th></tr></thead>
-        <tbody>${recent.map((m) => `<tr><td>${fmtDateTime(m.created_at)}</td><td>${esc(itemById(m.item_id)?.name)}</td><td>${movePill(m)}</td>
-          <td class="num">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td><td class="num">${fmtNum(m.available_after)}</td><td>${esc(m.request_no)}</td></tr>`).join('') ||
-          '<tr><td colspan="6" class="empty">ยังไม่มีข้อมูล</td></tr>'}</tbody>
-      </table></div>
-    </section>`);
+  const day = today();
+  const month = day.slice(0, 7);
+  const todayReqs = reqs.filter((r) => r.created_at.startsWith(day));
+  const waiting = reqs.filter((r) => !r.received_at);
+  const waitToday = todayReqs.filter((r) => !r.received_at).sort((x, y) => x.created_at.localeCompare(y.created_at));
+  const oldest = waiting.slice().sort((x, y) => x.created_at.localeCompare(y.created_at))[0];
+  const gotToday = todayReqs.length - waitToday.length;
+  const out = items.filter((i) => i.available_qty <= 0);
   const al = alertsView();
-  $('#dash-alerts-sub').textContent = `ใกล้หมดอายุ ${fmtNum(al.exp.length)} · ใกล้หมดสต็อก ${fmtNum(al.low.length)}${al.temp.length ? ` · ใบชั่วคราว ${fmtNum(al.temp.length)}` : ''}`;
-  bindTempBanner(page);
-  $('#dash-alerts').addEventListener('click', () => showAlerts());
+  const fy = BorrowCore.fiscalYear(day);
+  const risk = budgetView(fy).departments.filter((d) => ['warn', 'over'].includes(budgetTone(d)));
+  const tasks = [
+    ['clipboard', waiting.length, 'ใบเบิกยังไม่รับของ', oldest ? `เก่าสุดรอ ${waitText(oldest.created_at)}` : 'รับครบทุกใบแล้ว', '#/requests?rcv=no'],
+    ['bottle', out.length, 'ของหมด ต้องสั่ง', out.slice(0, 2).map((i) => i.name).join(', ') || 'ไม่มีรายการที่หมด', '#/items?show=out'],
+    ['box', al.temp.length, 'ใบส่งของรอเลขจริง', al.temp.slice(0, 2).map((t) => t.ref || t.delivery_no || '').filter(Boolean).join(', ') || 'ไม่มีใบชั่วคราวค้าง', '#/tempdn'],
+    ['capsule', al.exp.length, 'ล็อตใกล้หมดอายุ', `ภายใน ${fmtNum(EXPIRY_MONTHS)} เดือน`, 'alerts'],
+    ['chart', risk.length, 'แผนกเสี่ยงใช้เกินงบ', risk.slice(0, 3).map((d) => d.name).join(', ') || `ปีงบ ${fy} อยู่ในงบทุกแผนก`, '#/budget'],
+  ];
+  const pending = tasks.filter((t) => t[1] > 0).length;
+  // ใบเบิกรายเดือน 6 เดือนล่าสุด
+  const months = [];
+  for (let k = 5; k >= 0; k--) { const d = new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 - k, 1); months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
+  const perMonth = months.map((m) => reqs.filter((r) => r.created_at.startsWith(m)).length);
+  const maxM = Math.max(1, ...perMonth);
+  const mShort = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('th-TH', { month: 'short' });
+  // สัดส่วนใบเบิกตามหน่วยงาน (เดือนนี้)
+  const monthReqs = reqs.filter((r) => r.created_at.startsWith(month));
+  const dc = {};
+  monthReqs.forEach((r) => { dc[r.department] = (dc[r.department] || 0) + 1; });
+  const share = Object.entries(dc).sort((x, y) => y[1] - x[1]);
+  const shareRows = share.length > 4 ? [...share.slice(0, 3), ['อื่น ๆ', share.slice(3).reduce((t, x) => t + x[1], 0)]] : share;
+  const lowList = al.low.slice(0, 7);
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? 'สวัสดีตอนเช้า' : hour < 17 ? 'สวัสดี' : 'สวัสดีตอนเย็น';
+  const nowTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const pct = todayReqs.length ? gotToday / todayReqs.length : 0;
+  const reqRow = (r) => `<li class="row v2-row" data-request="${r.id}">
+      ${deptBadge(r.department)}
+      <div class="row-body"><div class="row-title">${esc(r.borrower_name)}</div>
+        <div class="row-sub">${esc(r.request_no)} · ${fmtTime(r.created_at)} · ${fmtNum(r.items.length)} รายการ${r.total ? ` · ฿${fmtMoney(r.total)}` : ''}</div></div>
+      <div class="row-end">${r.received_at ? tag('good', 'รับแล้ว') : tag(Date.now() - parseStamp(r.created_at).getTime() > 30 * 60e3 ? 'warn' : 'info', `รอ ${waitText(r.created_at)}`)}</div>
+    </li>`;
+  page.insertAdjacentHTML('beforeend', `
+    <p class="dash-date muted">${esc(nowTh)} · ${new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.</p>
+    <section class="dash-hero">
+      <div class="dh-text">
+        <p class="eyebrow">ภาพรวมวันนี้</p>
+        <h1>${hello} <span class="dh-name">${esc(state.me?.name || 'เจ้าหน้าที่พัสดุ')}</span></h1>
+        <p class="lead">มีใบเบิกยังไม่รับของ <b>${fmtNum(waiting.length)} ใบ</b> · งานค้างทั้งหมด ${fmtNum(pending)} เรื่อง</p>
+        <div class="dh-acts">
+          <a class="btn primary" href="#/requests?rcv=no">ดูใบเบิกที่ยังไม่รับ</a>
+          <button type="button" class="btn" id="dash-recv">${ICON.truck} รับพัสดุเข้า</button>
+          <a class="btn plain" href="#/board">${ICON.tv} Live board</a>
+        </div>
+      </div>
+      <img class="dh-art" src="img/hero.webp" alt="" width="1099" height="878">
+      <div class="dh-ring">
+        <div class="ring" style="--p:${pct}" role="img" aria-label="รับของแล้ว ${gotToday} จาก ${todayReqs.length} ใบวันนี้"><b>${fmtNum(gotToday)}<small>/${fmtNum(todayReqs.length)}</small></b><span>รับแล้ววันนี้</span></div>
+        <div class="dh-old">${waitToday[0]
+          ? `<small>เก่าสุดรอ</small><b>${esc(waitText(waitToday[0].created_at))}</b><span>${esc(waitToday[0].department)} · ${esc(waitToday[0].borrower_name)}</span>`
+          : `<small>ใบเบิกวันนี้</small><b>${todayReqs.length ? 'รับครบแล้ว' : 'ยังไม่มี'}</b><span>${fmtNum(todayReqs.length)} ใบ</span>`}</div>
+      </div>
+    </section>
+    <div class="dash-sec-h"><h2>งานวันนี้</h2>${pending ? tag('warn', `ค้าง ${fmtNum(pending)} เรื่อง`) : tag('good', 'ไม่มีงานค้าง')}</div>
+    <div class="task-row">${tasks.map(([img, n, t, sub, href]) => `<${href === 'alerts' ? 'button type="button" data-alerts' : `a href="${href}"`} class="task${n ? '' : ' zero'}">
+        <img src="img/${img}.webp" alt="" width="56" height="56"><b class="task-n">${fmtNum(n)}</b>
+        <span class="task-t">${esc(t)}</span><span class="task-s">${esc(sub)}</span></${href === 'alerts' ? 'button' : 'a'}>`).join('')}</div>
+    <div class="dash-grid">
+      <section class="card dash-card">
+        <div class="card-head"><h3>ใบเบิกรายเดือน</h3><span class="muted small">6 เดือนล่าสุด · หน่วย: ใบ</span></div>
+        <div class="mbars" role="img" aria-label="${esc(months.map((m, k) => `${mShort(m)} ${perMonth[k]} ใบ`).join(', '))}">${months.map((m, k) => `<a class="mbar${k === 5 ? ' now' : ''}" href="#/requests?m=${m}"><b>${fmtNum(perMonth[k])}</b><span style="--h:${perMonth[k] / maxM}"></span><small>${esc(mShort(m))}</small></a>`).join('')}</div>
+      </section>
+      <section class="card dash-card">
+        <div class="card-head"><h3>เบิกตามหน่วยงาน</h3><span class="muted small">${esc(PdfDoc.monthName(month))}</span></div>
+        <div class="share">${shareRows.map(([d, n]) => `<div class="share-row"><span>${esc(d)}</span><i><em style="width:${Math.round((n / monthReqs.length) * 100)}%;--dc:${d === 'อื่น ๆ' ? '#9fb7da' : deptColor(d)}"></em></i><b>${Math.round((n / monthReqs.length) * 100)}%</b></div>`).join('') || '<p class="muted small">ยังไม่มีใบเบิกเดือนนี้</p>'}</div>
+      </section>
+    </div>
+    <div class="dash-grid even">
+      <section class="card">
+        <div class="card-head"><h3>ใบเบิกวันนี้</h3><a href="#/requests?tab=today" class="link">ทั้งหมด ›</a></div>
+        <ul class="rows">${todayReqs.slice(0, 6).map(reqRow).join('') || (reqs.length ? `<li class="v2-empty small-empty"><span class="muted">ยังไม่มีใบเบิกวันนี้ · ล่าสุด</span></li>${reqs.slice(0, 3).map(reqRow).join('')}` : '<li class="v2-empty small-empty"><img src="img/clipboard.webp" alt="" width="72" height="72"><span class="muted">ยังไม่มีใบเบิก</span></li>')}</ul>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>ใกล้หมด · ต้องสั่ง</h3><a href="#/reports" class="link">รายงานคงเหลือ ›</a></div>
+        <ul class="rows">${lowList.map((i) => `<li class="row v2-row" data-item="${i.id}">${artImg(i, 'item-art')}
+          <div class="row-body"><div class="row-title">${esc(i.name)}</div><div class="row-sub">${esc(i.code)} · จุดสั่งซื้อ ${fmtNum(i.min_qty)}</div></div>
+          <div class="row-end">${tag(i.available_qty <= 0 ? 'bad' : 'warn', `${fmtNum(i.available_qty)} / ${fmtNum(i.min_qty)}`)}</div></li>`).join('') ||
+          '<li class="v2-empty small-empty"><img src="img/box.webp" alt="" width="72" height="72"><span class="muted">สต็อกทุกรายการอยู่ในระดับปกติ</span></li>'}</ul>
+      </section>
+    </div>`);
+  $('#dash-recv').addEventListener('click', () => receiveBatchForm(''));
+  $('[data-alerts]', page)?.addEventListener('click', () => showAlerts());
   bindRowClicks(page);
 }
 
