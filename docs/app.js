@@ -1016,7 +1016,7 @@ document.addEventListener('click', (e) => {
 });
 
 // องค์ประกอบที่ค่อย ๆ ลอยขึ้นตามลำดับการอ่าน เมื่อเปลี่ยนหน้า (ไม่เล่นซ้ำตอนซิงก์ข้อมูล/พิมพ์ค้นหา)
-const ENTER = '.page > .banner, .dash-hero, .task-row > .task, .dash-grid > .card, .stat3-row > .stat3, .page > .v2-bar, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
+const ENTER = '.page > .banner, .help-steps > .help-step, .help-contact, .rp-grid > .rp-card, .sup-grid > .sup-card2, .bg-grid > .bg-card2, .set-col > .card, .dash-hero, .task-row > .task, .dash-grid > .card, .stat3-row > .stat3, .page > .v2-bar, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
 let enterTimer;
 function choreograph(page) {
   if (!motionOK()) return;
@@ -3375,29 +3375,24 @@ function showMonthlyReport(pick) {
 }
 // ===================== รายงาน (เจ้าหน้าที่): รวมรายงานทั้งหมดไว้ที่เดียว =====================
 function renderReports(page) {
-  const card = (icon, title, desc, btn) => `<section class="card report-card"><span class="sc-ic">${icon}</span>
-      <div class="report-body"><h3>${title}</h3><p class="muted">${desc}</p></div>${btn}</section>`;
+  const card = (img, title, desc, attr) => `<button type="button" class="rp-card" ${attr}>
+      <img src="img/${img}.webp" alt="" width="72" height="72"><h3>${title}</h3><p>${desc}</p><span class="rp-go">สร้างรายงาน <span aria-hidden="true">›</span></span></button>`;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>รายงาน</h1><p class="lead">สร้างรายงาน PDF พร้อมช่องลงชื่อ หรือส่งออกข้อมูลเป็น CSV (เปิดใน Excel ได้)</p></div>
-    <section class="card report-card report-main">
-      <span class="sc-ic">${ICON.doc}</span>
-      <div class="report-body"><h3>สรุปรายปี — รายงานบัญชีวัสดุประจำปี</h3>
-        <p class="muted">แบบฟอร์มรายงานผลการตรวจสอบพัสดุประจำปี (A4 แนวนอน): ยอดยกมา · รับ · จ่าย · ยอดคงเหลือ พร้อมราคาต่อหน่วยและราคารวม
-          กรอกชื่อหน่วยงาน รหัสหน่วยเบิกจ่าย และชื่อประธานกรรมการ + กรรมการ 6 คน (ช่องลงชื่อพิมพ์ท้ายทุกหน้า)</p></div>
-      <button class="btn primary" data-ledger>${ICON.doc} ขอรายงาน</button>
-    </section>
-    <div class="report-grid">
-      ${card(ICON.withdraw, 'สรุปการเบิก', 'รายเดือน / รายปี · ทุกแผนกหรือเฉพาะแผนก · พัสดุที่ถูกเบิก มูลค่า และรายการใบเบิกทั้งหมด', `<button class="btn primary" data-monthly>${ICON.doc} สร้าง PDF</button>`)}
-      ${card(ICON.box, 'พัสดุคงเหลือ', 'รายเดือน / รายปี · จ่ายออก และยอดคงเหลือ ณ สิ้นงวด พร้อมมูลค่า ทุกรายการ', `<button class="btn primary" data-stockreport>${ICON.doc} สร้าง PDF</button>`)}
-      ${card(ICON.truck, 'มูลค่ารับเข้า–จ่ายออก', 'รายเดือน / รายปี · เลือกรับเข้า จ่ายออก หรือทั้งสองอย่าง · รายการรับเข้าพร้อมบริษัทและเลขใบส่งของ', `<button class="btn primary" data-flowreport>${ICON.doc} สร้าง PDF</button>`)}
+    <div class="page-head"><h1>รายงาน</h1><p class="lead">สร้าง PDF พร้อมช่องลงชื่อ และ CSV สำหรับผู้บริหารและกรรมการตรวจรับ</p></div>
+    <div class="rp-grid">
+      ${card('chart', 'สรุปรายปี', 'รายงานบัญชีวัสดุประจำปี PDF แนวนอน ยอดยกมา · รับ · จ่าย · คงเหลือ พร้อมช่องลงนามกรรมการ 7 ท่าน', 'data-ledger')}
+      ${card('clipboard', 'สรุปการเบิก', 'รายเดือน / รายปี ทุกแผนกหรือเฉพาะแผนก พัสดุที่ถูกเบิก มูลค่า และรายการใบเบิก', 'data-monthly')}
+      ${card('box', 'พัสดุคงเหลือ', 'จ่ายออกและยอดคงเหลือ ณ สิ้นงวด พร้อมมูลค่าทุกรายการ', 'data-stockreport')}
+      ${card('capsule', 'มูลค่ารับเข้า–จ่ายออก', 'เลือกรับเข้า / จ่ายออก / ทั้งสองอย่าง พร้อมบริษัทและเลขใบส่งของ', 'data-flowreport')}
     </div>
     <section class="card card-pad csv-card">
       <h3>ส่งออกข้อมูล (CSV)</h3>
+      <p class="muted small">เปิดต่อใน Excel หรือ Google Sheets</p>
       <div class="csv-actions">
-        <button class="btn" data-csv="stock">พัสดุคงเหลือ</button>
-        <button class="btn" data-csv="requests">ใบเบิกทั้งหมด</button>
-        <button class="btn" data-csv="movements">ประวัติสต็อก</button>
-        <button class="btn" data-csv="suppliers">บริษัทผู้จำหน่าย</button>
+        <button class="btn" data-csv="stock">${IC_DL}พัสดุคงเหลือ</button>
+        <button class="btn" data-csv="requests">${IC_DL}ใบเบิกทั้งหมด</button>
+        <button class="btn" data-csv="movements">${IC_DL}ประวัติสต็อก</button>
+        <button class="btn" data-csv="suppliers">${IC_DL}บริษัทผู้จำหน่าย</button>
       </div>
     </section>`);
   const CSV = {
@@ -4046,43 +4041,69 @@ function bindChartTips(root) {
 window.addEventListener('scroll', () => { document.querySelectorAll('.chart-tip').forEach((t) => { t.hidden = true; }); }, { passive: true });
 
 // ===================== Movements =====================
+const MOVE_TONE = { receive: 'good', withdraw: 'info', adjust: 'warn', lost: 'bad', cancel: 'plain' };
+const moveTag = (m) => tag(MOVE_TONE[m.type] || 'plain', esc(MOVE[m.type] || m.type));
 function renderMovements(page) {
-  const items = itemsView();
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ประวัติสต็อก</h1><p class="lead">ทุกการเคลื่อนไหว พร้อมยอดคงเหลือหลังทำรายการ</p></div>
-    <div class="toolbar">
-      <select id="m-item" style="width:auto;max-width:100%"><option value="">ทุกพัสดุ</option>${items.map((i) => `<option value="${i.id}">${esc(i.code)} ${esc(i.name)}</option>`).join('')}</select>
-      <select id="m-type" style="width:auto"><option value="">ทุกประเภท</option>${Object.entries(MOVE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <div class="page-head-row">
+      <div class="page-head"><h1>ความเคลื่อนไหวสต็อก</h1><p class="lead">ทุกการรับเข้า จ่ายออก ตรวจนับ และตัดชำรุด พร้อมยอดคงเหลือหลังทำรายการ</p></div>
+      <div class="head-actions"><button class="btn" id="m-export">${IC_DL}ส่งออก CSV</button></div>
+    </div>
+    <div class="v2-bar">
+      <div class="search">${ICON.search}<input type="search" id="m-q" placeholder="ค้นหาพัสดุ รหัส เลขที่เอกสาร หรือบริษัท"></div>
+      <div class="segmented" id="m-type" role="group" aria-label="ประเภท">
+        <button type="button" data-v="">ทั้งหมด</button>${['receive', 'withdraw', 'adjust', 'lost'].map((k) => `<button type="button" data-v="${k}">${k === 'adjust' ? 'ปรับยอด' : k === 'lost' ? 'ชำรุด/สูญหาย' : MOVE[k]}</button>`).join('')}
+      </div>
+    </div>
+    <div class="v2-bar chips-bar m-dates">
       <label class="check">ตั้งแต่ ${dateInput('', '', { id: 'm-from', cls: 'date-sm' })}</label>
       <label class="check">ถึง ${dateInput('', '', { id: 'm-to', cls: 'date-sm' })}</label>
-      <span class="spacer"></span>
-      <button class="btn" id="m-export">ส่งออก CSV</button>
+      <span class="muted small" id="m-sum"></span>
     </div>
-    <section class="card"><div class="table-wrap"><table>
-      <thead><tr><th>วันเวลา</th><th>พัสดุ</th><th>ประเภท</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th><th>อ้างอิง / หมายเหตุ</th></tr></thead>
+    <div class="m-stats" id="m-stats"></div>
+    <section class="card"><div class="table-wrap"><table class="m-table">
+      <thead><tr><th>เวลา</th><th>ประเภท</th><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th><th>อ้างอิง / หมายเหตุ</th></tr></thead>
       <tbody id="m-body"></tbody>
     </table></div></section>`);
+  let type = '';
   const filtered = () => {
-    const item = Number($('#m-item').value), type = $('#m-type').value, from = parseThDate($('#m-from').value) || '', to = parseThDate($('#m-to').value) || '';
-    return state.db.movements.filter((m) => (!item || m.item_id === item) && (!type || m.type === type) &&
-      (!from || m.created_at.slice(0, 10) >= from) && (!to || m.created_at.slice(0, 10) <= to)).sort((a, b) => b.id - a.id);
+    const q = $('#m-q').value.trim().toLowerCase(), from = parseThDate($('#m-from').value) || '', to = parseThDate($('#m-to').value) || '';
+    return state.db.movements.filter((m) => {
+      if ((type && m.type !== type) || (from && m.created_at.slice(0, 10) < from) || (to && m.created_at.slice(0, 10) > to)) return false;
+      if (!q) return true;
+      const i = itemById(m.item_id);
+      return [i?.name, i?.code, m.request_no, m.supplier, m.delivery_no, m.note].some((v) => String(v || '').toLowerCase().includes(q));
+    }).sort((a, b) => b.id - a.id);
   };
   const PAGE = 300;
   let limit = PAGE;
   const draw = () => {
+    $$('#m-type button').forEach((b) => b.classList.toggle('active', b.dataset.v === type));
     const all = filtered();
+    const sum = {};
+    all.forEach((m) => { const x = sum[m.type] || (sum[m.type] = { qty: 0, n: 0 }); x.qty += m.qty; x.n++; });
+    $('#m-stats').innerHTML = ['receive', 'withdraw', 'adjust', 'lost'].map((k) => `<button type="button" class="m-stat${type === k ? ' on' : ''}" data-v="${k}">
+      ${tag(MOVE_TONE[k], esc(MOVE[k]))}<b>${(sum[k]?.qty || 0) > 0 ? '+' : ''}${fmtNum(sum[k]?.qty || 0)}</b><small>${fmtNum(sum[k]?.n || 0)} รายการ</small></button>`).join('');
+    $('#m-sum').textContent = `${fmtNum(all.length)} รายการ`;
+    let day = '';
     $('#m-body').innerHTML = all.slice(0, limit).map((m) => {
       const i = itemById(m.item_id);
-      return `<tr><td>${fmtDateTime(m.created_at)}</td><td>${esc(i?.name)}<div class="muted small">${esc(i?.code)}</div></td>
-        <td>${movePill(m)}</td><td class="num">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td>
+      const d = m.created_at.slice(0, 10);
+      const h = d !== day ? `<tr class="day-row"><td colspan="6">${esc(dayLabel(d))}</td></tr>` : '';
+      day = d;
+      return `${h}<tr><td class="m-time">${fmtTime(m.created_at)}</td><td>${moveTag(m)}</td><td>${esc(i?.name)}<div class="muted small">${esc(i?.code)}</div></td>
+        <td class="num m-qty ${m.qty > 0 ? 'pos' : 'neg'}">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td>
         <td class="num">${fmtNum(m.available_after)}</td>
         <td>${esc(m.request_no)} ${m.note ? `<div class="muted small">${esc(m.note)}</div>` : ''}${lotInfo(m)}${byLine(m)}${receiptEdit(m)}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="empty">ไม่พบรายการ</td></tr>';
     if (all.length > limit) $('#m-body').insertAdjacentHTML('beforeend', `<tr class="more-row"><td colspan="6"><button type="button" class="btn" id="m-more">แสดงเพิ่ม (อีก ${fmtNum(all.length - limit)} รายการ)</button></td></tr>`);
     $('#m-more')?.addEventListener('click', () => { limit += PAGE; draw(); });
   };
-  ['#m-item', '#m-type', '#m-from', '#m-to'].forEach((s) => $(s).addEventListener('change', () => { limit = PAGE; draw(); }));
-  // ช่องวันที่: กรองทันทีเมื่อพิมพ์ครบหรือลบจนว่าง
+  const setType = (e) => { const b = e.target.closest('[data-v]'); if (b) { type = type === b.dataset.v && b.classList.contains('m-stat') ? '' : b.dataset.v; limit = PAGE; draw(); } };
+  $('#m-type').addEventListener('click', setType);
+  $('#m-stats').addEventListener('click', setType);
+  $('#m-q').addEventListener('input', () => { limit = PAGE; draw(); });
+  ['#m-from', '#m-to'].forEach((s) => $(s).addEventListener('change', () => { limit = PAGE; draw(); }));
   ['#m-from', '#m-to'].forEach((s) => $(s).addEventListener('input', (e) => { if (e.target.value.length === 10 || !e.target.value) { limit = PAGE; draw(); } }));
   $('#m-body').addEventListener('click', (e) => { const b = e.target.closest('[data-receipt]'); if (b) receiptForm(Number(b.dataset.receipt)); });
   $('#m-export').addEventListener('click', () => downloadCsv('stock-movements',
@@ -4220,18 +4241,22 @@ function renderSuppliers(page) {
   let year = years.includes(params.get('y')) ? params.get('y') : thisYear;
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
-      <div class="page-head"><h1>บริษัทผู้จำหน่าย</h1><p class="lead">ข้อมูลติดต่อ ประวัติการส่งของ และยอดซื้อรวมของแต่ละบริษัท</p></div>
-      <div class="head-actions"><button class="btn" id="sup-add">+ เพิ่มบริษัท</button><button class="btn" id="sup-recv-temp">${ICON.truck} รับเข้าแบบใบชั่วคราว</button><button class="btn primary" id="sup-recv">${ICON.truck} รับพัสดุเข้า (ตามใบส่งของ)</button></div>
+      <div class="page-head"><h1>บริษัทผู้จำหน่าย</h1><p class="lead">รับพัสดุเข้าตามใบส่งของ ดูยอดซื้อ และข้อมูลติดต่อ</p></div>
+      <div class="head-actions">
+        <button class="btn" id="sup-csv">${IC_DL}ส่งออก CSV</button>
+        <button class="btn" id="sup-add">${IC.plus} เพิ่มบริษัท</button>
+        <button class="btn" id="sup-recv-temp">${ICON.truck} รับเข้าแบบใบชั่วคราว</button>
+        <button class="btn primary" id="sup-recv">${ICON.truck} รับพัสดุเข้า</button>
+      </div>
     </div>
     ${oldServerNote()}
     ${tempDeliveryBanner()}
-    <div class="toolbar">
+    <div class="v2-bar">
       <div class="search">${ICON.search}<input type="search" id="sup-q" placeholder="ค้นหาชื่อบริษัท ผู้ติดต่อ หรือเบอร์โทร" value="${esc(params.get('q') || '')}"></div>
-      <label class="month-pick">${ICON.cal}<select id="sup-year" aria-label="ยอดซื้อของปี">${years.map((y) => `<option value="${y}">ยอดซื้อปี พ.ศ. ${Number(y) + 543}</option>`).join('')}</select></label>
-      <button class="btn" id="sup-csv">ส่งออก CSV</button>
+      <label class="chip-select bg-year">${ICON.cal}<select id="sup-year" aria-label="ยอดซื้อของปี">${years.map((y) => `<option value="${y}">ยอดซื้อปี ${Number(y) + 543}</option>`).join('')}</select></label>
       <label class="check" id="sup-hidden-w"><input type="checkbox" id="sup-hidden"> แสดงที่ซ่อน</label>
     </div>
-    <div class="stats sup-stats" id="sup-stats"></div>
+    <p class="muted small" id="sup-stats"></p>
     <div class="sup-grid" id="sup-list"></div>`);
   $('#sup-year').value = year;
   const draw = () => {
@@ -4245,23 +4270,28 @@ function renderSuppliers(page) {
     const list = all.filter((s) => !q || [s.name, s.contact, s.phone, s.email].some((v) => (v || '').toLowerCase().includes(q)));
     const yv = all.reduce((t, s) => t + s.year_value, 0);
     const yd = all.reduce((t, s) => t + s.docs.filter((d) => d.date.startsWith(year)).length, 0);
-    $('#sup-stats').innerHTML = `
-      <div class="card stat"><span class="label">บริษัท</span><span class="value">${fmtNum(all.length)}</span><span class="sub">ราย</span></div>
-      <div class="card stat"><span class="label">ส่งของปี ${Number(year) + 543}</span><span class="value">${fmtNum(yd)}</span><span class="sub">ครั้ง (ใบส่งของ)</span></div>
-      <div class="card stat"><span class="label">ยอดซื้อปี ${Number(year) + 543}</span><span class="value money">${fmtMoney(yv)}</span><span class="sub">บาท</span></div>`;
-    $('#sup-list').innerHTML = list.map((s) => `
-      <button type="button" class="card sup-card" data-sup="${esc(s.name)}">
-        <span class="sup-ic">${ICON.truck}</span>
-        <span class="sup-body">
-          <b class="sup-name">${esc(s.name)}${!s.active ? ' <span class="pill low">ซ่อนอยู่</span>' : s.listed ? '' : ' <span class="pill">ไม่อยู่ในรายชื่อ</span>'}</b>
-          <span class="sup-contact">${[s.contact && esc(s.contact), s.phone && esc(s.phone)].filter(Boolean).join(' · ') || '<span class="muted">ยังไม่มีข้อมูลติดต่อ</span>'}</span>
-          <span class="sup-meta">${s.deliveries ? `<span>ส่งของ <b>${fmtNum(s.deliveries)}</b> ครั้ง</span><span>ปี ${Number(year) + 543} <b>${fmtMoney(s.year_value)}</b> บาท</span>
-            <span>รวม <b>${fmtMoney(s.value)}</b> บาท</span>${s.last_date ? `<span>ล่าสุด ${fmtDate(s.last_date)}</span>` : ''}` : '<span>ยังไม่มีการส่งของ</span>'}</span>
-        </span>
-        <span class="chev">${ICON.chev}</span>
-      </button>`).join('') || `<div class="card empty">${q ? 'ไม่พบบริษัทที่ค้นหา' : 'ยังไม่มีบริษัท · กด "+ เพิ่มบริษัท" หรือเลือกบริษัทตอนรับเข้าพัสดุ'}</div>`;
-    $$('#sup-list [data-sup]').forEach((b) => b.addEventListener('click', () => showSupplier(b.dataset.sup, year)));
+    const by = Number(year) + 543;
+    $('#sup-stats').textContent = `${fmtNum(all.length)} บริษัท · ส่งของปี ${by} ${fmtNum(yd)} ครั้ง · ยอดซื้อปี ${by} ${fmtMoney(yv)} บาท`;
+    const temps = new Set(tempDeliveriesView().map((t) => t.supplier));
+    $('#sup-list').innerHTML = list.map((s) => {
+      const yDocs = s.docs.filter((d) => d.date.startsWith(year)).length;
+      return `
+      <div class="sup-card2" data-sup="${esc(s.name)}">
+        <div class="sup-top"><img src="img/box.webp" alt="" width="52" height="52">
+          <div class="sup-body"><b class="sup-name">${esc(s.name)}${!s.active ? ' <span class="pill low">ซ่อนอยู่</span>' : s.listed ? '' : ' <span class="pill">ไม่อยู่ในรายชื่อ</span>'}</b>
+          <span class="sup-contact">${[s.contact && esc(s.contact), s.phone && esc(s.phone)].filter(Boolean).join(' · ') || 'ยังไม่มีข้อมูลติดต่อ'}</span></div></div>
+        <div class="sup-nums"><span><small>ส่งของปี ${by}</small><b>${fmtNum(yDocs)} ครั้ง</b></span><span><small>ยอดซื้อปี ${by}</small><b>฿${fmtMoney(s.year_value).replace(/\.00$/, '')}</b></span></div>
+        <p class="sup-foot">${s.last_date ? `ส่งล่าสุด ${fmtDate(s.last_date)}` : 'ยังไม่มีการส่งของ'}${temps.has(s.name) ? ' · <b class="warn-t">มีใบชั่วคราวรอเลขจริง</b>' : s.deliveries ? ` · รวมทั้งหมด ฿${fmtMoney(s.value).replace(/\.00$/, '')}` : ''}</p>
+        <div class="sup-acts"><button type="button" class="btn sm primary" data-sup-recv="${esc(s.name)}">รับพัสดุเข้า</button><button type="button" class="btn sm" data-sup-open="${esc(s.name)}">รายละเอียด</button></div>
+      </div>`;
+    }).join('') || `<div class="card v2-empty"><img src="img/box.webp" alt="" width="96" height="96"><b>${q ? 'ไม่พบบริษัทที่ค้นหา' : 'ยังไม่มีบริษัท'}</b><span class="muted small">${q ? 'ลองค้นด้วยชื่ออื่น' : 'กด "เพิ่มบริษัท" หรือเลือกบริษัทตอนรับเข้าพัสดุ'}</span></div>`;
   };
+  $('#sup-list').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-sup-recv]');
+    if (r) { receiveBatchForm(r.dataset.supRecv); return; }
+    const c = e.target.closest('[data-sup]');
+    if (c) showSupplier(c.dataset.sup, year);
+  });
   $('#sup-q').addEventListener('input', draw);
   $('#sup-hidden').addEventListener('change', draw);
   $('#sup-year').addEventListener('change', (e) => { year = e.target.value; draw(); });
@@ -4739,17 +4769,15 @@ function renderBudget(page) {
   let dept = params.get('d') || '';
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
-      <div class="page-head"><h1>งบประมาณแผนก</h1><p class="lead">ตั้งงบให้แต่ละแผนกต่อปีงบประมาณ (1 ต.ค. – 30 ก.ย.) ทุกใบเบิกตัดจากงบของแผนกนั้นอัตโนมัติ ตามมูลค่า ณ วันที่เบิก</p></div>
-      <button class="btn primary" id="bg-set">ตั้งงบประมาณ</button>
+      <div class="page-head"><h1>งบประมาณแผนก</h1><p class="lead" id="bg-range"></p></div>
+      <div class="head-actions">
+        <label class="chip-select bg-year">${ICON.cal}<select id="bg-year" aria-label="ปีงบประมาณ">${years.map((y) => `<option value="${y}">ปีงบ ${y}</option>`).join('')}</select></label>
+        <button class="btn" id="bg-csv">${IC_DL}ส่งออก CSV</button>
+        <button class="btn primary" id="bg-set">${IC.plus} ตั้งงบ</button>
+      </div>
     </div>
     ${state.noBudget ? `<p class="banner full">${NO_BUDGET_MSG}</p>` : ''}
-    <div class="toolbar">
-      <label class="month-pick">${ICON.cal}<select id="bg-year" aria-label="ปีงบประมาณ">${years.map((y) => `<option value="${y}">ปีงบประมาณ ${y}</option>`).join('')}</select></label>
-      <span class="muted small" id="bg-range"></span>
-      <span class="spacer"></span>
-      <button class="btn" id="bg-csv">ส่งออก CSV</button>
-    </div>
-    <div class="stats bg-stats" id="bg-stats"></div>
+    <section class="card bg-sum" id="bg-stats"></section>
     <div class="bg-grid" id="bg-list"></div>
     <section class="card bg-log">
       <div class="card-head"><h3>ประวัติการตัดงบ <span class="muted small">(ทุกรอบ ล่าสุดอยู่บน)</span></h3>
@@ -4761,28 +4789,40 @@ function renderBudget(page) {
     history.replaceState(null, '', `#/budget?fy=${fy}${dept ? '&d=' + encodeURIComponent(dept) : ''}`);
     const B = budgetView(fy);
     const t = B.totals;
-    $('#bg-range').textContent = `${fmtDate(B.start)} – ${fmtDate(B.end)}`;
+    // ผ่านปีงบไปแล้วกี่ส่วน (เส้นตั้งบนแถบ) · คาดการณ์ = ยอดตัดงบ ÷ ส่วนที่ผ่านไป
+    const t0 = new Date(B.start + 'T00:00:00').getTime(), t1 = new Date(B.end + 'T23:59:59').getTime();
+    const elapsed = Math.min(1, Math.max(0, (Date.now() - t0) / (t1 - t0)));
+    const project = (used) => (elapsed > 0.02 ? used / elapsed : used);
+    const months = Math.round(elapsed * 120) / 10;
+    const baht = (v) => `${v < 0 ? '−' : ''}฿${fmtMoney(Math.abs(v)).replace(/\.00$/, '')}`;
+    const risky = B.departments.filter((d) => d.budget && (d.remaining < 0 || project(d.used) > d.budget));
+    $('#bg-range').textContent = `ปีงบ ${fy} (${fmtDate(B.start)} – ${fmtDate(B.end)})${elapsed > 0 && elapsed < 1 ? ` · ผ่านมา ${fmtNum(months)} จาก 12 เดือน` : ''} · ตัดงบอัตโนมัติเมื่อเบิกของ ตามมูลค่า ณ วันที่เบิก`;
+    const usedPct = t.budget ? (t.used / t.budget) * 100 : 0;
     $('#bg-stats').innerHTML = `
-      <div class="card stat"><span class="label">งบรวมทุกแผนก</span><span class="value money">${fmtMoney(t.budget)}</span><span class="sub">บาท · ${fmtNum(t.departments)} แผนกที่ตั้งงบ</span></div>
-      <div class="card stat"><span class="label">ตัดงบไปแล้ว</span><span class="value money">${fmtMoney(t.used)}</span><span class="sub">บาท${t.budget ? ` · ${fmtNum(Math.round((t.used / t.budget) * 1000) / 10)}%` : ''}</span></div>
-      <div class="card stat"><span class="label">งบคงเหลือ</span><span class="value money ${t.remaining < 0 ? 'neg' : ''}">${fmtMoney(t.remaining)}</span><span class="sub">บาท</span></div>
-      <div class="card stat ${t.over ? 'warn' : ''}"><span class="label">แผนกที่เกินงบ</span><span class="value">${fmtNum(t.over)}</span><span class="sub">แผนก</span></div>`;
+      <div class="bg-sum-nums">
+        <div><small>งบรวม</small><b>${baht(t.budget)}</b><span>${fmtNum(t.departments)} แผนกที่ตั้งงบ</span></div>
+        <div><small>ตัดไปแล้ว</small><b>${baht(t.used)}${t.budget ? ` <em>${fmtNum(Math.round(usedPct))}%</em>` : ''}</b><span>คงเหลือ ${baht(t.remaining)}</span></div>
+        <div><small>คาดว่าใช้ทั้งปี</small><b>${baht(Math.round(project(t.used)))}</b><span>${elapsed >= 1 ? 'ปีงบนี้สิ้นสุดแล้ว' : 'จากอัตราการใช้ถึงวันนี้'}</span></div>
+        <div class="${risky.length ? 'warn' : ''}"><small>แผนกเสี่ยงเกินงบ</small><b>${fmtNum(risky.length)} แผนก</b><span>${esc(risky.slice(0, 3).map((d) => d.name).join(', ')) || 'อยู่ในงบทุกแผนก'}</span></div>
+      </div>
+      <div class="bg-meter" style="--u:${Math.min(100, usedPct)}%;--t:${elapsed * 100}%"><i></i><b></b></div>
+      <p class="muted small">เส้นตั้ง = ช่วงเวลาที่ผ่านไปของปีงบ · ถ้าแถบยาวกว่าเส้น แปลว่าใช้เร็วกว่ากำหนด</p>`;
     const shown = B.departments.filter((d) => d.budget || d.used);
     $('#bg-list').innerHTML = shown.map((d) => {
       const tone = budgetTone(d);
-      const pct = d.budget ? Math.min(100, (d.used / d.budget) * 100) : 0;
-      return `<button type="button" class="card bg-card ${tone}" data-dept="${esc(d.name)}">
-        <span class="bg-top"><b>${esc(d.name)}</b>${d.full_name ? `<span class="muted small">${esc(d.full_name)}</span>` : ''}
-          <span class="pill ${tone === 'over' ? 'out' : tone === 'warn' ? 'low' : tone === 'none' ? '' : 'ok'}">${tone === 'none' ? 'ยังไม่ตั้งงบ' : tone === 'over' ? 'เกินงบ' : `ใช้ ${fmtNum(d.percent)}%`}</span></span>
-        ${d.budget ? `<span class="bg-bar"><span style="width:${pct}%"></span></span>` : ''}
-        <span class="bg-nums">
-          <span><small>งบ</small><b>${d.budget ? fmtMoney(d.budget) : '-'}</b></span>
-          <span><small>ตัดไป</small><b>${fmtMoney(d.used)}</b></span>
-          <span><small>คงเหลือ</small><b class="${d.remaining < 0 ? 'neg' : ''}">${d.budget ? fmtMoney(d.remaining) : '-'}</b></span>
-        </span>
-        <span class="muted small">${fmtNum(d.docs)} ใบเบิก${d.categories[0] ? ` · ตัดมากสุด: ${esc(d.categories[0].name)}` : ''}</span>
+      const pct = d.budget ? (d.used / d.budget) * 100 : 0;
+      const proj = project(d.used);
+      const foot = !d.budget ? `<span class="bg-foot">ยังไม่ตั้งงบ · ${fmtNum(d.docs)} ใบเบิก</span>`
+        : d.remaining < 0 ? `<span class="bg-foot bad">เกินงบ ${baht(-d.remaining)}</span>`
+        : proj > d.budget ? `<span class="bg-foot warn">คาดว่าเกินงบ ${baht(Math.round(proj - d.budget))}</span>`
+        : `<span class="bg-foot good">คงเหลือ ${baht(d.remaining)}</span>`;
+      return `<button type="button" class="bg-card2 ${tone}" data-dept="${esc(d.name)}" title="${esc(d.full_name || d.name)}">
+        <span class="bg-top2">${deptBadge(d.name)}<b class="bg-pct">${d.budget ? `${fmtNum(Math.round(pct))}%` : '–'}</b></span>
+        <span class="bg-meter sm${pct > elapsed * 100 + 5 ? ' fast' : ''}${d.remaining < 0 ? ' over' : ''}" style="--u:${Math.min(100, pct)}%;--t:${elapsed * 100}%"><i></i><b></b></span>
+        <span class="bg-line"><span>ตัดไป ${baht(d.used)}</span><span>งบ ${d.budget ? baht(d.budget) : '-'}</span></span>
+        ${foot}
       </button>`;
-    }).join('') || `<div class="card empty">ยังไม่ได้ตั้งงบประมาณปีงบ ${fy} · กด "ตั้งงบประมาณ" เพื่อกำหนดงบให้แต่ละแผนก</div>`;
+    }).join('') || `<div class="card v2-empty"><img src="img/chart.webp" alt="" width="96" height="96"><b>ยังไม่ได้ตั้งงบประมาณปีงบ ${fy}</b><span class="muted small">กด "ตั้งงบ" เพื่อกำหนดงบให้แต่ละแผนก</span></div>`;
     const names = B.departments.filter((d) => d.history.length).map((d) => d.name);
     if (dept && !names.includes(dept)) dept = '';
     $('#bg-dept').innerHTML = `<option value="">ทุกแผนก</option>${names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}`;
@@ -4938,31 +4978,54 @@ function budgetAdjustForm(name, fy) {
 // ===================== Settings =====================
 function renderSettings(page) {
   const isDept = (table) => table === 'departments';
-  const card = (table, title) => `
-    <section class="card">
-      <div class="card-head"><h3>${title}</h3></div>
-      <form class="toolbar" data-add="${table}" style="padding:4px 24px 12px">
-        <input name="name" placeholder="${isDept(table) ? 'ชื่อย่อ เช่น ICU' : MASTER_UI[table]?.placeholder || 'เพิ่มใหม่...'}" required style="flex:1;min-width:120px">
-        ${isDept(table) ? '<input name="full_name" placeholder="ชื่อเต็ม (ถ้ามี)" style="flex:2;min-width:160px"><input name="head_name" placeholder="ชื่อหัวหน้าแผนก (ถ้ามี)" lang="th" data-thai style="flex:2;min-width:160px">' : ''}
-        <button class="btn primary">เพิ่ม</button></form>
-      <div class="table-wrap"><table><tbody>${(state.db[table] || []).map((x) => `<tr><td>${esc(x.name)}${x.full_name ? `<div class="muted small">${esc(x.full_name)}</div>` : ''}
-          ${isDept(table) ? `<div class="dept-head${x.head_name ? '' : ' none'}">หัวหน้า: ${x.head_name ? esc(x.head_name) : 'ยังไม่ได้ตั้ง'}</div>
-            <div class="dept-head${x.head_position ? '' : ' none'}">ตำแหน่ง: ${x.head_position ? esc(x.head_position) : 'ยังไม่ได้ตั้ง'}</div>` : ''}</td>
-        <td class="num">${isDept(table) ? `<button class="link" data-edit-dept="${esc(x.name)}">แก้ไข</button> · ` : ''}<button class="link" data-remove-${table}="${esc(x.name)}">ลบ</button></td></tr>`).join('') ||
-        '<tr><td class="empty">ยังไม่มีข้อมูล</td></tr>'}</tbody></table></div>
+  const addForm = (table) => `<form class="set-add" data-add="${table}" hidden>
+        <input name="name" placeholder="${isDept(table) ? 'ชื่อย่อ เช่น ICU' : MASTER_UI[table]?.placeholder || 'เพิ่มใหม่...'}" required>
+        ${isDept(table) ? '<input name="full_name" placeholder="ชื่อเต็ม (ถ้ามี)"><input name="head_name" placeholder="ชื่อหัวหน้าแผนก (ถ้ามี)" lang="th" data-thai>' : ''}
+        <button class="btn primary sm">บันทึก</button><button type="button" class="btn sm plain" data-add-cancel>ยกเลิก</button></form>`;
+  const head = (table, title) => `<div class="card-head"><h3>${title}</h3><button type="button" class="btn sm" data-add-open="${table}">${IC.plus} เพิ่ม</button></div>`;
+  const deptCard = `
+    <section class="card set-card">
+      ${head('departments', 'หน่วยงาน')}
+      ${addForm('departments')}
+      <ul class="rows">${(state.db.departments || []).map((x) => `<li class="row v2-row set-dept">
+          ${deptBadge(x.name)}
+          <div class="row-body"><div class="row-title">${esc(x.full_name || x.name)}</div>
+            <div class="row-sub">${x.full_name ? `${esc(x.name)} · ` : ''}ผู้อนุมัติ: <span class="${x.head_name ? '' : 'warn-t'}">${x.head_name ? esc(x.head_name) : 'ยังไม่ได้ตั้ง'}</span>${x.head_position ? ` · ${esc(x.head_position)}` : ''}</div></div>
+          <div class="row-end set-acts"><button class="link" data-edit-dept="${esc(x.name)}">แก้ไข</button><button class="link danger-t" data-remove-departments="${esc(x.name)}">ลบ</button></div>
+        </li>`).join('') || '<li class="v2-empty"><span class="muted">ยังไม่มีหน่วยงาน</span></li>'}</ul>
+    </section>`;
+  const chipCard = (table, title) => `
+    <section class="card set-card">
+      ${head(table, title)}
+      ${addForm(table)}
+      <div class="set-chips">${(state.db[table] || []).map((x) => `<span class="set-chip">${esc(x.name)}<button type="button" data-remove-${table}="${esc(x.name)}" aria-label="ลบ ${esc(x.name)}">×</button></span>`).join('') || '<span class="muted small">ยังไม่มีข้อมูล</span>'}</div>
     </section>`;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ตั้งค่า</h1><p class="lead">บัญชีเจ้าหน้าที่ และรายการตัวเลือกในฟอร์ม (บันทึกลงแท็บใน Google Sheet และเพิ่มในชีตเองได้)</p></div>
-    <section class="card staff-card" id="staff-card"><div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">กำลังโหลด…</p></section>
-    <div class="grid-2">${card('departments', 'แผนก')}${card('categories', 'หมวดหมู่พัสดุ')}</div>
+    <div class="page-head"><h1>รายการตัวเลือก</h1><p class="lead">หน่วยงาน หัวหน้าหน่วยงาน ตัวเลือกในฟอร์ม และบัญชีเจ้าหน้าที่ (บันทึกลงแท็บใน Google Sheet)</p></div>
     ${oldServerNote()}
-    <div class="grid-2">${card('units', 'หน่วยนับ')}${card('locations', 'สถานที่เก็บ')}</div>
-    <p class="muted small">บริษัทผู้จำหน่าย (เพิ่ม แก้ไข ลบ ข้อมูลติดต่อ) อยู่ที่เมนู <a href="#/suppliers">บริษัท</a> ด้านบน</p>
-    ${DEMO ? `<section class="card card-pad" style="display:flex;flex-direction:column;gap:12px;align-items:flex-start"><h3>โหมดทดลอง</h3>
-      <p class="muted">ล้างข้อมูลที่ทดลองไว้ในเบราว์เซอร์นี้ แล้วกลับไปใช้ข้อมูลตัวอย่าง</p>
-      <button class="btn danger" id="reset-demo">ล้างข้อมูลทดลอง</button></section>`
-      : `<section class="card card-pad" style="display:flex;flex-direction:column;gap:8px"><h3>Google Sheets</h3><p class="muted">ข้อมูลทั้งหมดอยู่ใน Google Sheet ที่เชื่อมไว้
-        แก้ชื่อ/สถานที่เก็บใน Sheet ได้โดยตรง แต่ควรปรับ <strong>จำนวน</strong> ผ่านเว็บนี้เพื่อให้มีประวัติสต็อกครบ</p></section>`}`);
+    <div class="set-grid">
+      <div class="set-col">
+        ${deptCard}
+        <section class="card staff-card set-card" id="staff-card"><div class="card-head"><h3>บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">กำลังโหลด…</p></section>
+      </div>
+      <div class="set-col">
+        ${chipCard('categories', 'หมวดหมู่')}
+        ${chipCard('units', 'หน่วยนับ')}
+        ${chipCard('locations', 'สถานที่เก็บ')}
+        ${DEMO ? `<section class="card set-card"><div class="card-head"><h3>โหมดทดลอง</h3></div>
+          <p class="muted small set-pad">ใช้ฝึกเบิกและจ่ายของ ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น ไม่เข้า Google Sheet จริง</p>
+          <div class="set-line"><span><b>ล้างข้อมูลทดลองทั้งหมด</b><small>ใบเบิกและความเคลื่อนไหวที่ทดลองจะหายไป</small></span><button class="btn sm danger" id="reset-demo">ล้างข้อมูล</button></div></section>`
+          : `<section class="card set-card"><div class="card-head"><h3>Google Sheets</h3></div><p class="muted small set-pad">ข้อมูลทั้งหมดอยู่ใน Google Sheet ที่เชื่อมไว้
+            แก้ชื่อ/สถานที่เก็บใน Sheet ได้โดยตรง แต่ควรปรับ <strong>จำนวน</strong> ผ่านเว็บนี้เพื่อให้มีประวัติสต็อกครบ</p></section>`}
+        <p class="muted small">บริษัทผู้จำหน่าย (เพิ่ม แก้ไข ลบ ข้อมูลติดต่อ) อยู่ที่เมนู <a href="#/suppliers">บริษัท</a></p>
+      </div>
+    </div>`);
+  $$('[data-add-open]', page).forEach((b) => b.addEventListener('click', () => {
+    const f = $(`[data-add="${b.dataset.addOpen}"]`, page);
+    f.hidden = !f.hidden;
+    if (!f.hidden) f.name.focus();
+  }));
+  $$('[data-add-cancel]', page).forEach((b) => b.addEventListener('click', () => { b.closest('form').hidden = true; }));
 
   $$('[data-add]').forEach((f) => f.addEventListener('submit', safe(async (e) => {
     e.preventDefault();
@@ -5008,20 +5071,21 @@ async function drawStaffCard(box, fresh = false) {
     list = !fresh && staffCache ? staffCache : await store.run('listStaff');
     staffCache = list;
   } catch (e) {
-    box.innerHTML = `<div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">${esc(/ไม่รู้จักคำสั่ง/.test(e.message) ? 'Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version ก่อน จึงจะมีบัญชีเจ้าหน้าที่แยกรายคน' : e.message)}</p>`;
+    box.innerHTML = `<div class="card-head"><h3>บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">${esc(/ไม่รู้จักคำสั่ง/.test(e.message) ? 'Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version ก่อน จึงจะมีบัญชีเจ้าหน้าที่แยกรายคน' : e.message)}</p>`;
     return;
   }
   if (!box.isConnected) return;
   const me = state.me || {};
   const master = !!me.master;
-  box.innerHTML = `<div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3>${master ? '<button type="button" class="btn primary sm" data-staff-add>+ เพิ่มบัญชี</button>' : ''}</div>
+  box.innerHTML = `<div class="card-head"><h3>บัญชีเจ้าหน้าที่</h3>${master ? `<button type="button" class="btn primary sm" data-staff-add>${IC.plus} เพิ่มบัญชี</button>` : ''}</div>
     <p class="muted small staff-note">เข้าสู่ระบบด้วย <b>ชื่อผู้ใช้ + รหัส PIN ${PIN_LENGTH} หลัก</b> · ชื่อที่แสดงจะบันทึกในประวัติว่าใครรับเข้า ใครติ๊กรับของ/เซ็น ใครแก้ใบเบิก
       ${master ? '· บัญชี admin ใช้รหัส ADMIN_PIN ใน Apps Script (หลังเพิ่มบัญชีให้ทุกคนแล้ว ควรเปลี่ยน ADMIN_PIN ไม่ให้ใช้รหัสร่วมกัน)' : ''}</p>
-    <div class="table-wrap"><table><tbody>${list.map((a) => `<tr class="${a.active ? '' : 'off'}">
-      <td><b>${esc(a.name)}</b>${a.username === me.username ? ' <span class="pill ok">คุณ</span>' : ''}${a.master ? ' <span class="pill">ผู้ดูแลระบบ</span>' : ''}${a.active ? '' : ' <span class="pill low">ปิดใช้งาน</span>'}
-        <div class="muted small">ชื่อผู้ใช้: <code>${esc(a.username)}</code>${a.created_at ? ` · สร้างเมื่อ ${fmtDate(a.created_at)}` : ''}</div></td>
-      <td class="num">${master || a.username === me.username ? `<button type="button" class="link" data-staff-edit="${esc(a.username)}">${a.username === me.username && !master ? 'เปลี่ยนชื่อ/รหัสของฉัน' : 'แก้ไข'}</button>` : ''}
-        ${master && !a.master ? ` · <button type="button" class="link danger-t" data-staff-del="${esc(a.username)}">ลบ</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    <ul class="rows">${list.map((a) => `<li class="row v2-row staff-row${a.active ? '' : ' off'}">
+      <span class="avatar" aria-hidden="true">${esc([...String(a.name || a.username).replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '')][0] || '?')}</span>
+      <div class="row-body"><div class="row-title">${esc(a.name)}${a.username === me.username ? ' <span class="pill ok">คุณ</span>' : ''}${a.active ? '' : ' <span class="pill low">ปิดใช้งาน</span>'}</div>
+        <div class="row-sub"><code>${esc(a.username)}</code> · ${a.master ? 'ผู้ดูแลหลัก' : 'เจ้าหน้าที่พัสดุ'}${a.created_at ? ` · สร้างเมื่อ ${fmtDate(a.created_at)}` : ''}</div></div>
+      <div class="row-end set-acts">${master || a.username === me.username ? `<button type="button" class="link" data-staff-edit="${esc(a.username)}">${a.username === me.username && !master ? 'เปลี่ยนชื่อ/รหัส' : 'แก้ไข'}</button>` : ''}
+        ${master && !a.master ? `<button type="button" class="link danger-t" data-staff-del="${esc(a.username)}">ลบ</button>` : ''}</div></li>`).join('')}</ul>`;
   $('[data-staff-add]', box)?.addEventListener('click', () => staffForm(null, box));
   $$('[data-staff-edit]', box).forEach((b) => b.addEventListener('click', () => staffForm(list.find((a) => a.username === b.dataset.staffEdit), box)));
   $$('[data-staff-del]', box).forEach((b) => b.addEventListener('click', () => {
@@ -5159,14 +5223,23 @@ function renderHelp(page) {
   let dev = DEVICE;
   const shot = (img, alt, eager) => `<figure class="guide-shot"><img src="tour/${img}.jpg" alt="${esc(alt)}" width="393" height="460" ${eager ? '' : 'loading="lazy" '}decoding="async"></figure>`;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>วิธีใช้งาน</h1>
-      <p class="lead">ดูภาพทีละขั้น — <span class="guide-mark">กรอบสีส้ม</span> คือปุ่มหรือช่องที่ต้องกด</p></div>
-    <nav class="guide-toc" aria-label="หัวข้อ">
-      <button type="button" data-go="h-steps"><span class="guide-toc-ic">${ICON.withdraw}</span><b>ขั้นตอนการเบิก</b><small>${HELP_STEPS.length} ขั้น พร้อมภาพ</small></button>
-      <button type="button" data-go="h-out" class="warn"><span class="guide-toc-ic">${ICON.phone}</span><b>ของหมด / เหลือ 0</b><small>ต้องติดต่อก่อนเบิก</small></button>
-      <button type="button" data-go="h-save"><span class="guide-toc-ic">${ICON.doc}</span><b>บันทึก & พิมพ์ PDF</b><small>iPhone · Android · คอม</small></button>
-      <button type="button" data-tour><span class="guide-toc-ic">${ICON.book}</span><b>ดูแบบสไลด์</b><small>เลื่อนดูทีละภาพ</small></button>
+    <div class="page-head-row">
+      <div class="page-head"><h1>วิธีใช้งาน</h1>
+        <p class="lead">เบิกพัสดุได้ใน 4 ขั้นตอน ทำบนมือถือหรือคอมพิวเตอร์ก็ได้ · ภาพด้านล่าง <span class="guide-mark">กรอบสีส้ม</span> คือปุ่มที่ต้องกด</p></div>
+      <div class="head-actions"><button type="button" class="btn primary" data-tour>${ICON.book} ดูแบบสไลด์</button></div>
+    </div>
+    <nav class="help-steps" aria-label="ขั้นตอนการเบิก">
+      ${[['box', 'เลือกพัสดุ', 'ค้นหาด้วยชื่อหรือรหัส กด + ตามจำนวนที่ต้องการ', 'h-steps'],
+        ['clipboard', 'กรอกชื่อและหน่วยงาน', 'ใส่ชื่อ–นามสกุลภาษาไทย เลือกหน่วยงาน ระบบใส่ผู้อนุมัติให้', 'h-steps'],
+        ['gauze', 'ส่งใบเบิก', 'ตรวจรายการอีกครั้งแล้วกดยืนยัน เจ้าหน้าที่ได้รับแจ้งเตือนทันที', 'h-steps'],
+        ['chart', 'บันทึก PDF และรับของ', 'บันทึกใบเบิกเป็น PDF หรือพิมพ์ แล้วนำไปรับของที่คลัง', 'h-save']]
+        .map(([img, t, d, go], k) => `<button type="button" class="help-step" data-go="${go}"><img src="img/${img}.webp" alt="" width="60" height="60"><small>ขั้นที่ ${k + 1}</small><b>${t}</b><span>${d}</span></button>`).join('')}
     </nav>
+    <section class="help-contact">
+      <img src="img/bell.webp" alt="" width="64" height="64">
+      <div><b>ติดต่องานพัสดุ</b><span>ของหมดหรือเหลือ 0 ต้องติดต่อสอบถามก่อนเบิกทุกครั้ง · <button type="button" class="link" data-go="h-out">อ่านเพิ่ม</button></span></div>
+      ${contactButtons()}
+    </section>
     <section class="card help-sec" id="h-steps">
       <h2>ขั้นตอนการเบิกพัสดุ</h2>
       <ol class="guide-steps">
@@ -5218,7 +5291,7 @@ function renderHelp(page) {
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - $('#nav-bar').offsetHeight - 12, behavior: motionOK() ? 'smooth' : 'auto' });
   };
   page.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
-  $('.guide-toc [data-tour]').addEventListener('click', showTour);
+  $('.head-actions [data-tour]', page).addEventListener('click', showTour);
   $('[data-save-demo]').addEventListener('click', () => showSaveGuide());
   if (want === 'save') requestAnimationFrame(() => go('h-save'));
   scrollHint();
