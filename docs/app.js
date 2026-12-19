@@ -1435,7 +1435,6 @@ function renderRequestForm(page) {
             <li data-step="3"><b>3</b><span>ส่งใบเบิก</span></li>
           </ol>
         </div>
-        ${helpNotice(true)}
       </div>
       <aside class="group slip">
         <div class="slip-head">
