@@ -6987,6 +6987,33 @@ function ticketDoc(text) {
   return /^[A-Z]{1,5}\d{2,4}-\d{1,6}$/i.test(s) ? s.toUpperCase() : null;
 }
 const findTicket = (doc) => requestsView().find((r) => String(r.request_no).toUpperCase() === doc);
+// สแกนแล้วพิมพ์ใบเบิกทันที (คอมที่ต่อปริ้นเตอร์ · เปิดด้วยทางลัด --kiosk-printing จึงไม่มีหน้าต่างให้กด)
+const SCAN_PRINT_KEY = 'scan-print';
+const scanPrintOn = () => canPrintDirect && lsGet(SCAN_PRINT_KEY) !== '0';
+const scanPrinted = {};
+function scanPrintNote(kind, html) {
+  const el = $('#sc-print');
+  if (!el) return;
+  el.hidden = false;
+  el.className = `sc-print ${kind}`;
+  el.innerHTML = html;
+}
+async function scanPrint(r, { again = false } = {}) {
+  if (!again && scanPrinted[r.id] && Date.now() - scanPrinted[r.id] < 60e3) {
+    scanPrintNote('dup', 'ใบนี้เพิ่งพิมพ์ไปเมื่อสักครู่ ไม่พิมพ์ซ้ำ');
+    return;
+  }
+  scanPrinted[r.id] = Date.now();
+  scanPrintNote('busy', '<span class="spinner"></span> กำลังพิมพ์ใบเบิก…');
+  if (!again) store.act('markArrived', { id: r.id }, { quiet: true }).catch(() => {});
+  try {
+    await printSlip(r);
+    scanPrintNote('ok', `${SCAN_ICON.ok} ส่งใบเบิกเข้าเครื่องพิมพ์แล้ว`);
+  } catch (e) {
+    delete scanPrinted[r.id];
+    scanPrintNote('bad', `พิมพ์ไม่สำเร็จ: ${esc(e.message)}`);
+  }
+}
 
 function leaveScan() {
   scan.gen++;
@@ -7025,8 +7052,9 @@ function renderScan(page) {
         <div class="sc-head">
           <span class="sc-kick"><i></i>สแกนตั๋วรับของ</span>
           <h1>จ่อ QR บนตั๋วที่กล้อง</h1>
-          <p>ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน</p>
+          <p>${canPrintDirect ? 'ระบบเปิดใบเบิกและพิมพ์ออกเครื่องพิมพ์ทันที ไม่ต้องกดอะไร' : 'ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน'}</p>
         </div>
+        ${canPrintDirect ? `<label class="check sc-autoprint"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>` : ''}
         <div class="sc-result" id="sc-result" aria-live="polite"></div>
         <form class="sc-manual" id="sc-manual" autocomplete="off">
           <label for="sc-doc">ไม่มี QR? พิมพ์เลขที่ใบเบิก</label>
@@ -7050,6 +7078,7 @@ function renderScan(page) {
     else $('.sc').requestFullscreen?.().catch(() => {});
   });
   $('#sc-dev').addEventListener('change', (e) => { lsSet('scan-cam', e.target.value); startCam(); });
+  $('#sc-print-on')?.addEventListener('change', (e) => { lsSet(SCAN_PRINT_KEY, e.target.checked ? '1' : '0'); scanIdle(); });
   $('#sc-manual').addEventListener('submit', (e) => {
     e.preventDefault();
     primeSound();
@@ -7211,7 +7240,7 @@ function scanIdle() {
   box.innerHTML = `
     <ol class="sc-steps">
       <li><span>1</span><div><b>ผู้เบิกเปิดตั๋วในโทรศัพท์</b><small>หน้าเบิกสำเร็จ · ภาพตั๋วในแกลเลอรี่ · หรือเมนู เช็คตั๋ว</small></div></li>
-      <li><span>2</span><div><b>จ่อ QR ให้กล้อง</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้</small></div></li>
+      <li><span>2</span><div><b>จ่อ QR ให้กล้อง</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้${scanPrintOn() ? ' และพิมพ์ออกทันที' : ''}</small></div></li>
       <li><span>3</span><div><b>จ่ายของ แล้วกดยืนยัน</b><small>ระบบบันทึกว่ารับของแล้ว ในหน้าประวัติเบิก</small></div></li>
     </ol>`;
 }
@@ -7243,6 +7272,16 @@ async function onScan(doc, typed = false) {
   scan.recent = [{ id: r.id, no: r.request_no, name: r.borrower_name, at: Date.now() }, ...scan.recent.filter((x) => x.id !== r.id)].slice(0, 6);
   drawRecent();
   scanShow(r);
+  if (!done && scanPrintOn()) {
+    const fresh = !(scanPrinted[r.id] && Date.now() - scanPrinted[r.id] < 60e3);
+    await scanPrint(r);
+    // พิมพ์แล้วสแกนใบถัดไปต่อได้เลย (ใบเบิกยังแสดงค้างไว้ · QR ใบเดิมที่ยังจ่ออยู่ไม่ถูกอ่านซ้ำ 30 วินาที)
+    if (fresh && currentRoute() === 'scan' && $('#sc-give')) {
+      scan.lastAt = Date.now() + 26e3;
+      clearTimeout(scan.resume);
+      scan.resume = setTimeout(() => { scan.paused = false; $('#sc-cam')?.classList.remove('paused'); }, 1500);
+    }
+  }
 }
 function scanShow(r) {
   const box = $('#sc-result');
@@ -7259,12 +7298,15 @@ function scanShow(r) {
     <div class="sc-who">${deptBadge(r.department)}<div><b>${esc(r.borrower_name)}</b><span>${esc(r.department_full || r.department)} · เบิก ${esc(fmtDateTime(r.created_at))}</span></div></div>
     <ul class="sc-items">${r.items.map((l, i) => `<li style="--i:${i}">${artImg(l)}<span class="sc-iname">${esc(l.name)}<small>${esc(l.code || '')}</small></span><b>${fmtNum(l.qty)}<small>${esc(l.unit || '')}</small></b></li>`).join('')}</ul>
     <p class="sc-sum">${fmtNum(r.items.length)} รายการ · รวม <b>${fmtNum(units)}</b> หน่วย</p>
+    <p class="sc-print" id="sc-print" role="status" hidden></p>
     <div class="sc-acts">
       ${done ? '' : `<button type="button" class="btn primary lg sc-give" id="sc-give">${SCAN_ICON.ok} จ่ายของแล้ว · ยืนยันรับของ</button>`}
       <button type="button" class="btn lg sc-next" id="sc-next">${done ? 'สแกนใบถัดไป' : 'ยกเลิก · สแกนใบอื่น'}</button>
       <a class="link sc-more" href="#/requests?doc=${encodeURIComponent(r.request_no)}">ดูใบเบิกเต็ม ›</a>
+      ${canPrintDirect ? '<button type="button" class="link sc-more" id="sc-reprint">พิมพ์ใบเบิกอีกครั้ง</button>' : ''}
     </div>`;
   $('#sc-next').addEventListener('click', resumeScan);
+  $('#sc-reprint')?.addEventListener('click', () => scanPrint(r, { again: true }));
   $('#sc-give')?.addEventListener('click', () => {
     setReceived(r.id, true);
     const nr = requestsView().find((x) => x.id === r.id) || r;
