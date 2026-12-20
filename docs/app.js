@@ -1467,15 +1467,10 @@ function homeSky() {
   sky.className = 'hx-sky';
   sky.setAttribute('aria-hidden', 'true');
   const things = [['capsule', 8, 18, 1.25, 58], ['glove', 84, 34, 0.8, 64], ['mask', 6, 78, 1.05, 52], ['tape', 88, 112, 0.7, 46], ['bottle', 12, 150, 0.95, 56]];
-  const sparks = [[14, 12, 16], [78, 9, 12], [90, 30, 18], [6, 44, 11], [70, 58, 14], [24, 70, 10], [94, 78, 13]];
-  sky.innerHTML = `<i class="sky-base"></i><i class="sky-dusk"></i>
-    <i class="sk-a a1"></i><i class="sk-a a2"></i><i class="sk-a a3"></i>
-    <div class="sky-aur"><i class="r1"></i><i class="r2"></i><i class="r3"></i></div>
-    <i class="sky-rays"></i><i class="sky-halo"></i>
-    <div class="sky-floor"><i></i></div>
-    <div class="sky-spark">${sparks.map(([x, y, sz], n) => `<i style="--x:${x}%;--y:${y}vh;--s:${sz}px;--n:${n}"></i>`).join('')}</div>
+  // ฉากหลัง: สีไล่เฉดหลอมรวม (mesh) + แสงนวลหลังหัวข้อ + ของ 3D ลอย + เม็ดละเอียด
+  sky.innerHTML = `<i class="sky-base"></i>
+    <div class="sky-mesh"><i class="m1"></i><i class="m2"></i><i class="m3"></i><i class="m4"></i><i class="m5"></i></div><i class="sky-halo"></i>
     <div class="sk-float">${things.map(([img, x, y, k, w], n) => `<img src="img/${img}.webp" alt="" width="${w}" height="${w}" decoding="async" style="--x:${x}%;--y:${y}vh;--k:${k};--n:${n}">`).join('')}</div>
-    <div class="sk-bub">${[12, 30, 55, 74, 90].map((x, n) => `<b style="--x:${x}%;--n:${n}"></b>`).join('')}</div>
     <i class="sky-grain"></i>`;
   // ปุ่ม "เลื่อนลงดูต่อ" ลอยติดขอบล่างจอ (เห็นเสมอในจอแรก ไม่ว่าจอสูงเท่าไร)
   const cue = document.createElement('button');
@@ -1496,8 +1491,6 @@ function homeSky() {
     const y = scrollY;
     sky.style.setProperty('--sy', y.toFixed(0));
     // สีพื้นหลังค่อย ๆ เปลี่ยนจากฟ้า → ชมพูพีชตามการเลื่อน (0 → 1 ตลอดหน้า)
-    const max = document.documentElement.scrollHeight - innerHeight;
-    sky.style.setProperty('--sp', (max > 0 ? Math.min(1, y / max) : 0).toFixed(3));
     cue?.classList.toggle('gone', y > 60);
     if (steps) {
       const r = steps.getBoundingClientRect();
