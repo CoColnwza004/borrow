@@ -365,6 +365,7 @@
     .hx-steps li::before { background: rgb(20, 26, 39); }
   }
   .hx-end-glow { background: radial-gradient(closest-side, rgba(20, 26, 39, 0.95), rgba(23, 41, 72, 0.55) 55%, rgba(23, 41, 72, 0)); }
+  .sc-print.ok { color: rgb(200, 221, 209) !important; }
 }
 /* ---------- ธีมมืด: ค่าที่ปรับเองด้วยมือ (มาหลังส่วนอัตโนมัติ ชนะเสมอ) ---------- */
 @media screen and (prefers-color-scheme: dark) {

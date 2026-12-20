@@ -4235,3 +4235,12 @@ body.home-bg:has(.hx-sky) .nav { background: none; }
   .sky-mesh i, body::before, .wd-aura i { animation: none !important; }
   .rv, .home2 .rv { filter: none; transition-property: opacity, transform; }
 }
+
+/* สแกนตั๋วแล้วพิมพ์ทันที */
+.sc-autoprint { align-self: flex-start; font-size: 14.5px; font-weight: 600; }
+.sc-print { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 14px; font-size: 15px !important; font-weight: 600; background: var(--surface-2); color: var(--text-2) !important; }
+.sc-print[hidden] { display: none; }
+.sc-print svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.sc-print.ok { background: rgba(31, 157, 85, .12); color: #1f7a45 !important; }
+.sc-print.bad { background: var(--orange-soft); color: var(--orange) !important; }
+button.link.sc-more { background: none; border: 0; cursor: pointer; font: inherit; font-weight: 600; font-size: 15px; color: var(--accent); }
