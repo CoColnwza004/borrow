@@ -1290,6 +1290,25 @@ var BorrowCore = (function () {
       .sort(function (a, b) { return a.created_at.localeCompare(b.created_at) || a.id - b.id; });
   }
 
+  // หน้า "งานวันนี้" ของเจ้าหน้าที่: arrived = ผู้เบิกสแกนตั๋วแล้ว รอที่เคาน์เตอร์ (เรียงตามเวลาที่มาถึง)
+  // toPrep = ยังไม่จัด/กำลังจัด ของ 7 วันล่าสุด (เก่า → ใหม่) · ready = จัดเสร็จ รอผู้เบิกมารับ
+  function todayWork(db, todayYmd) {
+    var d = new Date(todayYmd + 'T12:00:00');
+    var since = ymd(new Date(d.getTime() - 7 * 86400000));
+    var out = { arrived: [], toPrep: [], ready: [] };
+    db.requests.forEach(function (r) {
+      var st = requestStage(r).stage;
+      if (st === 'arrived') out.arrived.push(r);
+      else if (st === 'ready') out.ready.push(r);
+      else if (st !== 'received' && r.created_at.slice(0, 10) >= since && r.created_at.slice(0, 10) <= todayYmd) out.toPrep.push(r);
+    });
+    var by = function (k) { return function (a, b) { return a[k].localeCompare(b[k]) || a.id - b.id; }; };
+    out.arrived.sort(by('arrived_at'));
+    out.toPrep.sort(by('created_at'));
+    out.ready.sort(by('prep_at'));
+    return out;
+  }
+
   // ข้อมูลที่ส่งให้ผู้ใช้ทั่วไป (ไม่มี PIN): สต็อก แผนก หมวดหมู่ และเฉพาะใบที่เพิ่งส่ง (ใช้ทำ PDF)
   // ประวัติการเบิกทั้งหมด (ชื่อผู้เบิก ฯลฯ) ส่งให้เฉพาะเจ้าหน้าที่
   function publicView(db, keepRequestId) {
@@ -1985,7 +2004,7 @@ var BorrowCore = (function () {
   }
 
   return { sha256: sha256, staffLogin: staffLogin, staffRun: staffRun, staffList: staffList, STAFF_ACTIONS: STAFF_ACTIONS, MASTER_USER: MASTER_USER,
-    similarItems: similarItems, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, STAGE: STAGE, requestStage: requestStage, myRequests: myRequests, ticketCode: ticketCode, findTicket: findTicket, scanChar: scanChar, printQueue: printQueue, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+    similarItems: similarItems, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, STAGE: STAGE, requestStage: requestStage, myRequests: myRequests, ticketCode: ticketCode, findTicket: findTicket, scanChar: scanChar, printQueue: printQueue, todayWork: todayWork, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;

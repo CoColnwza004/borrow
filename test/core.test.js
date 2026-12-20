@@ -2073,3 +2073,19 @@ test('core: print queue holds only today\'s unprinted slips, oldest first', () =
   assert.deepEqual(Core.printQueue(db, '2026-12-19').map((r) => r.id), [a, b], 'กดพิมพ์ใหม่ = กลับเข้าคิว');
   assert.ok(!Core.printQueue(db, '2026-12-19').some((r) => r.id === old));
 });
+
+test('core: today\'s work lists who is waiting at the counter, slips to prepare (last 7 days) and slips ready for pickup', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const mk = (iso) => Core.run(db, 'createRequest', { ...person, items: [{ item_id: 1, qty: 1 }] }, { now: new Date(iso) });
+  const old = mk('2026-12-11T09:00:00'), yest = mk('2026-12-18T09:00:00'), ready = mk('2026-12-19T08:00:00');
+  const here = mk('2026-12-19T08:30:00'), here2 = mk('2026-12-19T08:40:00'), done = mk('2026-12-19T09:00:00');
+  Core.run(db, 'setStage', { ids: [ready], stage: 'ready' }, admin);
+  Core.run(db, 'markArrived', { id: here2 }, { ...admin, now: new Date('2026-12-19T09:10:00') });
+  Core.run(db, 'markArrived', { id: here }, { ...admin, now: new Date('2026-12-19T09:20:00') });
+  Core.run(db, 'markReceived', { id: done }, admin);
+  const w = Core.todayWork(db, '2026-12-19');
+  assert.deepEqual(w.arrived.map((r) => r.id), [here2, here], 'เรียงตามเวลาที่มาถึง');
+  assert.deepEqual(w.toPrep.map((r) => r.id), [yest]);
+  assert.deepEqual(w.ready.map((r) => r.id), [ready]);
+  assert.ok(![...w.arrived, ...w.toPrep, ...w.ready].some((r) => r.id === old || r.id === done));
+});
