@@ -327,6 +327,8 @@ const store = {
         lsSet(DEMO_STAFF_KEY, JSON.stringify(acc));
         return out;
       }
+      // เจ้าหน้าที่รีเฟรชหน้า: ตรวจรหัสก่อนโหลดข้อมูล → โหลดข้อมูลทดลองก่อน
+      if (!demoDb) { if (typeof SEED_DATA === 'undefined') await loadScript('seed-data.js'); demoDb = demoLoad(); }
       const db = structuredClone(demoDb); // ถ้า error กลางทาง ข้อมูลเดิมไม่เสีย
       const result = BorrowCore.run(db, action, payload, { isAdmin: !!who, user: who?.name || '' });
       demoDb = db;
@@ -794,7 +796,10 @@ async function login(pin, user) {
   ssSet('user', user);
   lsSet('last-user', user);
   renderMode();
-  route();
+  // เข้าสู่ระบบแล้วไปหน้าภาพรวมทันที (ยกเว้นเปิดมาจากลิงก์/QR ของใบเบิกใบใดใบหนึ่ง ให้เปิดใบนั้นต่อ)
+  const target = /[?&]doc=/.test(location.hash) ? null : '#/dashboard';
+  if (target && location.hash !== target) location.hash = target;
+  else route();
   hud.success();
 }
 
@@ -952,6 +957,7 @@ const ROUTES = {
   suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true, group: 'suppliers' },
   tempdn: { title: 'ใบส่งของชั่วคราว', render: renderTempNotes, admin: true, group: 'suppliers' },
   board: { title: 'Live board', render: renderBoard, admin: true },
+  scan: { title: 'สแกนตั๋วรับของ', render: renderScan, admin: true, group: 'dashboard' },
   help: { title: 'วิธีใช้งาน', render: renderHelp },
 };
 
@@ -1148,7 +1154,7 @@ function countUp(root) {
 
 // แท็บย่อยของหน้าที่รวมกัน
 const SUBTABS = {
-  dashboard: [['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน'], ['board', 'Live board']],
+  dashboard: [['dashboard', 'ภาพรวม'], ['scan', 'สแกนตั๋ว'], ['users', 'สถิติผู้ใช้งาน'], ['board', 'Live board']],
   history: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']],
   settings: [['settings', 'รายการตัวเลือก'], ['sheet', 'Google Sheet']],
   reports: [['reports', 'รายงาน'], ['budget', 'งบประมาณแผนก']],
@@ -1158,19 +1164,23 @@ const SUBTABS = {
 function render(enter = false) {
   const key = currentRoute();
   if (key !== 'board') leaveBoard();
+  leaveScan();
   document.title = `${TEST_SITE ? '[ทดสอบ] ' : ''}${ROUTES[key].title} · ระบบเบิกพัสดุ`;
   renderNav();
   const page = $('#page');
   page.classList.remove('enter');
   page.innerHTML = '';
   $('.scroll-hint')?.remove();
+  $('.hx-sky')?.remove();
+  $('.hx-cue')?.remove();
+  page.classList.remove('home2');
   if (TEST_SITE) {
     page.insertAdjacentHTML('beforeend', testBanner());
   } else if (DEMO) {
     page.insertAdjacentHTML('beforeend', '<div class="banner">โหมดทดลอง — ข้อมูลเก็บเฉพาะในเบราว์เซอร์เครื่องนี้ เชื่อม Google Sheets ตามคู่มือใน README เพื่อใช้ร่วมกันทุกเครื่อง</div>');
   }
   document.body.classList.toggle('home-bg', key === 'home');
-  page.classList.toggle('wide', key === 'request'); // หน้าเบิกกว้างกว่าปกติ (2 คอลัมน์บนคอม/iPad แนวนอน)
+  page.classList.toggle('wide', key === 'request' || key === 'scan'); // หน้าเบิกกว้างกว่าปกติ (2 คอลัมน์บนคอม/iPad แนวนอน)
   const tabs = SUBTABS[ROUTES[key].group];
   if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${typeof label === 'function' ? label() : label}</a>`).join('')}</nav>`);
   ROUTES[key].render(page);
@@ -1251,6 +1261,7 @@ async function syncFromSheet({ manual = false } = {}) {
     if (key === 'request') redrawPickList?.();
     else if (key === 'items' && redrawItems) redrawItems();
     else if (key === 'requests' && redrawRequests) redrawRequests();
+    else if (key === 'scan') drawRecent(); // หน้าสแกน: ไม่วาดใหม่ทั้งหน้า (กล้องจะดับ)
     else render();
   } catch (e) { if (hud) hud.fail(e.message); else toast(e.message, true); } finally {
     syncing = false;
@@ -1266,7 +1277,7 @@ setInterval(() => {
   const idle = Date.now() - lastActive;
   if (document.visibilityState !== 'visible' || idle > 5 * 60e3 || idle < 2000) return; // ไม่ดึงระหว่างกำลังกดปุ่ม
   // เฉพาะหน้าที่วาดใหม่ได้โดยไม่ทำให้สิ่งที่กำลังพิมพ์หาย
-  if (['home', 'request', 'items', 'dashboard'].includes(currentRoute())) syncFromSheet();
+  if (['home', 'request', 'items', 'dashboard', 'scan'].includes(currentRoute())) syncFromSheet();
 }, 45e3);
 // กลับมาที่แท็บ / แอปบนมือถือ → ดึงยอดล่าสุด
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncFromSheet(); });
@@ -1356,34 +1367,41 @@ function renderHome(page) {
   for (const i of items) { const k = artKind(i); if (k !== 'box') kinds.set(k, (kinds.get(k) || 0) + 1); }
   const topKinds = [...kinds].sort((x, y) => y[1] - x[1]).slice(0, 5); // ใบใหญ่ 1 + ใบเล็ก 4 เต็มตารางพอดี
   const tel = CONTACT_PHONE.replace(/[^\d+]/g, '');
+  page.classList.add('home2');
   page.insertAdjacentHTML('beforeend', `
-    <section class="hx">
+    <section class="hx hx2">
       <p class="hx-pill"><i aria-hidden="true"></i>${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')}<span>· ${esc(todayTh)}</span></p>
       <h1 class="hx-title"><span id="home-title">เบิกพัสดุ</span><span class="hx-grad">ง่าย ๆ <span class="nw">ในคลิกเดียว</span></span></h1>
-      <p class="hx-lead">เห็นยอดคงเหลือจริงก่อนเบิก กรอกชื่อและแผนก<br class="desk-br"> แล้วรับใบเบิก PDF ได้ทันที</p>
+      <p class="hx-lead">เห็นยอดคงเหลือจริงก่อนเบิก กรอกชื่อและแผนก<br class="desk-br"> แล้วรับตั๋ว QR และใบเบิก PDF ได้ทันที</p>
       <div class="hx-cta">
-        <a class="btn primary lg hx-go" href="#/request">เริ่มเบิกพัสดุ</a>
-        <a class="hx-link" href="#/items">ดูพัสดุคงเหลือ <span aria-hidden="true">›</span></a>
+        <a class="btn primary lg hx-go" href="#/request">เริ่มเบิกพัสดุ<span class="hx-go-shine" aria-hidden="true"></span></a>
       </div>
-      <form class="hx-search" id="home-q" role="search">
-        <label class="search">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="ค้นหาพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
-        <button class="hx-search-go" type="submit" aria-label="ค้นหาแล้วเริ่มเบิก">›</button>
-      </form>
       <div class="hx-stage" aria-hidden="true">
+        <span class="hx-ring"></span>
         <span class="hx-glow"></span>
         <img class="hx-main" src="img/hero.webp" alt="" width="1099" height="878" decoding="async" fetchpriority="high">
-        <img class="hx-f f1" src="img/cross.webp" alt="" width="120" height="120">
-        <img class="hx-f f2" src="img/capsule.webp" alt="" width="120" height="120">
-        <img class="hx-f f3" src="img/mask.webp" alt="" width="120" height="120">
-        <img class="hx-f f4" src="img/glove.webp" alt="" width="120" height="120">
       </div>
     </section>
 
-
-    <section class="hx-stats stat-strip" data-rv aria-label="ภาพรวมพัสดุตอนนี้">
+    <section class="hx-stats stat-strip" data-rv id="hx-next" aria-label="ภาพรวมพัสดุตอนนี้">
       <a href="#/items"><span class="v">${fmtNum(items.length)}</span><span class="l">รายการพัสดุ</span></a>
       <a href="#/items" class="ok"><span class="v">${fmtNum(ready.length)}</span><span class="l">มีของพร้อมเบิก</span></a>
       <a href="#/items?low=1" class="${low.length ? 'warn' : ''}"><span class="v">${fmtNum(low.length)}</span><span class="l">หมด / ใกล้หมด</span></a>
+    </section>
+    <form class="hx-search" id="home-q" role="search" data-rv>
+      <label class="search">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="ค้นหาพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
+      <button class="hx-search-go" type="submit" aria-label="ค้นหาแล้วเริ่มเบิก">›</button>
+    </form>
+    <a class="hx-stock-link" data-rv href="#/items">ดูพัสดุคงเหลือทั้งหมด <span aria-hidden="true">›</span></a>
+
+    <section class="hx-sec" aria-labelledby="hx-steps-t">
+      <p class="hx-kicker" data-rv>ใช้งานง่าย</p>
+      <h2 class="hx-h2" id="hx-steps-t" data-rv>3 ขั้นตอน ได้ตั๋วทันที</h2>
+      <ol class="hx-steps" id="hx-steps">
+        <li data-rv><img src="img/box.webp" alt="" width="120" height="120" loading="lazy"><b><i>1</i>เลือกพัสดุ</b><span>ค้นหาหรือไล่ตาม A–Z / ก–ฮ เลือกได้หลายรายการในใบเดียว</span></li>
+        <li data-rv><img src="img/clipboard.webp" alt="" width="120" height="120" loading="lazy"><b><i>2</i>กรอกชื่อและแผนก</b><span>ชื่อหัวหน้าแผนก ระบบใส่ให้อัตโนมัติ ไม่ต้องกรอกกระดาษ</span></li>
+        <li data-rv><img src="img/chart.webp" alt="" width="120" height="120" loading="lazy"><b><i>3</i>รับตั๋ว QR และใบเบิก</b><span>แสดง QR ตอนรับของ บันทึกตั๋วลงแกลเลอรี่ หรือบันทึก PDF ไว้พิมพ์</span></li>
+      </ol>
     </section>
 
     <a class="hx-tq" data-rv href="#/tickets">
@@ -1391,16 +1409,6 @@ function renderHome(page) {
       <span class="hx-tq-tx"><b>เบิกแล้ว? เช็คตั๋วของคุณ</b><span>กรอกชื่อจริงและแผนก ดู QR และบันทึกตั๋วได้อีกครั้ง</span></span>
       <span class="hx-tq-go" aria-hidden="true">›</span>
     </a>
-
-    <section class="hx-sec" aria-labelledby="hx-steps-t">
-      <p class="hx-kicker" data-rv>ใช้งานง่าย</p>
-      <h2 class="hx-h2" id="hx-steps-t" data-rv>3 ขั้นตอน ได้ใบเบิกทันที</h2>
-      <ol class="hx-steps">
-        <li data-rv><img src="img/box.webp" alt="" width="120" height="120" loading="lazy"><b><i>1</i>เลือกพัสดุ</b><span>ค้นหาหรือไล่ตาม A–Z / ก–ฮ เลือกได้หลายรายการในใบเดียว</span></li>
-        <li data-rv><img src="img/clipboard.webp" alt="" width="120" height="120" loading="lazy"><b><i>2</i>กรอกชื่อและแผนก</b><span>ชื่อหัวหน้าแผนก ระบบใส่ให้อัตโนมัติ ไม่ต้องกรอกกระดาษ</span></li>
-        <li data-rv><img src="img/chart.webp" alt="" width="120" height="120" loading="lazy"><b><i>3</i>รับใบเบิก PDF</b><span>บันทึกหรือพิมพ์ได้ทันที ทั้ง iPhone Android และคอม</span></li>
-      </ol>
-    </section>
 
     ${topKinds.length ? `<section class="hx-sec" aria-labelledby="hx-kinds-t">
       <p class="hx-kicker" data-rv>เลือกตามหมวด</p>
@@ -1423,9 +1431,13 @@ function renderHome(page) {
     </section>
 
     <section class="hx-end" data-rv>
+      <span class="hx-end-glow" aria-hidden="true"></span>
+      <img src="img/cross.webp" alt="" width="120" height="120" loading="lazy" aria-hidden="true">
       <h2>พร้อมเบิกแล้วใช่ไหม</h2>
+      <p>ใช้เวลาไม่ถึง 1 นาที</p>
       <a class="btn primary lg" href="#/request">เริ่มเบิกพัสดุ</a>
     </section>`);
+  homeSky();
   $('#home-q').addEventListener('submit', (e) => {
     e.preventDefault();
     const q = e.target.q.value.trim();
@@ -1447,6 +1459,46 @@ function heroParallax(hero) {
     });
   });
   hero.addEventListener('pointerleave', () => { hero.style.setProperty('--px', 0); hero.style.setProperty('--py', 0); });
+}
+// พื้นหลังหน้าแรก: แสงออโรร่าเคลื่อนช้า ๆ + ของ 3D และฟองอากาศไม่กี่ชิ้นลอยขึ้นตามการเลื่อนหน้า (อยู่นอก #page ลบทิ้งใน render())
+// ปุ่ม "เลื่อนลงดูต่อ" จางหายเมื่อเริ่มเลื่อน · เส้นขั้นตอนเติมสีตามการเลื่อน
+function homeSky() {
+  const sky = document.createElement('div');
+  sky.className = 'hx-sky';
+  sky.setAttribute('aria-hidden', 'true');
+  const things = [['capsule', 8, 18, 1.25, 58], ['glove', 84, 34, 0.8, 64], ['mask', 6, 78, 1.05, 52], ['tape', 88, 112, 0.7, 46], ['bottle', 12, 150, 0.95, 56]];
+  sky.innerHTML = `<i class="sk-a a1"></i><i class="sk-a a2"></i><i class="sk-a a3"></i>
+    <div class="sk-float">${things.map(([img, x, y, k, w], n) => `<img src="img/${img}.webp" alt="" width="${w}" height="${w}" decoding="async" style="--x:${x}%;--y:${y}vh;--k:${k};--n:${n}">`).join('')}</div>
+    <div class="sk-bub">${[12, 30, 55, 74, 90].map((x, n) => `<b style="--x:${x}%;--n:${n}"></b>`).join('')}</div>`;
+  // ปุ่ม "เลื่อนลงดูต่อ" ลอยติดขอบล่างจอ (เห็นเสมอในจอแรก ไม่ว่าจอสูงเท่าไร)
+  const cue = document.createElement('button');
+  cue.type = 'button';
+  cue.className = 'hx-cue';
+  cue.setAttribute('aria-label', 'เลื่อนลงดูต่อ');
+  cue.innerHTML = '<span class="hx-cue-mouse" aria-hidden="true"><i></i></span><span class="hx-cue-tx">เลื่อนลงดูต่อ</span><span class="hx-cue-chev" aria-hidden="true"><i></i><i></i></span>';
+  document.body.append(sky, cue);
+  const steps = $('#hx-steps');
+  cue?.addEventListener('click', () => {
+    const t = $('#hx-next');
+    if (t) window.scrollTo({ top: t.getBoundingClientRect().top + scrollY - $('#nav-bar').offsetHeight - 16, behavior: motionOK() ? 'smooth' : 'auto' });
+  });
+  let raf = 0;
+  const update = () => {
+    raf = 0;
+    if (!sky.isConnected) { cue.remove(); removeEventListener('scroll', onScroll); return; }
+    const y = scrollY;
+    sky.style.setProperty('--sy', y.toFixed(0));
+    cue?.classList.toggle('gone', y > 60);
+    if (steps) {
+      const r = steps.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (innerHeight * 0.7 - r.top) / r.height));
+      steps.style.setProperty('--p', p.toFixed(3));
+      [...steps.children].forEach((li, k) => li.classList.toggle('on', p >= (k + 0.2) / steps.children.length));
+    }
+  };
+  const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+  addEventListener('scroll', onScroll, { passive: true });
+  update();
 }
 // เนื้อหาค่อย ๆ ปรากฏเมื่อเลื่อนมาถึง (เบลอ → ชัด) · ลดการเคลื่อนไหว / ไม่รองรับ = แสดงทันที
 let revealIO = null;
@@ -4468,6 +4520,7 @@ function renderDashboard(page) {
         <div class="dh-acts">
           <a class="btn primary" href="#/requests?rcv=no">ดูใบเบิกที่ยังไม่รับ</a>
           <button type="button" class="btn" id="dash-recv">${ICON.truck} รับพัสดุเข้า</button>
+          <a class="btn" href="#/scan">${SCAN_ICON.qr} สแกนตั๋ว</a>
           <a class="btn plain" href="#/board">${ICON.tv} Live board</a>
         </div>
       </div>
@@ -6271,6 +6324,329 @@ function buzzWhenTouched(d) {
     if (d.isConnected && !e.target.closest('.tour-x')) buzz();
   };
   document.addEventListener('click', once, true);
+}
+
+// ===================== สแกนตั๋วรับของ (เครื่องที่เคาน์เตอร์ เปิดเว็บแคม ผู้เบิกยื่นโทรศัพท์ให้สแกน QR) =====================
+// อ่าน QR ในเครื่องนี้เท่านั้น ไม่ส่งภาพออกไปไหน: ใช้ BarcodeDetector ของเบราว์เซอร์ถ้ามี ไม่มีก็ใช้ vendor/jsqr.js (Apache-2.0)
+const scan = { stream: null, timer: 0, det: null, lib: null, canvas: null, paused: false, last: '', lastAt: 0, wake: null, resume: 0, recent: [], gen: 0 };
+const SCAN_ICON = {
+  cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 4h5.2l1.6 2H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.8l1.6-2ZM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></svg>',
+  qr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3V3Zm2 2v4h4V5H5Zm8-2h8v8h-8V3Zm2 2v4h4V5h-4ZM3 13h8v8H3v-8Zm2 2v4h4v-4H5Zm1-9h2v2H6V6Zm10 0h2v2h-2V6ZM6 16h2v2H6v-2Zm7-3h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h4v2h-2v2h-2v-4Zm-4 4h2v4h-2v-4Zm4 2h4v2h-4v-2Z"/></svg>',
+  flip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2V2ZM4 7l5-3v16l-5-3V7Zm16 0v10l-5 3V4l5 3Zm-2 1.1-1-.6v9l1-.6V8.1Z"/></svg>',
+  full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"/></svg>',
+  ok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 11-11-1.4-1.4z"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2Zm1 15h-2v2h2v-2Zm0-7h-2v6h2v-6Z"/></svg>',
+  x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg>',
+};
+// เลขที่ใบเบิกจากข้อความใน QR: ลิงก์ตั๋ว (#/tickets?doc=WD69-001) หรือเลขที่ล้วน ๆ
+function ticketDoc(text) {
+  const s = String(text || '').trim();
+  const m = s.match(/[?&]doc=([^&#\s]+)/);
+  if (m) { try { return decodeURIComponent(m[1]).trim().toUpperCase(); } catch { return null; } }
+  return /^[A-Z]{1,5}\d{2,4}-\d{1,6}$/i.test(s) ? s.toUpperCase() : null;
+}
+const findTicket = (doc) => requestsView().find((r) => String(r.request_no).toUpperCase() === doc);
+
+function leaveScan() {
+  scan.gen++;
+  clearTimeout(scan.timer);
+  clearTimeout(scan.resume);
+  scan.stream?.getTracks().forEach((t) => t.stop());
+  scan.stream = null;
+  scan.wake?.release?.().catch(() => {});
+  scan.wake = null;
+  document.body.classList.remove('scan-mode');
+}
+
+function renderScan(page) {
+  leaveScan();
+  document.body.classList.add('scan-mode');
+  const mirror = lsGet('scan-mirror') !== '0';
+  page.insertAdjacentHTML('beforeend', `
+    <section class="sc">
+      <div class="sc-cam${mirror ? ' mirror' : ''}" id="sc-cam">
+        <video id="sc-video" playsinline muted autoplay></video>
+        <div class="sc-frame" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="sc-laser"></span></div>
+        <p class="sc-hint" id="sc-hint">${SCAN_ICON.qr}ยื่น QR บนตั๋วให้กล้อง ห่างประมาณ 1 คืบ</p>
+        <div class="sc-off" id="sc-off">
+          <span class="sc-off-ic">${SCAN_ICON.cam}</span>
+          <b id="sc-off-t">กำลังเปิดกล้อง…</b>
+          <p id="sc-off-p">ถ้าเบราว์เซอร์ถาม ให้กด <b>อนุญาต</b> ใช้กล้อง</p>
+          <button type="button" class="btn primary lg" id="sc-start" hidden>${SCAN_ICON.cam} เปิดกล้อง</button>
+        </div>
+        <div class="sc-tools">
+          <select id="sc-dev" aria-label="เลือกกล้อง" hidden></select>
+          <button type="button" class="sc-tool" id="sc-flip" aria-pressed="${mirror}" title="กลับภาพซ้าย-ขวา">${SCAN_ICON.flip}<span>กลับภาพ</span></button>
+          <button type="button" class="sc-tool" id="sc-full" title="เต็มจอ">${SCAN_ICON.full}<span>เต็มจอ</span></button>
+        </div>
+      </div>
+      <aside class="sc-side">
+        <div class="sc-head">
+          <span class="sc-kick"><i></i>สแกนตั๋วรับของ</span>
+          <h1>จ่อ QR บนตั๋วที่กล้อง</h1>
+          <p>ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน</p>
+        </div>
+        <div class="sc-result" id="sc-result" aria-live="polite"></div>
+        <form class="sc-manual" id="sc-manual" autocomplete="off">
+          <label for="sc-doc">ไม่มี QR? พิมพ์เลขที่ใบเบิก</label>
+          <div><input id="sc-doc" name="doc" placeholder="เช่น WD69-001" inputmode="text" autocapitalize="characters" spellcheck="false">
+          <button type="submit" class="btn">เปิด</button></div>
+        </form>
+        <div class="sc-recent" id="sc-recent"></div>
+      </aside>
+    </section>`);
+  scanIdle();
+  drawRecent();
+  const video = $('#sc-video');
+  $('#sc-start').addEventListener('click', () => { primeSound(); startCam(); });
+  $('#sc-flip').addEventListener('click', (e) => {
+    const on = $('#sc-cam').classList.toggle('mirror');
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    lsSet('scan-mirror', on ? '1' : '0');
+  });
+  $('#sc-full').addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else $('.sc').requestFullscreen?.().catch(() => {});
+  });
+  $('#sc-dev').addEventListener('change', (e) => { lsSet('scan-cam', e.target.value); startCam(); });
+  $('#sc-manual').addEventListener('submit', (e) => {
+    e.preventDefault();
+    primeSound();
+    const v = $('#sc-doc').value.trim();
+    if (!v) return;
+    $('#sc-doc').value = '';
+    $('#sc-doc').blur();
+    onScan(ticketDoc(v) || v.toUpperCase(), true);
+  });
+  page.addEventListener('pointerdown', primeSound, { once: true });
+  scanWake();
+  startCam(video);
+}
+async function scanWake() {
+  if (scan.wake || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  try { scan.wake = await navigator.wakeLock.request('screen'); scan.wake.addEventListener('release', () => { scan.wake = null; }); } catch { /* ไม่เป็นไร */ }
+}
+document.addEventListener('visibilitychange', () => { if (currentRoute() === 'scan' && document.visibilityState === 'visible') scanWake(); });
+
+async function startCam() {
+  const gen = ++scan.gen;
+  clearTimeout(scan.timer);
+  scan.stream?.getTracks().forEach((t) => t.stop());
+  scan.stream = null;
+  const off = $('#sc-off');
+  const say = (t, p, btn) => {
+    if (!off) return;
+    off.hidden = false;
+    $('#sc-off-t').textContent = t;
+    $('#sc-off-p').innerHTML = p;
+    $('#sc-start').hidden = !btn;
+  };
+  say('กำลังเปิดกล้อง…', 'ถ้าเบราว์เซอร์ถาม ให้กด <b>อนุญาต</b> ใช้กล้อง', false);
+  if (!navigator.mediaDevices?.getUserMedia) {
+    say('เปิดกล้องไม่ได้', window.isSecureContext ? 'เบราว์เซอร์นี้ไม่รองรับกล้อง ลองใช้ Chrome หรือ Edge' : 'ต้องเปิดเว็บผ่าน <b>https://</b> จึงจะใช้กล้องได้', false);
+    return;
+  }
+  const want = lsGet('scan-cam');
+  try {
+    const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: want ? { ...video, deviceId: { exact: want } } : video, audio: false }); } catch (e) {
+      if (!want || e.name === 'NotAllowedError') throw e;
+      lsSet('scan-cam', '');
+      stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    }
+    if (gen !== scan.gen || currentRoute() !== 'scan') { stream.getTracks().forEach((t) => t.stop()); return; }
+    scan.stream = stream;
+    const v = $('#sc-video');
+    v.srcObject = stream;
+    await v.play().catch(() => {});
+    off.hidden = true;
+    listCams(stream);
+    await initDecoder();
+    if (gen === scan.gen) loopScan(gen);
+  } catch (e) {
+    if (gen !== scan.gen) return;
+    const denied = e.name === 'NotAllowedError' || e.name === 'SecurityError';
+    say(denied ? 'ยังไม่ได้อนุญาตให้ใช้กล้อง' : e.name === 'NotFoundError' ? 'ไม่พบกล้องที่เครื่องนี้' : 'เปิดกล้องไม่สำเร็จ',
+      denied ? 'กดไอคอน 🔒 หรือ 📷 ที่แถบที่อยู่ด้านบน → อนุญาตกล้อง แล้วกด เปิดกล้อง' : e.name === 'NotFoundError' ? 'ต่อเว็บแคมแล้วกด เปิดกล้อง · หรือพิมพ์เลขที่ใบเบิกด้านขวาแทน' : `${esc(e.message || e.name)} · ปิดโปรแกรมอื่นที่ใช้กล้องอยู่แล้วลองใหม่`, true);
+  }
+}
+async function listCams(stream) {
+  const sel = $('#sc-dev');
+  if (!sel || !navigator.mediaDevices.enumerateDevices) return;
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const cur = stream.getVideoTracks()[0]?.getSettings().deviceId;
+  sel.hidden = cams.length < 2;
+  sel.innerHTML = cams.map((c, i) => `<option value="${esc(c.deviceId)}"${c.deviceId === cur ? ' selected' : ''}>${esc(c.label || `กล้อง ${i + 1}`)}</option>`).join('');
+}
+async function initDecoder() {
+  if (scan.det || scan.lib) return;
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { scan.det = new BarcodeDetector({ formats: ['qr_code'] }); return; }
+  } catch { /* ใช้ jsQR แทน */ }
+  scan.lib = await new Promise((ok, no) => {
+    if (window.jsQR) { ok(window.jsQR); return; }
+    const sc = document.createElement('script');
+    sc.src = 'vendor/jsqr.js';
+    sc.onload = () => (window.jsQR ? ok(window.jsQR) : no(new Error('โหลดตัวอ่าน QR ไม่สำเร็จ')));
+    sc.onerror = () => no(new Error('โหลดตัวอ่าน QR ไม่สำเร็จ'));
+    document.head.append(sc);
+  });
+}
+async function readFrame(v) {
+  if (!v.videoWidth) return null;
+  if (scan.det) {
+    try { const r = await scan.det.detect(v); if (r[0]) return r[0].rawValue; } catch { /* เฟรมนี้อ่านไม่ได้ */ }
+    if (!scan.lib) return null;
+  }
+  const w = Math.min(720, v.videoWidth), h = Math.round(v.videoHeight * (w / v.videoWidth));
+  const c = scan.canvas || (scan.canvas = document.createElement('canvas'));
+  if (c.width !== w) { c.width = w; c.height = h; }
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(v, 0, 0, w, h);
+  const code = scan.lib(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' });
+  return code?.data || null;
+}
+function loopScan(gen) {
+  const tick = async () => {
+    if (gen !== scan.gen || currentRoute() !== 'scan') return;
+    if (!scan.paused && !modalOpen() && document.visibilityState === 'visible') {
+      const text = await readFrame($('#sc-video')).catch(() => null);
+      if (gen !== scan.gen) return;
+      if (text && !(text === scan.last && Date.now() - scan.lastAt < 4000)) {
+        scan.last = text;
+        scan.lastAt = Date.now();
+        const doc = ticketDoc(text);
+        if (doc) onScan(doc); else scanBad('QR นี้ไม่ใช่ตั๋วเบิกพัสดุ', 'ให้ผู้เบิกเปิดตั๋วในโทรศัพท์ (หน้าเบิกสำเร็จ หรือเมนู เช็คตั๋ว) แล้วสแกนใหม่');
+      }
+    }
+    scan.timer = setTimeout(tick, scan.det ? 90 : 140);
+  };
+  tick();
+}
+function scanBeep(ok = true) {
+  buzz(ok ? [40] : [90, 60, 90]);
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  try {
+    const t = audioCtx.currentTime;
+    (ok ? [[1320, 0, 0.12]] : [[300, 0, 0.18], [240, 0.2, 0.22]]).forEach(([f, at, len]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = ok ? 'sine' : 'square';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + at);
+      g.gain.exponentialRampToValueAtTime(ok ? 0.25 : 0.12, t + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + at);
+      o.stop(t + at + len + 0.05);
+    });
+  } catch { /* ไม่มีเสียงก็ไม่เป็นไร */ }
+}
+function scanFlash(tone) {
+  const cam = $('#sc-cam');
+  if (!cam) return;
+  cam.dataset.flash = '';
+  void cam.offsetWidth;
+  cam.dataset.flash = tone;
+}
+// พักสแกนไว้จนกว่าจะกด "สแกนใบถัดไป" (หรือครบ ms)
+function pauseScan(ms = 0) {
+  scan.paused = true;
+  $('#sc-cam')?.classList.add('paused');
+  clearTimeout(scan.resume);
+  if (ms) scan.resume = setTimeout(resumeScan, ms);
+}
+function resumeScan() {
+  clearTimeout(scan.resume);
+  scan.paused = false;
+  scan.last = '';
+  $('#sc-cam')?.classList.remove('paused');
+  scanIdle();
+}
+function scanIdle() {
+  const box = $('#sc-result');
+  if (!box) return;
+  box.className = 'sc-result idle';
+  box.innerHTML = `
+    <ol class="sc-steps">
+      <li><span>1</span><div><b>ผู้เบิกเปิดตั๋วในโทรศัพท์</b><small>หน้าเบิกสำเร็จ · ภาพตั๋วในแกลเลอรี่ · หรือเมนู เช็คตั๋ว</small></div></li>
+      <li><span>2</span><div><b>จ่อ QR ให้กล้อง</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้</small></div></li>
+      <li><span>3</span><div><b>จ่ายของ แล้วกดยืนยัน</b><small>ระบบบันทึกว่ารับของแล้ว ในหน้าประวัติเบิก</small></div></li>
+    </ol>`;
+}
+function scanBad(title, sub) {
+  scanBeep(false);
+  scanFlash('bad');
+  pauseScan(3500);
+  const box = $('#sc-result');
+  box.className = 'sc-result bad';
+  box.innerHTML = `<div class="sc-badge">${SCAN_ICON.x}</div><h2>${esc(title)}</h2><p>${esc(sub)}</p>
+    <button type="button" class="btn lg sc-next" id="sc-next">สแกนใบถัดไป</button>`;
+  $('#sc-next').addEventListener('click', resumeScan);
+}
+async function onScan(doc, typed = false) {
+  pauseScan();
+  let r = findTicket(doc);
+  if (!r && !DEMO) {
+    const box = $('#sc-result');
+    box.className = 'sc-result idle';
+    box.innerHTML = `<div class="sc-load"><span class="hud-spin" aria-hidden="true"></span><b>กำลังค้นหา ${esc(doc)}…</b></div>`;
+    try { await store.load(); applyPendingReceived(); rvCache.db = null; } catch { /* ใช้ข้อมูลเดิม */ }
+    if (currentRoute() !== 'scan') return;
+    r = findTicket(doc);
+  }
+  if (!r) { scanBad(`ไม่พบใบเบิก ${doc}`, typed ? 'ตรวจเลขที่ใบเบิกอีกครั้ง (เช่น WD69-001)' : 'ใบเบิกนี้อาจถูกลบไปแล้ว หรือเป็นตั๋วของระบบอื่น'); return; }
+  const done = !!r.received_at;
+  scanBeep(!done);
+  scanFlash(done ? 'warn' : 'ok');
+  scan.recent = [{ id: r.id, no: r.request_no, name: r.borrower_name, at: Date.now() }, ...scan.recent.filter((x) => x.id !== r.id)].slice(0, 6);
+  drawRecent();
+  scanShow(r);
+}
+function scanShow(r) {
+  const box = $('#sc-result');
+  if (!box) return;
+  const done = !!r.received_at;
+  const units = r.items.reduce((t, l) => t + l.qty, 0);
+  box.className = `sc-result ${done ? 'warn' : 'ok'}`;
+  box.innerHTML = `
+    <div class="sc-top">
+      <div class="sc-badge">${done ? SCAN_ICON.warn : SCAN_ICON.ok}</div>
+      <div><small>${done ? 'ตั๋วนี้รับของไปแล้ว' : 'ตั๋วถูกต้อง · รอจ่ายของ'}</small><h2>${esc(r.request_no)}</h2></div>
+    </div>
+    ${done ? `<p class="sc-done">รับของเมื่อ <b>${esc(fmtDateTime(r.received_at))}</b>${r.received_by ? ` · โดย ${esc(r.received_by)}` : ''} · ตรวจสอบก่อนจ่ายซ้ำ</p>` : ''}
+    <div class="sc-who">${deptBadge(r.department)}<div><b>${esc(r.borrower_name)}</b><span>${esc(r.department_full || r.department)} · เบิก ${esc(fmtDateTime(r.created_at))}</span></div></div>
+    <ul class="sc-items">${r.items.map((l, i) => `<li style="--i:${i}">${artImg(l)}<span class="sc-iname">${esc(l.name)}<small>${esc(l.code || '')}</small></span><b>${fmtNum(l.qty)}<small>${esc(l.unit || '')}</small></b></li>`).join('')}</ul>
+    <p class="sc-sum">${fmtNum(r.items.length)} รายการ · รวม <b>${fmtNum(units)}</b> หน่วย</p>
+    <div class="sc-acts">
+      ${done ? '' : `<button type="button" class="btn primary lg sc-give" id="sc-give">${SCAN_ICON.ok} จ่ายของแล้ว · ยืนยันรับของ</button>`}
+      <button type="button" class="btn lg sc-next" id="sc-next">${done ? 'สแกนใบถัดไป' : 'ยกเลิก · สแกนใบอื่น'}</button>
+      <a class="link sc-more" href="#/requests?doc=${encodeURIComponent(r.request_no)}">ดูใบเบิกเต็ม ›</a>
+    </div>`;
+  $('#sc-next').addEventListener('click', resumeScan);
+  $('#sc-give')?.addEventListener('click', () => {
+    setReceived(r.id, true);
+    const nr = requestsView().find((x) => x.id === r.id) || r;
+    box.className = 'sc-result saved';
+    box.innerHTML = `<div class="sc-badge">${SCAN_ICON.ok}</div><h2>บันทึกรับของแล้ว</h2>
+      <p>${esc(nr.request_no)} · ${esc(nr.borrower_name)}</p>
+      <span class="sc-count" aria-hidden="true"><i></i></span>
+      <button type="button" class="btn lg sc-next" id="sc-next">สแกนใบถัดไปเลย</button>`;
+    $('#sc-next').addEventListener('click', resumeScan);
+    scanFlash('ok');
+    drawRecent();
+    pauseScan(2600);
+  });
+  if (!done) $('#sc-give').focus({ preventScroll: true });
+}
+function drawRecent() {
+  const el = $('#sc-recent');
+  if (!el) return;
+  el.innerHTML = scan.recent.length ? `<h3>สแกนล่าสุด</h3><ul>${scan.recent.map((x) => {
+    const r = state.db.requests.find((q) => q.id === x.id);
+    return `<li><button type="button" data-scan-doc="${esc(x.no)}"><b>${esc(x.no)}</b><span>${esc(x.name)}</span>${r?.received_at ? tag('good', 'รับแล้ว') : tag('info', 'ยังไม่รับ')}</button></li>`;
+  }).join('')}</ul>` : '';
+  $$('[data-scan-doc]', el).forEach((b) => b.addEventListener('click', () => onScan(b.dataset.scanDoc, true)));
 }
 
 // ===================== Boot =====================
