@@ -1956,3 +1956,30 @@ test('core: temporary delivery note register — not filled, partly filled and f
   raw.movements.forEach((m) => { if (m.delivery_no === c.delivery_no) m.temp_no = ''; });
   assert.equal(Core.tempDeliveryLog(Core.normalize(raw)).find((d) => d.temp_no === c.delivery_no).status, 'pending');
 });
+
+test('core: findTickets returns only the matching first name + department, newest first, without private fields', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const paper = db.items.find((i) => i.code === 'OF-001');
+  const gloves = db.items.find((i) => i.code === 'MD-005');
+  const now = new Date('2026-12-20T10:00:00');
+  const mk = (p, at, items) => Core.run(db, 'createRequest', { ...p, items }, { now: new Date(at) });
+  const old = mk({ first_name: 'สมชาย', last_name: 'ใจดี', department: 'งานธุรการ', phone: '0812345678' }, '2026-06-01T09:00:00', [{ item_id: paper.id, qty: 1 }]);
+  const a = mk({ first_name: 'สมชาย', last_name: 'ใจดี', department: 'งานธุรการ', phone: '0812345678' }, '2026-12-01T09:00:00', [{ item_id: paper.id, qty: 2 }, { item_id: gloves.id, qty: 1 }]);
+  const b = mk({ first_name: 'สมชาย', last_name: 'รักงาน', department: 'งานธุรการ' }, '2026-12-10T09:00:00', [{ item_id: paper.id, qty: 3 }]);
+  mk({ first_name: 'สมชาย', last_name: 'ใจดี', department: 'ICU' }, '2026-12-11T09:00:00', [{ item_id: paper.id, qty: 1 }]);
+  mk({ first_name: 'สมหญิง', last_name: 'ใจดี', department: 'งานธุรการ' }, '2026-12-12T09:00:00', [{ item_id: paper.id, qty: 1 }]);
+  const before = JSON.stringify(db);
+  const res = Core.run(db, 'findTickets', { first_name: '  สมชาย ', department: 'งานธุรการ' }, { ...user, now });
+  assert.equal(JSON.stringify(db), before, 'search must not change data');
+  assert.deepEqual(res.requests.map((r) => r.id), [b, a]); // ใหม่สุดก่อน · เกิน 90 วันไม่แสดง (old)
+  assert.ok(!res.requests.some((r) => r.id === old));
+  assert.deepEqual(res.request_items.filter((l) => l.request_id === a).map((l) => l.qty), [2, 1]);
+  assert.ok(res.request_items.every((l) => l.request_id === a || l.request_id === b));
+  assert.ok(res.requests.every((r) => !('phone' in r) && !('purpose' in r) && !('recorded_by' in r)));
+  // พิมพ์ชื่อเต็มก็เจอเฉพาะคนนั้น
+  assert.deepEqual(Core.run(db, 'findTickets', { first_name: 'สมชาย ใจดี', department: 'งานธุรการ' }, { ...user, now }).requests.map((r) => r.id), [a]);
+  // ชื่อบางส่วน / แผนกอื่น ไม่เจอ
+  assert.equal(Core.run(db, 'findTickets', { first_name: 'สม', department: 'งานธุรการ' }, { ...user, now }).requests.length, 0);
+  assert.throws(() => Core.run(db, 'findTickets', { first_name: '', department: 'งานธุรการ' }, user), /ชื่อจริง/);
+  assert.throws(() => Core.run(db, 'findTickets', { first_name: 'สมชาย', department: '' }, user), /แผนก/);
+});

@@ -12,7 +12,7 @@
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=()"
     Strict-Transport-Security = "max-age=31536000"
 
 # ไฟล์ที่ไม่เปลี่ยน (ฟอนต์, ตัวสร้าง PDF) ให้เบราว์เซอร์เก็บไว้ 1 ปี เปิดครั้งถัดไปไม่ต้องโหลดซ้ำ
@@ -25,6 +25,11 @@
   for = "/vendor/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+# ภาพพัสดุ 3 มิติของหน้าเว็บ (docs/img)
+[[headers]]
+  for = "/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
 [[headers]]
   for = "/icons/*"
   [headers.values]
