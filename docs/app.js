@@ -2346,7 +2346,7 @@ async function drawTicket(r, m, art = true) {
   const W = 1080, M = 56, X = M, CW = W - M * 2, PAD = 56;
   const cv = document.createElement('canvas');
   cv.width = W;
-  cv.height = 2400;
+  cv.height = 3400;
   const g = cv.getContext('2d');
   const bg = g.createLinearGradient(0, 0, W, cv.height);
   bg.addColorStop(0, '#e3eefd');
@@ -2357,7 +2357,7 @@ async function drawTicket(r, m, art = true) {
   const rr = (x, y, w, h, rad) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, rad) : g.rect(x, y, w, h); };
   // ความสูงของการ์ด: หัว + เลขที่/QR + รอยปรุ + ผู้รับ + รายการ + ยอดรวม + ท้าย
   const ROW = 96;
-  const headH = 200, mainH = 400, whoH = r.head_name ? 220 : 180;
+  const headH = 200, mainH = 960, whoH = r.head_name ? 220 : 180;
   const listH = 56 + SHOW * ROW + (lines.length > SHOW ? 52 : 0);
   const CH = headH + mainH + 40 + whoH + listH + 130 + 90;
   const H = CH + M * 2;
@@ -2387,25 +2387,26 @@ async function drawTicket(r, m, art = true) {
   g.fillStyle = '#fff'; font(600, 66, FD);
   g.fillText('ใบเบิกพัสดุ', X + PAD, y + 158);
   if (imgs[0]) g.drawImage(imgs[0], X + CW - PAD - 170, y + 16, 170, 170);
-  // เลขที่เอกสาร + QR
+  // เลขที่เอกสาร (กลาง) + QR ใหญ่ใต้เลขที่ ให้สแกนติดง่าย
   y += headH;
-  const QS = 300, qx = X + CW - PAD - QS, qy = y + 44;
+  const QS = 560, qx = X + (CW - QS) / 2, qy = y + 330;
+  g.textAlign = 'center';
   g.fillStyle = '#7a8aa3'; font(500, 28);
-  g.fillText('เลขที่เอกสาร', X + PAD, y + 90);
+  g.fillText('เลขที่เอกสาร', W / 2, y + 84);
   g.fillStyle = '#0b5cc4'; font(600, 100, FD);
-  g.fillText(fit(r.request_no, qx - X - PAD - 24), X + PAD, y + 200);
+  g.fillText(fit(r.request_no, CW - PAD * 2), W / 2, y + 190);
   g.fillStyle = '#4b5b73'; font(400, 30);
   const when = r.edited_at ? `แก้ไข ${fmtDateTime(r.edited_at)}` : fmtDateTime(r.created_at);
-  g.fillText(fit(when, qx - X - PAD - 24), X + PAD, y + 256);
+  g.fillText(fit(when, CW - PAD * 2), W / 2, y + 242);
   g.fillStyle = '#2a9d6c'; font(600, 28);
-  g.fillText('● e-Ticket ใบเบิกอิเล็กทรอนิกส์', X + PAD, y + 320);
-  rr(qx - 6, qy - 6, QS + 12, QS + 12, 28); g.fillStyle = '#eef4fd'; g.fill();
-  rr(qx, qy, QS, QS, 22); g.fillStyle = '#fff'; g.fill();
-  const cell = Math.floor((QS - 48) / m.n), q0 = (QS - cell * m.n) / 2; // ขอบขาวรอบ QR ≥ 3 ช่อง ให้สแกนติดง่าย
+  g.fillText('● e-Ticket ใบเบิกอิเล็กทรอนิกส์', W / 2, y + 292);
+  rr(qx - 10, qy - 10, QS + 20, QS + 20, 40); g.fillStyle = '#eef4fd'; g.fill();
+  rr(qx, qy, QS, QS, 32); g.fillStyle = '#fff'; g.fill();
+  const cell = Math.floor((QS - 72) / m.n), q0 = (QS - cell * m.n) / 2; // ขอบขาวรอบ QR ≥ 3 ช่อง ให้สแกนติดง่าย
   g.fillStyle = '#0d2a52';
   for (let a = 0; a < m.n; a++) for (let b = 0; b < m.n; b++) if (m.dark(a, b)) g.fillRect(qx + q0 + b * cell, qy + q0 + a * cell, cell, cell);
-  g.fillStyle = '#7a8aa3'; font(500, 24); g.textAlign = 'center';
-  g.fillText('สแกนเพื่อเปิดใบเบิก', qx + QS / 2, qy + QS + 44);
+  g.fillStyle = '#7a8aa3'; font(500, 28);
+  g.fillText('สแกนเพื่อเปิดใบเบิก', W / 2, qy + QS + 56);
   g.textAlign = 'left';
   // รอยปรุ
   y += mainH;
