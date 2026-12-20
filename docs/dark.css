@@ -365,6 +365,10 @@
     .hx-steps li::before { background: rgb(20, 26, 39); }
   }
   .hx-end-glow { background: radial-gradient(closest-side, rgba(20, 26, 39, 0.95), rgba(23, 41, 72, 0.55) 55%, rgba(23, 41, 72, 0)); }
+  .hs-field { background: rgba(20, 26, 39, 0.88); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.256), 0 12px 28px -20px rgba(0, 0, 0, 0.8); }
+  .hs-field:focus-within { box-shadow: inset 0 0 0 2px var(--accent), 0 12px 28px -20px rgba(0, 0, 0, 0.8); }
+  .hs-bin { background: rgba(20, 26, 39, 0.86); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22); }
+  .hs-bin.all { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.436); }
 }
 /* ---------- ธีมมืด: ค่าที่ปรับเองด้วยมือ (มาหลังส่วนอัตโนมัติ ชนะเสมอ) ---------- */
 @media screen and (prefers-color-scheme: dark) {
@@ -443,6 +447,14 @@
   .dh-name { background-image: linear-gradient(90deg, #cfe0ff, #6aa6ff); }
   .gradient-text { background-image: linear-gradient(100deg, #6aa6ff, #a99bff 50%, #6aa6ff); }
   .hp-hero h1 em { background-image: linear-gradient(90deg, #6aa6ff, #a99bff 60%, #4fd6b6); }
+
+  /* หน้าแรก: ใบเบิกยังเป็นกระดาษ แต่หรี่ลงเล็กน้อยไม่ให้แสบตาบนพื้นมืด */
+  .hs-slip { background: #e9eef6; box-shadow: 0 34px 60px -30px rgba(0, 0, 0, .8), 0 6px 14px -8px rgba(0, 0, 0, .5); }
+  .hs-paper::before { background: #cdb3bd; }
+  .hs-stub { background: #dde5f1; }
+  .hs-stamp { mix-blend-mode: normal; }
+  .hs-links a { text-decoration-color: rgba(95, 157, 255, .45); }
+  .hs-bin.all { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); }
 
   /* QR ยังเป็นพื้นขาว ตัวเข้ม เสมอ (สแกนติดทุกกล้อง) แค่ลดกรอบเรืองแสงให้เข้ากับพื้นมืด */
   .tk-qr-box { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2), 0 0 0 6px rgba(255, 255, 255, .08); }

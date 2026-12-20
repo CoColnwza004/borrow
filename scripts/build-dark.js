@@ -18,8 +18,8 @@ const SRC = path.join(ROOT, 'docs', 'styles.css');
 const MANUAL = path.join(__dirname, 'dark-manual.css');
 const OUT = path.join(ROOT, 'docs', 'dark.css');
 
-// กฎที่ไม่แปลง: QR และป๊อปอัปตั๋ว QR (dialog.ticket) ต้องพื้นขาวเสมอให้สแกนติด · ส่วนที่มืดอยู่แล้ว (หน้าใส่รหัส กล้องสแกน) · :root ปรับมือเอง
-const SKIP_SELECTOR = /(^|[\s,>+~(])(:root|html)\b|\.tk-qr|\.qr-|qr-box|dialog\.ticket|\.ticket-(h|qr|no|s|t|btn)\b|\.passcode|\.pc-|\.sc-cam|\.sc-off|\.sc-tools|\.sc-frame|\.hud\b|\.board-mode|board-mode/;
+// กฎที่ไม่แปลง: QR และป๊อปอัปตั๋ว QR (dialog.ticket) ต้องพื้นขาวเสมอให้สแกนติด · ใบเบิกกระดาษบนหน้าแรก (.hs-slip) เป็นกระดาษขาวทั้งสองโหมด · ส่วนที่มืดอยู่แล้ว (หน้าใส่รหัส กล้องสแกน) · :root ปรับมือเอง
+const SKIP_SELECTOR = /(^|[\s,>+~(])(:root|html)\b|\.tk-qr|\.qr-|qr-box|dialog\.ticket|\.hs-(paper|slip|stamp|stub|qr|sign)|\.ticket-(h|qr|no|s|t|btn)\b|\.passcode|\.pc-|\.sc-cam|\.sc-off|\.sc-tools|\.sc-frame|\.hud\b|\.board-mode|board-mode/;
 
 // ---------- แยกไฟล์ CSS เป็นต้นไม้ของกฎ ----------
 function parse(css) {

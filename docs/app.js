@@ -1383,113 +1383,99 @@ const artKind = (i) => itemArt(i).slice(4, -5);
 function renderHome(page) {
   const items = state.db.items.filter((i) => i.active);
   const ready = items.filter((i) => i.available_qty > 0);
-  const low = items.filter(isLow);
-  const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' });
   // หมวดพัสดุ (เดาจากชื่อ) เรียงตามจำนวนรายการ ไม่รวม "อื่น ๆ"
   const kinds = new Map();
   for (const i of items) { const k = artKind(i); if (k !== 'box') kinds.set(k, (kinds.get(k) || 0) + 1); }
-  const topKinds = [...kinds].sort((x, y) => y[1] - x[1]).slice(0, 5); // ใบใหญ่ 1 + ใบเล็ก 4 เต็มตารางพอดี
+  const topKinds = [...kinds].sort((x, y) => y[1] - x[1]).slice(0, 7);
   const tel = CONTACT_PHONE.replace(/[^\d+]/g, '');
+  // ใบเบิกตัวอย่างบนหน้าแรก: พัสดุจริงที่มีของ หมวดละ 1 ชิ้น (ถุงมือ ผ้าก๊อซ สาย ...) 3 รายการ
+  const pick = [];
+  for (const k of ['glove', 'gauze', 'tube', 'bottle', 'mask', 'tape', 'blade']) {
+    const it = ready.filter((i) => artKind(i) === k).sort((x, y) => x.name.length - y.name.length)[0]; // ชื่อสั้นสุดของหมวด อ่านง่ายบนใบตัวอย่าง
+    if (it) pick.push(it);
+    if (pick.length === 3) break;
+  }
+  for (const it of [...ready].sort((x, y) => x.name.length - y.name.length)) { if (pick.length >= 3) break; if (!pick.includes(it)) pick.push(it); }
+  const qtys = [2, 5, 1];
+  const dept = state.db.departments[0]?.name || '';
+  const day = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
   page.classList.add('home2');
   page.insertAdjacentHTML('beforeend', `
-    <section class="hx hx2">
-      <p class="hx-pill"><i aria-hidden="true"></i>${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')}<span>· ${esc(todayTh)}</span></p>
-      <h1 class="hx-title"><span id="home-title">เบิกพัสดุ</span><span class="hx-grad">ง่าย ๆ <span class="nw">ในคลิกเดียว</span></span></h1>
-      <p class="hx-lead">เห็นยอดคงเหลือจริงก่อนเบิก กรอกชื่อและแผนก<br class="desk-br"> แล้วรับตั๋ว QR และใบเบิก PDF ได้ทันที</p>
-      <div class="hx-cta">
-        <a class="btn primary lg hx-go" href="#/request">เริ่มเบิกพัสดุ<span class="hx-go-shine" aria-hidden="true"></span></a>
+    <section class="hs">
+      <div class="hs-text">
+        <h1 class="hs-h1"><span id="home-title">เบิกพัสดุ</span></h1>
+        <p class="hs-lead">ดูยอดคงเหลือจริงก่อนเบิก เลือกของ กรอกชื่อและแผนก แล้วรับตั๋ว QR ไปยื่นที่ห้องพัสดุ</p>
+        <form class="hs-search" id="home-q" role="search">
+          <label class="hs-field">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="ค้นหาพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
+          <button class="btn primary lg hs-go" type="submit">เริ่มเบิกพัสดุ</button>
+        </form>
+        <p class="hs-stock"><b>${fmtNum(ready.length)}</b> รายการมีของพร้อมเบิก จากทั้งหมด ${fmtNum(items.length)} รายการ</p>
+        <p class="hs-links"><a href="#/items">ดูพัสดุคงเหลือ</a><a href="#/tickets">เช็คตั๋วและสถานะใบเบิก</a></p>
       </div>
-      <div class="hx-stage" aria-hidden="true">
-        <span class="hx-ring"></span>
-        <span class="hx-glow"></span>
-        <img class="hx-main" src="img/hero.webp" alt="" width="1099" height="878" decoding="async" fetchpriority="high">
-      </div>
+      ${pick.length ? `<figure class="hs-paper" id="hx-next" aria-label="ตัวอย่างใบเบิก">
+        <div class="hs-slip">
+          <div class="hs-slip-top">
+            <span><b>ใบเบิกพัสดุ</b><small>${esc(CONFIG.HOSPITAL_NAME || 'ห้องพัสดุ')}</small></span>
+            <em>ตัวอย่าง</em>
+          </div>
+          <dl class="hs-slip-meta"><div><dt>แผนก</dt><dd>${esc(dept)}</dd></div><div><dt>วันที่</dt><dd>${esc(day)}</dd></div></dl>
+          <table class="hs-slip-rows">
+            <thead><tr><th>ที่</th><th>รายการ</th><th>จำนวน</th></tr></thead>
+            <tbody>${pick.map((it, k) => `<tr style="--i:${k}"><td>${k + 1}</td><td>${esc(it.name)}</td><td>${fmtNum(Math.min(qtys[k], it.available_qty))} ${esc(it.unit)}</td></tr>`).join('')}</tbody>
+          </table>
+          <div class="hs-sign"><span>ผู้เบิก<i>${esc(dept ? 'หัวหน้า ' + dept : '')}</i></span><span>ผู้จ่าย<i></i><b class="hs-stamp" aria-hidden="true">พร้อมจ่าย</b></span></div>
+          <div class="hs-stub">
+            <span class="hs-qr" id="hs-qr"></span>
+            <span><b>ยื่น QR นี้ที่เคาน์เตอร์ห้องพัสดุ</b><small>ได้ตั๋วนี้ทันทีหลังส่งใบเบิก</small></span>
+          </div>
+        </div>
+      </figure>` : ''}
     </section>
 
-    <section class="hx-stats stat-strip" data-rv id="hx-next" aria-label="ภาพรวมพัสดุตอนนี้">
-      <a href="#/items"><span class="v">${fmtNum(items.length)}</span><span class="l">รายการพัสดุ</span></a>
-      <a href="#/items" class="ok"><span class="v">${fmtNum(ready.length)}</span><span class="l">มีของพร้อมเบิก</span></a>
-      <a href="#/items?low=1" class="${low.length ? 'warn' : ''}"><span class="v">${fmtNum(low.length)}</span><span class="l">หมด / ใกล้หมด</span></a>
-    </section>
-    <form class="hx-search" id="home-q" role="search" data-rv>
-      <label class="search">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="ค้นหาพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
-      <button class="hx-search-go" type="submit" aria-label="ค้นหาแล้วเริ่มเบิก">›</button>
-    </form>
-    <a class="hx-stock-link" data-rv href="#/items">ดูพัสดุคงเหลือทั้งหมด <span aria-hidden="true">›</span></a>
-
-    <section class="hx-sec" aria-labelledby="hx-steps-t">
-      <p class="hx-kicker" data-rv>ใช้งานง่าย</p>
-      <h2 class="hx-h2" id="hx-steps-t" data-rv>3 ขั้นตอน ได้ตั๋วทันที</h2>
-      <ol class="hx-steps" id="hx-steps">
-        <li data-rv><img src="img/box.webp" alt="" width="120" height="120" loading="lazy"><b><i>1</i>เลือกพัสดุ</b><span>ค้นหาหรือไล่ตาม A–Z / ก–ฮ เลือกได้หลายรายการในใบเดียว</span></li>
-        <li data-rv><img src="img/clipboard.webp" alt="" width="120" height="120" loading="lazy"><b><i>2</i>กรอกชื่อและแผนก</b><span>ชื่อหัวหน้าแผนก ระบบใส่ให้อัตโนมัติ ไม่ต้องกรอกกระดาษ</span></li>
-        <li data-rv><img src="img/chart.webp" alt="" width="120" height="120" loading="lazy"><b><i>3</i>รับตั๋ว QR และใบเบิก</b><span>แสดง QR ตอนรับของ บันทึกตั๋วลงแกลเลอรี่ หรือบันทึก PDF ไว้พิมพ์</span></li>
+    <section class="hs-sec hs-how" aria-labelledby="hs-how-t">
+      <h2 id="hs-how-t">เบิกอย่างไร</h2>
+      <ol class="hs-steps" id="hx-steps">
+        <li><i>1</i><b>เลือกพัสดุ</b><span>ค้นหาชื่อ หรือเลือกจากหมวด ใส่หลายรายการในใบเดียวได้</span></li>
+        <li><i>2</i><b>กรอกชื่อและแผนก</b><span>ระบบใส่ชื่อหัวหน้าแผนกให้เอง ไม่ต้องเขียนกระดาษ</span></li>
+        <li><i>3</i><b>รับตั๋ว QR</b><span>ยื่น QR ที่เคาน์เตอร์ห้องพัสดุ แล้วรับของ</span></li>
       </ol>
     </section>
 
-    <a class="hx-tq" data-rv href="#/tickets">
-      <span class="hx-tq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3V3Zm2 2v4h4V5H5Zm8-2h8v8h-8V3Zm2 2v4h4V5h-4ZM3 13h8v8H3v-8Zm2 2v4h4v-4H5Zm8-2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm-6 2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h2v2h-2v-2Zm2 2h2v2h-2v-2Z"/></svg></span>
-      <span class="hx-tq-tx"><b>เบิกแล้ว? เช็คตั๋วของคุณ</b><span>กรอกชื่อจริงและแผนก ดู QR และบันทึกตั๋วได้อีกครั้ง</span></span>
-      <span class="hx-tq-go" aria-hidden="true">›</span>
-    </a>
-
-    ${topKinds.length ? `<section class="hx-sec" aria-labelledby="hx-kinds-t">
-      <p class="hx-kicker" data-rv>เลือกตามหมวด</p>
-      <h2 class="hx-h2" id="hx-kinds-t" data-rv>หาของที่ต้องการได้เร็วขึ้น</h2>
-      <div class="hx-bento">
-        ${topKinds.map(([k, n]) => `<a class="hx-tile" data-rv href="#/request?kind=${k}">
+    ${topKinds.length ? `<section class="hs-sec" aria-labelledby="hs-bins-t">
+      <h2 id="hs-bins-t">เลือกตามหมวด</h2>
+      <div class="hs-bins">
+        ${topKinds.map(([k, n]) => `<a class="hs-bin" data-k="${k}" href="#/request?kind=${k}">
           <img src="img/${k}.webp" alt="" width="120" height="120" loading="lazy">
-          <b>${esc(ART_LABEL[k])}</b><span>${fmtNum(n)} รายการ</span><i aria-hidden="true">›</i></a>`).join('')}
+          <span><b>${esc(ART_LABEL[k])}</b><small>${fmtNum(n)} รายการ</small></span></a>`).join('')}
+        <a class="hs-bin all" href="#/request"><span><b>พัสดุทั้งหมด</b><small>${fmtNum(items.length)} รายการ</small></span></a>
       </div>
     </section>` : ''}
 
-    <section class="hx-help" data-rv aria-label="ต้องการความช่วยเหลือ">
-      <img src="img/bell.webp" alt="" width="120" height="120" loading="lazy">
-      <div class="hx-help-tx"><h2>ของหมด หรือไม่แน่ใจ?</h2><p>ของที่หมดหรือคงเหลือ 0 ต้องติดต่อเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p></div>
-      <div class="hx-help-act">
+    <section class="hs-sec hs-help" aria-labelledby="hs-help-t">
+      <div><h2 id="hs-help-t">ของหมด หรือไม่แน่ใจ</h2><p>ของที่คงเหลือ 0 ต้องถามเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p></div>
+      <div class="hs-help-act">
         ${tel ? `<a class="btn contact-call" href="tel:${esc(tel)}">${ICON.phone}<span>โทร ${esc(CONTACT_PHONE)}</span></a>` : ''}
         ${CONTACT_LINE ? `<a class="btn contact-line" href="${esc(CONTACT_LINE)}" target="_blank" rel="noopener">${ICON.chat}<span>LINE</span></a>` : ''}
         <a class="btn" href="#/help">${ICON.book}<span>วิธีใช้งาน</span></a>
       </div>
-    </section>
-
-    <section class="hx-end" data-rv>
-      <span class="hx-end-glow" aria-hidden="true"></span>
-      <img src="img/cross.webp" alt="" width="120" height="120" loading="lazy" aria-hidden="true">
-      <h2>พร้อมเบิกแล้วใช่ไหม</h2>
-      <p>ใช้เวลาไม่ถึง 1 นาที</p>
-      <a class="btn primary lg" href="#/request">เริ่มเบิกพัสดุ</a>
     </section>`);
+  // QR บนตั๋วตัวอย่าง: ของจริง สแกนแล้วเปิดหน้าเบิกพัสดุ
+  const qrBox = $('#hs-qr');
+  if (qrBox) qrMatrix(location.href.split('#')[0] + '#/request').then((m) => { if (qrBox.isConnected) qrBox.innerHTML = qrSvg(m); }).catch(() => {});
   homeSky();
   $('#home-q').addEventListener('submit', (e) => {
     e.preventDefault();
     const q = e.target.q.value.trim();
     location.hash = q ? `#/request?q=${encodeURIComponent(q)}` : '#/request';
   });
-  heroParallax($('.hx'));
-  reveal(page);
 }
-// ของ 3D ขยับตามเมาส์เล็กน้อย (เฉพาะคอมที่มีเมาส์ และไม่ได้ตั้งค่าลดการเคลื่อนไหว)
-function heroParallax(hero) {
-  if (!hero || !motionOK() || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-  let raf = 0;
-  hero.addEventListener('pointermove', (e) => {
-    cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => {
-      const r = hero.getBoundingClientRect();
-      hero.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3));
-      hero.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5).toFixed(3));
-    });
-  });
-  hero.addEventListener('pointerleave', () => { hero.style.setProperty('--px', 0); hero.style.setProperty('--py', 0); });
-}
-// พื้นหลังหน้าแรก: แสงออโรร่าเคลื่อนช้า ๆ + ของ 3D และฟองอากาศไม่กี่ชิ้นลอยขึ้นตามการเลื่อนหน้า (อยู่นอก #page ลบทิ้งใน render())
-// ปุ่ม "เลื่อนลงดูต่อ" จางหายเมื่อเริ่มเลื่อน · เส้นขั้นตอนเติมสีตามการเลื่อน
+// พื้นหลังหน้าแรก: สีไล่เฉดหลอมรวม + ของ 3D ไม่กี่ชิ้นลอยขึ้นตามการเลื่อนหน้า (อยู่นอก #page ลบทิ้งใน render())
+// ปุ่ม "เลื่อนลงดูต่อ" จางหายเมื่อเริ่มเลื่อน · ขั้นตอนเบิกติดไฟตามการเลื่อน
 function homeSky() {
   const sky = document.createElement('div');
   sky.className = 'hx-sky';
   sky.setAttribute('aria-hidden', 'true');
-  const things = [['capsule', 8, 18, 1.25, 58], ['glove', 84, 34, 0.8, 64], ['mask', 6, 78, 1.05, 52], ['tape', 88, 112, 0.7, 46], ['bottle', 12, 150, 0.95, 56]];
+  const things = [['capsule', 3, 34, 1.25, 58], ['glove', 97, 58, 0.8, 64], ['mask', 2, 96, 1.05, 52], ['tape', 97, 124, 0.7, 46], ['bottle', 3, 156, 0.95, 56]]; // ชิดขอบจอ ไม่ทับเนื้อหา
   // ฉากหลัง: สีไล่เฉดหลอมรวม (mesh) + แสงนวลหลังหัวข้อ + ของ 3D ลอย + เม็ดละเอียด
   sky.innerHTML = `<i class="sky-base"></i>
     <div class="sky-mesh"><i class="m1"></i><i class="m2"></i><i class="m3"></i><i class="m4"></i><i class="m5"></i></div><i class="sky-halo"></i>
@@ -1514,7 +1500,11 @@ function homeSky() {
     const y = scrollY;
     sky.style.setProperty('--sy', y.toFixed(0));
     // สีพื้นหลังค่อย ๆ เปลี่ยนจากฟ้า → ชมพูพีชตามการเลื่อน (0 → 1 ตลอดหน้า)
-    cue?.classList.toggle('gone', y > 60);
+    // ซ่อนปุ่มถ้าทับใบเบิก (มือถือเห็นหัวใบเบิกโผล่อยู่แล้ว ไม่ต้องมีปุ่มบัง)
+    const nx = $('#hx-next')?.getBoundingClientRect();
+    const cr = cue.getBoundingClientRect();
+    const hit = nx && nx.top < cr.bottom && nx.bottom > cr.top - 20 && nx.left < cr.right && nx.right > cr.left;
+    cue?.classList.toggle('gone', y > 60 || !!hit);
     if (steps) {
       const r = steps.getBoundingClientRect();
       const p = Math.min(1, Math.max(0, (innerHeight * 0.7 - r.top) / r.height));
