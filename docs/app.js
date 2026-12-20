@@ -341,6 +341,11 @@ const store = {
     if (state.pin) rememberDb(); // ผู้ใช้ทั่วไป: ไม่เก็บใบเบิกที่มีชื่อผู้เบิกไว้ในเครื่อง
     return data.result;
   },
+  // เช็คตั๋ว: ชื่อจริง + แผนก → เฉพาะใบที่ตรง (ไม่บันทึก ไม่เปลี่ยนข้อมูลในหน้า)
+  async tickets(payload) {
+    if (DEMO) return BorrowCore.run(demoDb, 'findTickets', payload, {});
+    return (await remote('findTickets', payload)).result;
+  },
 };
 // ข้อความป๊อปอัป: [กำลังทำ, รายละเอียด, สำเร็จ, รายละเอียด]
 const ACT_TEXT = {
@@ -365,8 +370,9 @@ function itemsView() {
 function itemById(id) {
   return BorrowCore.byId(state.db.items, id);
 }
-function requestView(r) {
-  const lines = BorrowCore.lines(state.db, r.id).map((l) => {
+// ls = รายการพัสดุของใบนี้ (ผลเช็คตั๋วส่งมาเอง ไม่ได้อยู่ใน state.db) · ไม่ใช่ array (เช่น index จาก .map) = อ่านจาก state.db
+function requestView(r, ls) {
+  const lines = (Array.isArray(ls) ? ls : BorrowCore.lines(state.db, r.id)).map((l) => {
     const item = itemById(l.item_id) || { name: '(ลบแล้ว)', code: '', unit: '', available_qty: 0, price: 0 };
     // ราคา ณ วันที่เบิก · ใบที่เบิกก่อนใส่ราคาใช้ราคาปัจจุบันของพัสดุ (เหมือน BorrowCore.linePrice)
     const price = l.price > 0 ? l.price : item.price || 0;
@@ -934,6 +940,7 @@ const ROUTES = {
   home: { title: 'หน้าแรก', render: renderHome },
   request: { title: 'เบิกพัสดุ', render: renderRequestForm },
   items: { title: 'พัสดุคงเหลือ', render: renderItems },
+  tickets: { title: 'เช็คตั๋ว', render: renderTickets },
   requests: { title: 'ประวัติเบิก', render: renderRequests, admin: true, group: 'history' },
   dashboard: { title: 'ภาพรวม', render: renderDashboard, admin: true, group: 'dashboard' },
   users: { title: 'สถิติผู้ใช้งาน', render: renderUsers, admin: true, group: 'dashboard' },
@@ -956,7 +963,7 @@ const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 function renderNav() {
   // เมนูเจ้าหน้าที่จัดกลุ่ม: ประวัติ (ใบเบิก + สต็อก) · ตั้งค่า (รายการตัวเลือก + Google Sheet) มีแท็บย่อยในหน้า · บริษัทเป็นเมนูหลัก
-  const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['help', 'วิธีใช้งาน']];
+  const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['tickets', 'เช็คตั๋ว'], ['help', 'วิธีใช้งาน']];
   const staff = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['dashboard', 'ภาพรวม', 'dashboard'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['suppliers', 'บริษัท', 'suppliers'], ['settings', 'ตั้งค่า', 'settings']];
   const cur = currentRoute();
   const group = ROUTES[cur].group;
@@ -1378,6 +1385,12 @@ function renderHome(page) {
       <a href="#/items" class="ok"><span class="v">${fmtNum(ready.length)}</span><span class="l">มีของพร้อมเบิก</span></a>
       <a href="#/items?low=1" class="${low.length ? 'warn' : ''}"><span class="v">${fmtNum(low.length)}</span><span class="l">หมด / ใกล้หมด</span></a>
     </section>
+
+    <a class="hx-tq" data-rv href="#/tickets">
+      <span class="hx-tq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3V3Zm2 2v4h4V5H5Zm8-2h8v8h-8V3Zm2 2v4h4V5h-4ZM3 13h8v8H3v-8Zm2 2v4h4v-4H5Zm8-2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm-6 2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h2v2h-2v-2Zm2 2h2v2h-2v-2Z"/></svg></span>
+      <span class="hx-tq-tx"><b>เบิกแล้ว? เช็คตั๋วของคุณ</b><span>กรอกชื่อจริงและแผนก ดู QR และบันทึกตั๋วได้อีกครั้ง</span></span>
+      <span class="hx-tq-go" aria-hidden="true">›</span>
+    </a>
 
     <section class="hx-sec" aria-labelledby="hx-steps-t">
       <p class="hx-kicker" data-rv>ใช้งานง่าย</p>
@@ -2188,8 +2201,8 @@ function lineCard() {
 }
 
 // ===================== ตั๋วเบิก + QR code (บันทึกเป็นรูปลงแกลเลอรี่ได้) =====================
-// QR เปิดใบเบิกนี้ในหน้าประวัติเบิก (เจ้าหน้าที่สแกนตอนจ่ายของ แล้วติ๊กรับของได้ทันที)
-const ticketUrl = (r) => `${location.origin}${location.pathname}#/requests?doc=${encodeURIComponent(r.request_no)}`;
+// QR เปิดหน้าเช็คตั๋ว: เจ้าหน้าที่ (เข้าสู่ระบบแล้ว) ไปที่ใบเบิกในหน้าประวัติทันที แล้วติ๊กรับของได้ · ผู้เบิกกรอกชื่อจริง + แผนกเพื่อดูตั๋ว
+const ticketUrl = (r) => `${location.origin}${location.pathname}#/tickets?doc=${encodeURIComponent(r.request_no)}`;
 let qrLib = null;
 // โหลดตัวสร้าง QR (vendor/qrcode.js, MIT) เมื่อใช้ครั้งแรก
 const loadQr = () => qrLib || (qrLib = new Promise((ok, no) => {
@@ -2386,11 +2399,8 @@ async function saveImage(blob, name) {
 }
 const IC_IMG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 16H5v-1.6l3.6-3.6 2.6 2.6 4.6-4.6L19 15v4Zm0-6.8-3.2-3.2-4.6 4.6-2.6-2.6L5 14.6V5h14v7.2ZM8.5 10A1.5 1.5 0 1 0 8.5 7a1.5 1.5 0 0 0 0 3Z"/></svg>';
 
-// ===================== Success + PDF =====================
-// สร้าง PDF รอไว้ก่อน กดบันทึกแล้วถามว่าต้องการคำแนะนำไหม → (ภาพสาธิต) → บันทึก → ป๊อปอัปกลางจอเมื่อบันทึกแล้ว
-function showSuccess(id, { edited = false, merged = false } = {}) {
-  if (merged) edited = true;
-  const r = requestView(state.db.requests.find((x) => x.id === id));
+// ตั๋วใบเบิก (หน้าเบิกสำเร็จ + หน้าเช็คตั๋ว): QR · ผู้รับ · ภาพพัสดุ · ปุ่มบันทึกรูปลงแกลเลอรี่ · countUp = ตัวเลขเริ่มที่ 0 แล้วนับขึ้น
+function ticketSection(r, { edited = false, countUp = motionOK() } = {}) {
   // ภาพพัสดุในใบเบิกเด้งเข้ามาทีละชิ้น (สูงสุด 6 ชิ้น ที่เหลือรวมเป็น +n)
   const MAXA = 6;
   const arts = r.items.slice(0, r.items.length > MAXA ? MAXA - 1 : MAXA).map((l, k) =>
@@ -2398,28 +2408,178 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
     + (r.items.length > MAXA ? `<span class="ok-it more" style="--i:${MAXA - 1}">+${fmtNum(r.items.length - MAXA + 1)}</span>` : '');
   const qty = r.items.reduce((t, l) => t + l.qty, 0);
   const roll = [...r.request_no].map((c, k) => `<span style="--i:${k}">${esc(c)}</span>`).join('');
+  return `<section class="tk" aria-label="ตั๋วใบเบิก ${esc(r.request_no)}">
+    <div class="tk-top">
+      <span class="tk-org">${esc(CONFIG.HOSPITAL_NAME || 'ระบบเบิกพัสดุ')}</span>
+      <b class="tk-title">ใบเบิกพัสดุ</b>
+      <img class="tk-art" src="img/box.webp" alt="" width="84" height="84">
+    </div>
+    <div class="tk-main">
+      <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id"><span class="sr-only">${esc(r.request_no)}</span><span class="doc-roll" aria-hidden="true">${roll}</span></b><span>${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span><em class="tk-e">e-Ticket</em></p>
+      <figure class="tk-qr"><span class="tk-qr-box" id="tk-qr" role="img" aria-label="QR code เปิดใบเบิก ${esc(r.request_no)}"><span class="spinner"></span></span><figcaption>สแกนเปิดใบเบิก</figcaption></figure>
+    </div>
+    <div class="slip-tear" aria-hidden="true"><i></i></div>
+    <div class="wdc-who tk-who"><span class="who-av" style="--dc:${deptColor(r.department)}">${esc(initialOf(r.borrower_name))}</span>
+      <span class="who-tx"><small>ผู้รับพัสดุ</small><b>${esc(r.borrower_name)}</b><span>${esc(deptFull(r.department))}</span></span></div>
+    <div class="ok-items" aria-label="พัสดุในใบเบิก">${arts}</div>
+    <p class="ok-sum"><span>${fmtNum(r.items.length)} รายการ · รวม <b id="ok-qty">${countUp ? 0 : fmtNum(qty)}</b> หน่วย</span>${r.total > 0 ? `<span>ราคารวม <b id="ok-money">${fmtMoney(countUp ? 0 : r.total)}</b> บาท</span>` : ''}</p>
+    <p class="tk-foot">แสดง QR นี้ให้เจ้าหน้าที่พัสดุตอนรับของ</p>
+  </section>
+  <button type="button" class="btn lg tk-save" id="tk-save" disabled>${IC_IMG}<span>บันทึกตั๋วลงแกลเลอรี่</span></button>`;
+}
+// สร้าง QR แล้วเตรียมรูป PNG ไว้ก่อน (กดบันทึกต้องเปิดเมนูแชร์ได้ทันทีจากการแตะ)
+function wireTicket(body, r) {
+  let tkBlob = null;
+  const tkName = `${r.request_no}-ticket.png`;
+  const tkBtn = $('#tk-save', body);
+  qrMatrix(ticketUrl(r)).then((m) => {
+    const box = $('#tk-qr', body);
+    if (box) { box.innerHTML = qrSvg(m); box.classList.add('ready'); }
+    return ticketBlob(r, m);
+  }).then((b) => { tkBlob = b; tkBtn.disabled = false; }).catch((e) => {
+    $('#tk-qr', body)?.replaceChildren(document.createTextNode('สร้าง QR ไม่สำเร็จ'));
+    tkBtn.querySelector('span').textContent = 'บันทึกตั๋วไม่ได้';
+    console.warn(e);
+  });
+  tkBtn.addEventListener('click', safe(async () => {
+    if (!tkBlob) return;
+    if (await saveImage(tkBlob, tkName)) {
+      tkBtn.classList.add('done');
+      tkBtn.innerHTML = `${TOAST_IC.ok}<span>${DEVICE === 'ios' ? 'บันทึกแล้ว · ดูได้ในแอปรูปภาพ' : 'บันทึกแล้ว · อยู่ในโฟลเดอร์ดาวน์โหลด'}</span>`;
+      bump(tkBtn);
+      if (motionOK()) navigator.vibrate?.(14);
+    }
+  }));
+}
+
+// ===================== เช็คตั๋ว (ผู้ใช้ทั่วไป): กรอกชื่อจริง + แผนก แล้วเปิดตั๋ว QR ของใบเบิกย้อนหลัง =====================
+function renderTickets(page) {
+  const doc = (hashParams().get('doc') || '').trim();
+  // เจ้าหน้าที่สแกน QR → เปิดใบเบิกในหน้าประวัติทันที (ติ๊กรับของได้)
+  if (doc && isAdmin()) { location.replace(`#/requests?doc=${encodeURIComponent(doc)}`); return; }
+  const first = lsGet('last-first') || splitName(lsGet('last-name'))[0];
+  page.insertAdjacentHTML('beforeend', `
+    <div class="page-head"><h1>เช็คตั๋ว</h1><p class="lead">กรอกชื่อจริงและแผนก เพื่อดูตั๋วและ QR ของใบเบิกย้อนหลัง ${BorrowCore.TICKET_DAYS} วัน</p></div>
+    <section class="card tq">
+      <span class="tq-aura" aria-hidden="true"><i></i><i></i></span>
+      <img class="tq-art" src="img/clipboard.webp" alt="" width="120" height="120">
+      <form class="fields tq-form" id="tq-form" novalidate>
+        ${doc ? `<p class="tq-doc full">${ICON.doc}<span>สแกนตั๋วเลขที่ <b>${esc(doc)}</b> · กรอกชื่อจริงและแผนกของผู้เบิกเพื่อเปิดตั๋ว</span></p>` : ''}
+        <label class="field">ชื่อจริง <span class="req">*</span>
+          <input name="first_name" required autocomplete="given-name" lang="th" data-thai placeholder="เช่น สมชาย" value="${esc(first)}"></label>
+        <label class="field">แผนก <span class="req">*</span>
+          <select name="department" required>${deptOptions(lsGet('last-dept'))}</select></label>
+        <p class="who-hint full"><span aria-hidden="true">ก</span>ชื่อจริงภาษาไทยตามที่กรอกตอนเบิก · <b>ไม่ต้องใส่นามสกุล</b></p>
+        <button class="btn primary lg full tq-go" type="submit" id="tq-go">${ICON.search}<span>ค้นหาตั๋ว</span></button>
+      </form>
+    </section>
+    <section class="tq-out" id="tq-out" aria-live="polite"></section>`);
+  const form = $('#tq-form');
+  const out = $('#tq-out');
+  const go = $('#tq-go');
+  let views = [];
+  const flag = (el, on) => el.closest('.field').classList.toggle('invalid', on);
+  form.addEventListener('input', (e) => e.target.closest('.field')?.classList.remove('invalid'));
+  form.addEventListener('change', (e) => e.target.closest('.field')?.classList.remove('invalid'));
+  const search = safe(async (auto) => {
+    const f = form.first_name, d = form.department;
+    const name = f.value.trim().replace(/\s+/g, ' ');
+    const problem = thaiProblem(name);
+    flag(f, !name || !!problem);
+    flag(d, !d.value);
+    if (!name || problem || !d.value) {
+      if (!auto) { (!name || problem ? f : d).focus(); toast(problem || (!name ? 'กรุณากรอกชื่อจริง' : 'กรุณาเลือกแผนก'), true); }
+      return;
+    }
+    go.disabled = true;
+    go.classList.add('busy');
+    out.innerHTML = `<div class="tq-wait"><span class="spinner"></span> กำลังค้นหาตั๋ว…</div>`;
+    try {
+      const res = await store.tickets({ first_name: name, department: d.value });
+      lsSet('last-first', name.split(' ')[0]);
+      lsSet('last-dept', d.value);
+      views = res.requests.map((r) => requestView(r, res.request_items.filter((l) => l.request_id === r.id)));
+      drawList(name, d.value);
+      const hit = doc && views.find((v) => v.request_no === doc);
+      if (hit) setTimeout(() => showTicket(hit), motionOK() ? 380 : 0);
+    } catch (e) {
+      out.innerHTML = `<div class="empty enter"><span class="empty-ic">${ICON.warn}</span><p class="empty-t">ค้นหาไม่สำเร็จ</p><p class="empty-h">${esc(e.message)}</p></div>`;
+      e.shown = true;
+    } finally {
+      go.disabled = false;
+      go.classList.remove('busy');
+    }
+  });
+  function drawList(name, dept) {
+    if (!views.length) {
+      out.innerHTML = `<div class="empty enter tq-none">
+        <img src="img/box.webp" alt="" width="96" height="96">
+        <p class="empty-t">ไม่พบตั๋วของ ${esc(name)} · ${esc(dept)}</p>
+        <p class="empty-h">ตรวจชื่อจริงและแผนกให้ตรงกับตอนเบิก · ค้นได้ย้อนหลัง ${BorrowCore.TICKET_DAYS} วัน</p>
+        <div class="empty-act"><a class="btn primary" href="#/request">เริ่มเบิกพัสดุ</a></div></div>`;
+      return;
+    }
+    const missing = doc && !views.some((v) => v.request_no === doc);
+    out.innerHTML = `
+      <p class="tq-sum"><b>พบ ${fmtNum(views.length)} ตั๋ว</b> ของ ${esc(name)} · ${esc(deptFull(dept))}</p>
+      ${missing ? `<p class="tq-miss">${ICON.warn}<span>ไม่พบเลขที่ ${esc(doc)} ในชื่อและแผนกนี้</span></p>` : ''}
+      <ul class="tq-list">${views.map((v, k) => {
+        const art = v.items[0] ? itemArt(itemById(v.items[0].item_id) || { name: v.items[0].name }) : 'img/box.webp';
+        return `<li style="--i:${Math.min(k, 8)}"><button type="button" class="tq-row${v.request_no === doc ? ' hit' : ''}" data-id="${v.id}">
+          <span class="tq-ic"><img src="${art}" alt="" width="44" height="44">${v.items.length > 1 ? `<i>+${fmtNum(v.items.length - 1)}</i>` : ''}</span>
+          <span class="tq-tx"><b>${esc(v.request_no)}</b><span>${esc(fmtDateTime(v.created_at))} · ${fmtNum(v.items.length)} รายการ${v.total > 0 ? ` · ${fmtMoney(v.total)} บาท` : ''}</span></span>
+          <span class="pill ${v.received_at ? 'in' : 'wait'}">${v.received_at ? 'รับของแล้ว' : 'รอรับของ'}</span>
+          <span class="tq-go-ic" aria-hidden="true">${ICON.chev}</span></button></li>`;
+      }).join('')}</ul>`;
+  }
+  out.addEventListener('click', (e) => {
+    const b = e.target.closest('.tq-row');
+    if (b) showTicket(views.find((v) => v.id === Number(b.dataset.id)));
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); search(false); });
+  // เคยกรอกไว้ในเครื่องนี้ / สแกน QR มา: ค้นให้ทันที
+  if (form.first_name.value.trim() && form.department.value) search(true);
+  else (form.first_name.value.trim() ? form.department : form.first_name).focus({ preventScroll: true });
+}
+// เปิดตั๋วจากหน้าเช็คตั๋ว: QR · บันทึกรูปลงแกลเลอรี่ · ดาวน์โหลดใบเบิก PDF
+function showTicket(r) {
+  if (!r) return;
+  const qty = r.items.reduce((t, l) => t + l.qty, 0);
+  const body = openModal('', `
+    <div class="success fx tq-view">
+      <h2>ตั๋วใบเบิกพัสดุ</h2>
+      <p class="tq-state ${r.received_at ? 'in' : ''}">${r.received_at ? `${TOAST_IC.ok}รับของแล้ว · ${esc(fmtDateTime(r.received_at))}` : `${ICON.clock}รอรับของ · แสดง QR นี้ให้เจ้าหน้าที่พัสดุ`}</p>
+      ${ticketSection(r, { edited: !!r.edited_at })}
+      <button type="button" class="btn primary lg tq-pdf" id="tq-pdf" disabled><span class="file-icon">PDF</span><span>${PdfDoc.isIOS ? 'บันทึกใบเบิก PDF' : 'ดาวน์โหลดใบเบิก PDF'}</span></button>
+    </div>`);
+  wireTicket(body, r);
+  if (motionOK()) {
+    setTimeout(() => {
+      rollNum($('#ok-qty', body), 0, qty, (v) => fmtNum(Math.round(v)), undefined, 800);
+      if (r.total > 0) rollNum($('#ok-money', body), 0, r.total, fmtMoney, undefined, 1000);
+    }, 450);
+  }
+  let blob = null;
+  const btn = $('#tq-pdf', body);
+  const fileName = PdfDoc.fileName(r);
+  PdfDoc.build(r, CONFIG.HOSPITAL_NAME, CONFIG.STAFF_NAME).then((b) => { blob = b; btn.disabled = false; })
+    .catch((e) => { btn.lastElementChild.textContent = 'สร้าง PDF ไม่สำเร็จ'; console.warn(e); });
+  btn.addEventListener('click', safe(async () => {
+    if (blob && await PdfDoc.save(blob, fileName)) { closeModal(); savedPopup(fileName); }
+  }));
+}
+
+// ===================== Success + PDF =====================
+// สร้าง PDF รอไว้ก่อน กดบันทึกแล้วถามว่าต้องการคำแนะนำไหม → (ภาพสาธิต) → บันทึก → ป๊อปอัปกลางจอเมื่อบันทึกแล้ว
+function showSuccess(id, { edited = false, merged = false } = {}) {
+  if (merged) edited = true;
+  const r = requestView(state.db.requests.find((x) => x.id === id));
+  const qty = r.items.reduce((t, l) => t + l.qty, 0);
   const body = openModal('', `
     <div class="success fx">
       <button type="button" class="done" id="ok-burst" aria-label="ฉลองอีกครั้ง"><span class="ok-rays" aria-hidden="true"></span><svg class="check-anim" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></button>
       <h2>${merged ? 'รวมใบเบิกเรียบร้อย' : edited ? 'แก้ไขใบเบิกเรียบร้อย' : 'เบิกพัสดุเรียบร้อย'}</h2>
-      <section class="tk" aria-label="ตั๋วใบเบิก ${esc(r.request_no)}">
-        <div class="tk-top">
-          <span class="tk-org">${esc(CONFIG.HOSPITAL_NAME || 'ระบบเบิกพัสดุ')}</span>
-          <b class="tk-title">ใบเบิกพัสดุ</b>
-          <img class="tk-art" src="img/box.webp" alt="" width="84" height="84">
-        </div>
-        <div class="tk-main">
-          <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id"><span class="sr-only">${esc(r.request_no)}</span><span class="doc-roll" aria-hidden="true">${roll}</span></b><span>${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span><em class="tk-e">e-Ticket</em></p>
-          <figure class="tk-qr"><span class="tk-qr-box" id="tk-qr" role="img" aria-label="QR code เปิดใบเบิก ${esc(r.request_no)}"><span class="spinner"></span></span><figcaption>สแกนเปิดใบเบิก</figcaption></figure>
-        </div>
-        <div class="slip-tear" aria-hidden="true"><i></i></div>
-        <div class="wdc-who tk-who"><span class="who-av" style="--dc:${deptColor(r.department)}">${esc(initialOf(r.borrower_name))}</span>
-          <span class="who-tx"><small>ผู้รับพัสดุ</small><b>${esc(r.borrower_name)}</b><span>${esc(deptFull(r.department))}</span></span></div>
-        <div class="ok-items" aria-label="พัสดุในใบเบิก">${arts}</div>
-        <p class="ok-sum"><span>${fmtNum(r.items.length)} รายการ · รวม <b id="ok-qty">${motionOK() ? 0 : fmtNum(qty)}</b> หน่วย</span>${r.total > 0 ? `<span>ราคารวม <b id="ok-money">${fmtMoney(motionOK() ? 0 : r.total)}</b> บาท</span>` : ''}</p>
-        <p class="tk-foot">แสดง QR นี้ให้เจ้าหน้าที่พัสดุตอนรับของ</p>
-      </section>
-      <button type="button" class="btn lg tk-save" id="tk-save" disabled>${IC_IMG}<span>บันทึกตั๋วลงแกลเลอรี่</span></button>
+      ${ticketSection(r, { edited })}
       <div class="permission">
         <span class="file-icon">PDF</span>
         <div>
@@ -2458,28 +2618,7 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
     }, 650);
   }
   $('#ok-burst', body).addEventListener('click', (e) => { bump(e.currentTarget); party(false); });
-  // ตั๋ว: สร้าง QR แล้วเตรียมรูป PNG ไว้ก่อน (กดบันทึกต้องเปิดเมนูแชร์ได้ทันทีจากการแตะ)
-  let tkBlob = null;
-  const tkName = `${r.request_no}-ticket.png`;
-  const tkBtn = $('#tk-save', body);
-  qrMatrix(ticketUrl(r)).then((m) => {
-    const box = $('#tk-qr', body);
-    if (box) { box.innerHTML = qrSvg(m); box.classList.add('ready'); }
-    return ticketBlob(r, m);
-  }).then((b) => { tkBlob = b; tkBtn.disabled = false; }).catch((e) => {
-    $('#tk-qr', body)?.replaceChildren(document.createTextNode('สร้าง QR ไม่สำเร็จ'));
-    tkBtn.querySelector('span').textContent = 'บันทึกตั๋วไม่ได้';
-    console.warn(e);
-  });
-  tkBtn.addEventListener('click', safe(async () => {
-    if (!tkBlob) return;
-    if (await saveImage(tkBlob, tkName)) {
-      tkBtn.classList.add('done');
-      tkBtn.innerHTML = `${TOAST_IC.ok}<span>${DEVICE === 'ios' ? 'บันทึกแล้ว · ดูได้ในแอปรูปภาพ' : 'บันทึกแล้ว · อยู่ในโฟลเดอร์ดาวน์โหลด'}</span>`;
-      bump(tkBtn);
-      if (motionOK()) navigator.vibrate?.(14);
-    }
-  }));
+  wireTicket(body, r);
   let blob = null;
   const fileName = PdfDoc.fileName(r);
   // ต้องเรียกตรงจากการแตะของผู้ใช้ (ส่วนก่อน await แรก) เบราว์เซอร์จึงยอมเปิดหน้าต่างบันทึก/แชร์

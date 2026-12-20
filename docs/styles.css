@@ -3613,3 +3613,77 @@ dialog.ask .wdc-note { font-size: 13.5px; color: var(--text-2); padding-top: 2px
   .tk-qr-box { width: 106px; height: 106px; padding: 10px; }
   .tk-who, .tk .ok-items, .tk .ok-sum { padding-left: 16px; padding-right: 16px; }
 }
+
+/* ===================== เช็คตั๋ว: ชื่อจริง + แผนก ===================== */
+.hx-tq { display: flex; align-items: center; gap: 16px; max-width: 760px; margin: 28px auto 0; padding: 16px 20px; border-radius: 24px; color: inherit; text-decoration: none;
+  background: linear-gradient(120deg, rgba(232, 241, 255, .92), rgba(240, 250, 246, .92)); border: 1px solid rgba(29, 102, 221, .14);
+  box-shadow: 0 14px 34px -22px rgba(20, 60, 140, .45); transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out); }
+.hx-tq:hover { transform: translateY(-2px); box-shadow: 0 20px 40px -22px rgba(20, 60, 140, .55); }
+.hx-tq-ic { width: 52px; height: 52px; flex: none; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(140deg, #2f7bf0, #1450b8); box-shadow: 0 10px 20px -10px rgba(20, 80, 184, .8); }
+.hx-tq-ic svg { width: 26px; height: 26px; fill: #fff; }
+.hx-tq-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hx-tq-tx b { font-family: var(--font-display); font-size: 18px; font-weight: 600; }
+.hx-tq-tx span { font-size: 14px; color: var(--text-2); }
+.hx-tq-go { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 22px; color: #1d66dd; background: #fff; transition: translate .25s var(--ease-out); }
+.hx-tq:hover .hx-tq-go { translate: 3px 0; }
+
+.tq { position: relative; overflow: hidden; display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 8px 28px; padding: 26px 28px; margin-top: 18px; }
+.tq-aura { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.tq-aura i { position: absolute; border-radius: 50%; filter: blur(40px); opacity: .5; }
+.tq-aura i:first-child { width: 260px; height: 260px; left: -90px; top: -110px; background: #b9d4ff; }
+.tq-aura i:last-child { width: 220px; height: 220px; right: -70px; bottom: -120px; background: #c3efdc; }
+.tq > :not(.tq-aura) { position: relative; z-index: 1; }
+.tq-art { width: 120px; height: 120px; filter: drop-shadow(0 16px 20px rgba(20, 60, 140, .25)); }
+.tq-form { align-items: end; }
+.tq-form .who-hint { margin: 0; }
+.tq-doc { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; background: rgba(29, 102, 221, .08); color: #12408f; font-size: 14px; }
+.tq-doc svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
+.tq-go svg { width: 20px; height: 20px; fill: currentColor; }
+.tq-go.busy { opacity: .75; }
+.tq-out { margin-top: 18px; }
+.tq-wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 30px; color: var(--text-2); }
+.tq-none img { width: 96px; height: 96px; margin-bottom: 6px; }
+.tq-sum { margin: 0 4px 10px; color: var(--text-2); font-size: 14px; }
+.tq-sum b { color: var(--text); }
+.tq-miss { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 14px; border-radius: 14px; background: #fff4e0; color: #8a4b00; font-size: 14px; }
+.tq-miss svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+.tq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tq-row { width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 12px; border: 1px solid var(--separator); border-radius: 20px; background: #fff;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; transition: transform .2s var(--ease-out), box-shadow .2s var(--ease-out), border-color .2s; }
+.tq-row:hover { transform: translateY(-2px); border-color: rgba(29, 102, 221, .3); box-shadow: 0 14px 30px -20px rgba(20, 60, 140, .5); }
+.tq-row:focus-visible { outline: 3px solid rgba(29, 102, 221, .45); outline-offset: 2px; }
+.tq-row.hit { border-color: #1d66dd; box-shadow: 0 0 0 3px rgba(29, 102, 221, .15); }
+.tq-ic { position: relative; width: 56px; height: 56px; flex: none; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(150deg, #eef4ff, #f6f9ff); }
+.tq-ic img { width: 44px; height: 44px; object-fit: contain; }
+.tq-ic i { position: absolute; right: -4px; bottom: -4px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center;
+  font-style: normal; font-size: 11.5px; font-weight: 600; color: #fff; background: #1d66dd; border: 2px solid #fff; }
+.tq-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tq-tx b { font-family: var(--font-display); font-size: 18px; font-weight: 600; letter-spacing: .01em; }
+.tq-tx span { font-size: 13.5px; color: var(--text-2); }
+.pill.wait { background: #fff1dc; color: #9a5800; }
+.tq-go-ic { display: grid; place-items: center; color: var(--text-3); }
+.tq-go-ic svg { width: 18px; height: 18px; fill: currentColor; }
+.tq-view h2 { font-size: 24px; }
+.tq-state { display: inline-flex; align-items: center; gap: 7px; margin: -4px 0 2px; padding: 6px 12px; border-radius: 99px; font-size: 13.5px; background: #fff1dc; color: #9a5800; }
+.tq-state.in { background: var(--green-soft); color: var(--green); }
+.tq-state svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+.tq-pdf { width: 100%; gap: 10px; }
+.tq-pdf .file-icon { transform: scale(.8); }
+@media (prefers-reduced-motion: no-preference) {
+  .tq-list > li { animation: tk-in .5s var(--ease-out) both; animation-delay: calc(var(--i) * 60ms); }
+  .tq-art { animation: tq-float 5s ease-in-out infinite; }
+  .tq-view > h2, .tq-view > .tq-state { animation: fade-up .45s var(--ease-out) both; }
+}
+@keyframes tq-float { 50% { translate: 0 -8px; rotate: -3deg; } }
+@media (max-width: 640px) {
+  .tq { grid-template-columns: minmax(0, 1fr); padding: 20px 18px; }
+  .tq > .tq-art { display: none; }
+  .tq-form { grid-template-columns: minmax(0, 1fr); }
+  .tq-row { gap: 12px; padding: 10px 12px 10px 10px; }
+  .tq-row .pill { padding: 3px 8px; font-size: 11.5px; }
+  .tq-tx b { font-size: 17px; }
+  .tq-go-ic { display: none; }
+  .hx-tq { margin: 22px 16px 0; padding: 14px; }
+  .hx-tq-tx b { font-size: 16px; }
+  .hx-tq-tx span { font-size: 13px; }
+}

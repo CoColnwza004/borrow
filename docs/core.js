@@ -471,6 +471,7 @@ var BorrowCore = (function () {
 
   var actions = {
     checkPin: function () { return true; },
+    findTickets: function (db, p, ctx) { return findTickets(db, p, ctx.now); },
 
     // ส่งใบเบิก: ตัดสต็อกทันที ไม่ต้องรออนุมัติ เบิกได้แม้ของหมด (ยอดติดลบ)
     createRequest: function (db, p, ctx) {
@@ -1212,6 +1213,32 @@ var BorrowCore = (function () {
     return m ? Number(m[3]) + '/' + Number(m[2]) + '/' + (Number(m[1]) + 543) + (m[4] ? ' ' + m[4] : '') : '';
   }
 
+  // เช็คตั๋ว (ผู้ใช้ทั่วไป): ชื่อจริง + แผนก ต้องตรงกันทั้งคู่ · ส่งกลับเฉพาะใบที่ตรง ย้อนหลัง TICKET_DAYS วัน ไม่เกิน TICKET_MAX ใบ (ใหม่สุดก่อน)
+  // ไม่ส่งเบอร์โทร / วัตถุประสงค์ / ชื่อเจ้าหน้าที่ · ชื่อจริงเทียบกับคำแรกของชื่อผู้เบิก (พิมพ์ชื่อเต็มก็ได้)
+  var TICKET_DAYS = 90, TICKET_MAX = 20;
+  var TICKET_FIELDS = ['id', 'request_no', 'borrower_name', 'department', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'head_position', 'merged_from'];
+  function personKey(v) { return str(v).replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); }
+  function findTickets(db, p, now) {
+    p = p || {};
+    var first = personKey(p.first_name);
+    var dept = str(p.department).toLowerCase();
+    if (!first) fail('กรุณากรอกชื่อจริง');
+    if (!dept) fail('กรุณาเลือกแผนก');
+    var since = ymd(new Date((now || new Date()).getTime() - TICKET_DAYS * 864e5));
+    var hits = db.requests.filter(function (r) {
+      if (str(r.department).toLowerCase() !== dept || str(r.created_at).slice(0, 10) < since) return false;
+      var full = personKey(r.borrower_name);
+      return full === first || full.split(' ')[0] === first;
+    }).sort(function (a, b) { return b.id - a.id; }).slice(0, TICKET_MAX);
+    return {
+      days: TICKET_DAYS,
+      requests: hits.map(function (r) { var o = {}; TICKET_FIELDS.forEach(function (c) { o[c] = r[c]; }); return o; }),
+      request_items: [].concat.apply([], hits.map(function (r) {
+        return lines(db, r.id).map(function (l) { return { request_id: l.request_id, item_id: l.item_id, qty: l.qty, price: l.price, short_qty: l.short_qty }; });
+      })),
+    };
+  }
+
   // ข้อมูลที่ส่งให้ผู้ใช้ทั่วไป (ไม่มี PIN): สต็อก แผนก หมวดหมู่ และเฉพาะใบที่เพิ่งส่ง (ใช้ทำ PDF)
   // ประวัติการเบิกทั้งหมด (ชื่อผู้เบิก ฯลฯ) ส่งให้เฉพาะเจ้าหน้าที่
   function publicView(db, keepRequestId) {
@@ -1907,7 +1934,7 @@ var BorrowCore = (function () {
   }
 
   return { sha256: sha256, staffLogin: staffLogin, staffRun: staffRun, staffList: staffList, STAFF_ACTIONS: STAFF_ACTIONS, MASTER_USER: MASTER_USER,
-    similarItems: similarItems, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, tempDeliveryLog: tempDeliveryLog, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+    similarItems: similarItems, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, tempDeliveryLog: tempDeliveryLog, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, findTickets: findTickets, TICKET_DAYS: TICKET_DAYS, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;
