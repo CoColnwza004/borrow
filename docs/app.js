@@ -1117,7 +1117,7 @@ document.addEventListener('click', (e) => {
 });
 
 // องค์ประกอบที่ค่อย ๆ ลอยขึ้นตามลำดับการอ่าน เมื่อเปลี่ยนหน้า (ไม่เล่นซ้ำตอนซิงก์ข้อมูล/พิมพ์ค้นหา)
-const ENTER = '.page > .banner, .help-steps > .help-step, .help-contact, .rp-grid > .rp-card, .sup-grid > .sup-card2, .bg-grid > .bg-card2, .set-col > .card, .dash-hero, .task-row > .task, .dash-grid > .card, .stat3-row > .stat3, .page > .v2-bar, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
+const ENTER = '.page > .banner, .page > .hp-hero, .page > .hp-toc, .hp-end > .card, .rp-grid > .rp-card, .sup-grid > .sup-card2, .bg-grid > .bg-card2, .set-col > .card, .dash-hero, .task-row > .task, .dash-grid > .card, .stat3-row > .stat3, .page > .v2-bar, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
 let enterTimer;
 function choreograph(page) {
   if (!motionOK()) return;
@@ -5852,81 +5852,120 @@ const SAVE_GUIDE = {
   },
 };
 
-// ขั้นตอนการเบิก (ภาพหน้าจอมือถือจริง กรอบสีส้ม = ปุ่ม/ช่องที่ต้องกด) · ภาพอยู่ใน docs/tour/
-const HELP_STEPS = [
-  { img: '2-start', t: 'กด "เบิกพัสดุ"', d: ['ที่หน้าแรกกดการ์ด <b>เบิกพัสดุ</b>', 'หรือกดเมนู <b>เบิกพัสดุ</b> ด้านบน'] },
-  { img: '3-form', t: 'กรอกชื่อ และเลือกแผนก', d: ['ใส่ <b>ชื่อ-นามสกุล</b> ของผู้เบิก', 'เลือก <b>แผนก</b> จากรายการ', 'ครั้งต่อไประบบจำชื่อและแผนกไว้ให้'] },
-  { img: '4-pick', t: 'ค้นหาพัสดุ แล้วกด "+ เลือก"', d: ['พิมพ์ค้นหา เช่น <b>airway</b>, <b>ถุงมือ</b> หรือรหัส <b>NSO-010</b>', 'กด <b>+ เลือก</b> แล้วปรับจำนวนด้วยปุ่ม <b>−</b> <b>+</b>', 'ปุ่มถังขยะ = เอารายการออก'] },
-  { img: '4b-multi', t: 'เลือกได้หลายรายการในใบเดียว', d: ['กด <b>+ เลือก</b> ทุกรายการที่ต้องการก่อนยืนยัน', 'กดแถบ <b>ที่เลือก</b> เพื่อตรวจรายการทั้งหมด', 'ยืนยันครั้งเดียว ได้ <b>ใบเบิก 1 ใบ</b> ครบทุกรายการ'] },
-  { img: '4c-out', t: 'ของหมด / เหลือ 0 ต้องติดต่อก่อน', d: ['ถ้ากดเลือกพัสดุที่ <b>หมด</b> จะมีป๊อปอัปเตือน', '<b>โทร</b> หรือ <b>ทักทาง LINE</b> สอบถามเจ้าหน้าที่พัสดุก่อน', 'สอบถามแล้วจึงกด <b>สอบถามแล้ว เลือกเบิก</b>'], contact: true, warn: true },
-  { img: '5-confirm', t: 'ตรวจยอดรวม แล้วกด "ยืนยันการเบิก"', d: ['แถบด้านล่างบอก <b>จำนวนรายการ</b> และ <b>ราคารวม</b>', 'กดปุ่มสีฟ้า <b>ยืนยันการเบิก</b>'] },
-  { img: '5b-check', t: 'ตรวจใบสรุป แล้วกด "ยืนยันเบิก"', d: ['ป๊อปอัปสรุปรายการ จำนวน และราคารวม', 'ถูกต้องกด <b>ยืนยันเบิก</b> · ต้องแก้กด <b>กลับไปแก้ไข</b>'] },
-  { img: '6-pdf', t: 'ได้เลขที่ใบเบิก แล้วบันทึก PDF', d: ['ได้ <b>เลขที่เอกสาร</b> เช่น WD69-001', 'กดปุ่ม <b>บันทึก PDF</b> / <b>ดาวน์โหลด PDF</b> เก็บไว้พิมพ์และลงลายมือชื่อ', 'ดูวิธีบันทึกแต่ละเครื่องในหัวข้อถัดไป'], link: true },
+// ขั้นตอนการเบิก ใช้ทั้งป๊อปอัปสอนใช้งานและหน้าวิธีใช้งาน · ภาพหน้าจอมือถือจริง (กรอบสีส้ม = ปุ่ม/ช่องที่ต้องกด) อยู่ใน docs/tour/
+// s = หัวข้อสั้นเหนือชื่อขั้น · d = คำอธิบายในป๊อปอัป · pts = ข้อย่อยในหน้าวิธีใช้งาน
+const GUIDE = [
+  { img: 'g-pick', s: 'เลือกพัสดุ', t: 'ค้นหา แล้วกด "เพิ่มลงใบเบิก"', d: 'เมนู เบิกพัสดุ → พิมพ์ชื่อหรือรหัสพัสดุ เช่น airway, ถุงมือ หรือ NSO-010 แล้วกด เพิ่มลงใบเบิก',
+    pts: ['เมนู <b>เบิกพัสดุ</b> → พิมพ์ชื่อหรือรหัส', 'กด <b>เพิ่มลงใบเบิก</b> แล้วปรับจำนวนด้วย <b>−</b> <b>+</b>'] },
+  { img: 'g-multi', s: 'เลือกพัสดุ', t: 'เลือกได้หลายรายการในใบเดียว', d: 'ทุกรายการที่เพิ่มรวมเป็นใบเบิกใบเดียว บนมือถือกดแถบ ดูใบเบิก ด้านล่างเพื่อเปิดใบเบิก',
+    pts: ['ทุกรายการรวมเป็น <b>ใบเบิก 1 ใบ</b>', 'มือถือ: กดแถบ <b>ดูใบเบิก</b> ด้านล่าง'] },
+  { img: 'g-out', s: 'ของหมด', warn: true, t: 'ของหมด ต้องติดต่อก่อนเบิก', d: 'กดของที่หมดจะมีป๊อปอัปให้โทรหรือทัก LINE ถามเจ้าหน้าที่พัสดุก่อน แล้วจึงกด สอบถามแล้ว เลือกเบิก',
+    pts: ['<b>โทร</b> หรือ <b>ทัก LINE</b> ถามเจ้าหน้าที่พัสดุก่อน', 'แล้วจึงกด <b>สอบถามแล้ว เลือกเบิก</b>'] },
+  { img: 'g-form', s: 'กรอกข้อมูล', t: 'กรอกชื่อ แผนก แล้วกด "ยืนยันใบเบิก"', d: 'ใส่ชื่อจริงและนามสกุลจริงเป็นภาษาไทย เลือกแผนก แล้วกด ยืนยันใบเบิก ครั้งต่อไประบบจำไว้ให้',
+    pts: ['ชื่อ-นามสกุลจริง <b>ภาษาไทย</b> และ <b>แผนก</b>', 'กด <b>ยืนยันใบเบิก</b> · ครั้งต่อไประบบจำไว้ให้'] },
+  { img: 'g-check', s: 'ยืนยัน', t: 'ตรวจใบสรุป แล้วกด "ยืนยันเบิก"', d: 'ตรวจรายการและจำนวนอีกครั้ง ถูกต้องกด ยืนยันเบิก ต้องแก้กด กลับไปแก้ไข',
+    pts: ['ตรวจรายการและจำนวนอีกครั้ง', 'ถูกต้องกด <b>ยืนยันเบิก</b> · ต้องแก้กด <b>กลับไปแก้ไข</b>'] },
+  { img: 'g-ticket', s: 'รับของ', t: 'ได้ e-Ticket พร้อม QR', d: 'ได้เลขที่ใบเบิก เช่น WD69-001 แสดง QR บนตั๋วให้เจ้าหน้าที่พัสดุตอนรับของ',
+    pts: ['ได้ <b>เลขที่ใบเบิก</b> เช่น WD69-001', 'แสดง <b>QR</b> ให้เจ้าหน้าที่ตอนรับของ'] },
 ];
+// หลังเบิกเสร็จ (การ์ดในหน้าวิธีใช้งาน และ 2 หน้าท้ายของป๊อปอัป)
+const AFTER = [
+  { img: 'g-save', s: 'บันทึก', t: 'บันทึกตั๋วลงแกลเลอรี่ และใบเบิก PDF', d: 'กด บันทึกตั๋วลงแกลเลอรี่ เก็บภาพตั๋วไว้ในเครื่อง และกด บันทึก PDF / ดาวน์โหลด PDF เก็บใบเบิกไว้พิมพ์ลงลายมือชื่อ',
+    p: 'เก็บภาพตั๋วไว้ในเครื่อง และเก็บใบเบิก PDF ไว้พิมพ์ลงลายมือชื่อ', go: ['h-save', 'ดูวิธีบันทึกและพิมพ์'], link: ['#save-demo', 'ดูวิธีบันทึกไฟล์ทีละขั้น'] },
+  { img: 'g-find', s: 'เช็คตั๋ว', t: 'ตั๋วหาย? เช็คย้อนหลังได้', d: 'เมนู เช็คตั๋ว กรอกชื่อจริงและเลือกแผนก จะเห็นตั๋วของคุณย้อนหลัง 90 วัน',
+    p: 'เมนู เช็คตั๋ว กรอกชื่อจริงและแผนก ดูตั๋วย้อนหลัง 90 วัน', href: ['#/tickets', 'ไปหน้าเช็คตั๋ว'], link: ['#/help', 'อ่านวิธีใช้งานฉบับเต็ม'] },
+];
+const tourImg = (src, alt, eager) => `<img src="tour/${src}.jpg" alt="${esc(alt)}" width="393" height="460" ${eager ? '' : 'loading="lazy" '}decoding="async">`;
 
 function renderHelp(page) {
   const want = hashParams().get('s');
   let dev = DEVICE;
-  const shot = (img, alt, eager) => `<figure class="guide-shot"><img src="tour/${img}.jpg" alt="${esc(alt)}" width="393" height="460" ${eager ? '' : 'loading="lazy" '}decoding="async"></figure>`;
+  let n = 0;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head-row">
-      <div class="page-head"><h1>วิธีใช้งาน</h1>
-        <p class="lead">เบิกพัสดุได้ใน 4 ขั้นตอน ทำบนมือถือหรือคอมพิวเตอร์ก็ได้ · ภาพด้านล่าง <span class="guide-mark">กรอบสีส้ม</span> คือปุ่มที่ต้องกด</p></div>
-      <div class="head-actions"><button type="button" class="btn primary" data-tour>${ICON.book} ดูแบบสไลด์</button></div>
-    </div>
-    <nav class="help-steps" aria-label="ขั้นตอนการเบิก">
-      ${[['box', 'เลือกพัสดุ', 'ค้นหาด้วยชื่อหรือรหัส กด + ตามจำนวนที่ต้องการ', 'h-steps'],
-        ['clipboard', 'กรอกชื่อและหน่วยงาน', 'ใส่ชื่อ–นามสกุลภาษาไทย เลือกหน่วยงาน ระบบใส่ผู้อนุมัติให้', 'h-steps'],
-        ['gauze', 'ส่งใบเบิก', 'ตรวจรายการอีกครั้งแล้วกดยืนยัน เจ้าหน้าที่ได้รับแจ้งเตือนทันที', 'h-steps'],
-        ['chart', 'บันทึก PDF และรับของ', 'บันทึกใบเบิกเป็น PDF หรือพิมพ์ แล้วนำไปรับของที่คลัง', 'h-save']]
-        .map(([img, t, d, go], k) => `<button type="button" class="help-step" data-go="${go}"><img src="img/${img}.webp" alt="" width="60" height="60"><small>ขั้นที่ ${k + 1}</small><b>${t}</b><span>${d}</span></button>`).join('')}
-    </nav>
-    <section class="help-contact">
-      <img src="img/bell.webp" alt="" width="64" height="64">
-      <div><b>ติดต่องานพัสดุ</b><span>ของหมดหรือเหลือ 0 ต้องติดต่อสอบถามก่อนเบิกทุกครั้ง · <button type="button" class="link" data-go="h-out">อ่านเพิ่ม</button></span></div>
-      ${contactButtons()}
+    <section class="hp-hero">
+      <div class="hp-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="hp-hero-tx">
+        <span class="hp-kick">${ICON.book}คู่มือการใช้งาน</span>
+        <h1>เบิกพัสดุง่าย ๆ<br><em>ไม่ต้องเขียนใบเบิก</em></h1>
+        <p>เลือกพัสดุ กรอกชื่อและแผนก แล้วรับ e-Ticket พร้อม QR ได้ทันที ทำบนมือถือหรือคอมพิวเตอร์ก็ได้</p>
+        <div class="hp-hero-act">
+          <button type="button" class="btn primary lg" data-tour><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.86l11-6.9a1 1 0 0 0 0-1.72l-11-6.9A1 1 0 0 0 8 5.1Z"/></svg>ดูแบบสไลด์</button>
+          <a class="btn lg" href="#/request">เริ่มเบิกพัสดุ</a>
+        </div>
+      </div>
+      <div class="hp-hero-art" aria-hidden="true"><div class="hp-phone">${tourImg('g-home', '', true)}</div><div class="hp-phone back">${tourImg('g-ticket', '', true)}</div></div>
     </section>
-    <section class="card help-sec" id="h-steps">
-      <h2>ขั้นตอนการเบิกพัสดุ</h2>
-      <ol class="guide-steps">
-        ${HELP_STEPS.map((x, i) => `<li class="guide-step${x.warn ? ' warn' : ''}"${x.contact ? ' id="h-out"' : ''}>
-          ${shot(x.img, x.t, i < 2)}
-          <div class="guide-txt">
-            <span class="guide-n">${x.warn ? '!' : i + 1 - HELP_STEPS.slice(0, i).filter((y) => y.warn).length}</span>
+    <nav class="hp-toc" aria-label="หัวข้อในหน้านี้">
+      ${[['h-steps', 'ขั้นตอนการเบิก'], ['h-after', 'หลังเบิกเสร็จ'], ['h-save', 'บันทึกและพิมพ์'], ['h-faq', 'คำถามที่พบบ่อย']]
+        .map(([id, t], i) => `<button type="button" data-go="${id}"><span>${i + 1}</span>${t}</button>`).join('')}
+    </nav>
+    <section class="card hp-sec" id="h-steps">
+      <div class="hp-sec-head">
+        <div><h2>ขั้นตอนการเบิก</h2><p>เลื่อนดูทีละขั้น · <span class="guide-mark">กรอบสีส้ม</span> คือปุ่มที่ต้องกด</p></div>
+        <div class="hp-arrows">
+          <button type="button" class="hp-arrow" data-rail="-1" aria-label="ขั้นก่อนหน้า"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.7 13.3 5.3 6.6 12l6.7 6.7 1.4-1.4L9.4 12Z"/></svg></button>
+          <button type="button" class="hp-arrow" data-rail="1" aria-label="ขั้นถัดไป">${ICON.chev}</button>
+        </div>
+      </div>
+      <ol class="hp-rail">
+        ${GUIDE.map((x, i) => `<li class="hp-card${x.warn ? ' warn' : ''}"${x.warn ? ' id="h-out"' : ''}>
+          <figure class="hp-shot">${tourImg(x.img, x.t, i < 3)}</figure>
+          <div class="hp-card-tx">
+            <div class="hp-card-top"><span class="hp-n">${x.warn ? '!' : ++n}</span><small>${x.s}</small></div>
             <h3>${x.t}</h3>
-            <ul>${x.d.map((l) => `<li>${l}</li>`).join('')}</ul>
-            ${x.contact ? contactButtons() : ''}
-            ${x.link ? `<button type="button" class="link guide-link" data-go="h-save">ดูวิธีบันทึกและพิมพ์ ›</button>` : ''}
+            <ul>${x.pts.map((l) => `<li>${l}</li>`).join('')}</ul>
+            ${x.warn ? '<button type="button" class="link hp-more" data-go="h-faq">ช่องทางติดต่องานพัสดุ ›</button>' : ''}
           </div>
         </li>`).join('')}
       </ol>
     </section>
-    <section class="card help-sec" id="h-save">
-      <h2>บันทึกและพิมพ์ใบเบิก (PDF)</h2>
-      <p class="muted">เลือกเครื่องที่ใช้อยู่ (ระบบเลือกให้ตามเครื่องนี้แล้ว) แล้วทำตามภาพจากซ้ายไปขวา</p>
+    <section class="card hp-sec" id="h-after">
+      <div class="hp-sec-head"><div><h2>หลังเบิกเสร็จ</h2><p>เก็บตั๋วไว้ แล้วนำไปรับของที่คลังพัสดุ</p></div></div>
+      <div class="hp-after">
+        ${AFTER.map((x) => `<article class="hp-tile">
+          <figure class="hp-shot">${tourImg(x.img, x.t)}</figure>
+          <div class="hp-tile-tx">
+            <small>${x.s}</small><h3>${x.t}</h3><p>${x.p}</p>
+            ${x.go ? `<button type="button" class="link hp-more" data-go="${x.go[0]}">${x.go[1]} ›</button>` : `<a class="link hp-more" href="${x.href[0]}">${x.href[1]} ›</a>`}
+          </div>
+        </article>`).join('')}
+      </div>
+    </section>
+    <section class="card hp-sec" id="h-save">
+      <div class="hp-sec-head">
+        <div><h2>บันทึกและพิมพ์ใบเบิก (PDF)</h2><p>ระบบเลือกเครื่องที่ใช้อยู่ให้แล้ว ทำตามภาพทีละขั้น</p></div>
+        <button type="button" class="btn hp-slide" data-save-demo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.86l11-6.9a1 1 0 0 0 0-1.72l-11-6.9A1 1 0 0 0 8 5.1Z"/></svg>ดูแบบสไลด์</button>
+      </div>
       <div class="segmented big" id="help-dev" role="tablist">
         ${Object.entries(SAVE_GUIDE).map(([k, g]) => `<button type="button" role="tab" data-dev="${k}"><span class="l-long">${g.label}</span><span class="l-short" aria-hidden="true">${g.short}</span></button>`).join('')}
       </div>
       <div id="help-dev-body"></div>
-      <button type="button" class="btn guide-slide" data-save-demo>${ICON.book} ดูแบบสไลด์เต็มจอ</button>
     </section>
-    <section class="card help-sec guide-faq">
-      <h2>คำถามที่พบบ่อย</h2>
-      <details><summary>ลืมบันทึกไฟล์ หรือไฟล์หาย</summary><p>แจ้งเจ้าหน้าที่พัสดุพร้อม <b>เลขที่ใบเบิก</b> เจ้าหน้าที่ดาวน์โหลดใบเบิกให้ใหม่ได้จากหน้าประวัติเบิก</p></details>
-      <details><summary>ของที่ต้องการขึ้นว่า "หมด"</summary><p>ต้องติดต่อสอบถามเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p>${contactButtons()}</details>
-      <details><summary>ดูยอดพัสดุคงเหลือได้ที่ไหน</summary><p>เมนู <b>พัสดุคงเหลือ</b> แสดงยอดในคลังล่าสุด อัปเดตให้อัตโนมัติ</p></details>
-      <details><summary>เปิดเว็บจากลิงก์ใน LINE แล้วบันทึกไฟล์ไม่ได้</summary><p>แตะ <span class="kbd">⋯</span> มุมบน → <b>เปิดใน Safari</b> (iPhone) หรือ <b>เปิดใน Chrome</b> (Android) แล้วเบิกใหม่</p></details>
-    </section>
-    <div class="help-end">
-      <a class="btn primary lg" href="#/request">เริ่มเบิกพัสดุ</a>
-    </div>`);
+    <section class="hp-end" id="h-faq">
+      <div class="card hp-sec hp-faq guide-faq">
+        <h2>คำถามที่พบบ่อย</h2>
+        <details><summary>ตั๋วหาย หรือลืมบันทึกไฟล์</summary><p>เข้าเมนู <b>เช็คตั๋ว</b> กรอกชื่อจริงและแผนก เปิดตั๋วแล้วบันทึกใหม่ได้ หรือแจ้งเจ้าหน้าที่พัสดุพร้อม <b>เลขที่ใบเบิก</b></p></details>
+        <details><summary>ของที่ต้องการขึ้นว่า "หมด"</summary><p>ต้องโทรหรือทัก LINE สอบถามเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p></details>
+        <details><summary>ดูยอดพัสดุคงเหลือได้ที่ไหน</summary><p>เมนู <b>พัสดุคงเหลือ</b> แสดงยอดในคลังล่าสุด อัปเดตให้อัตโนมัติ</p></details>
+        <details><summary>เปิดเว็บจากลิงก์ใน LINE แล้วบันทึกไฟล์ไม่ได้</summary><p>แตะ <span class="kbd">⋯</span> มุมบน → <b>เปิดใน Safari</b> (iPhone) หรือ <b>เปิดใน Chrome</b> (Android) แล้วเปิดตั๋วจากเมนู <b>เช็คตั๋ว</b></p></details>
+      </div>
+      <aside class="card hp-contact">
+        <img src="img/bell.webp" alt="" width="72" height="72" loading="lazy">
+        <h2>ติดต่องานพัสดุ</h2>
+        <p>ของหมด ไม่แน่ใจ หรือมีปัญหาการเบิก สอบถามได้เลย</p>
+        ${contactButtons()}
+      </aside>
+    </section>`);
   const drawDev = () => {
     const g = SAVE_GUIDE[dev];
     $$('#help-dev button').forEach((b) => { b.classList.toggle('active', b.dataset.dev === dev); b.setAttribute('aria-selected', String(b.dataset.dev === dev)); });
     $('#help-dev-body').innerHTML = `
-      <ol class="guide-gallery">${SAVE_DEMO[dev].map((x, i) => `<li>
-        ${shot(x.img, x.t)}
-        <div class="guide-cap"><span class="guide-tag ${x.s === 'พิมพ์' ? 'print' : ''}">${x.s}</span><b><span class="guide-n sm">${i + 1}</span>${esc(x.t)}</b><p>${esc(x.d)}</p></div>
+      <ol class="hp-rail sm">${SAVE_DEMO[dev].map((x, i) => `<li class="hp-card">
+        <figure class="hp-shot">${tourImg(x.img, x.t)}</figure>
+        <div class="hp-card-tx">
+          <div class="hp-card-top"><span class="hp-n">${i + 1}</span><small class="${x.s === 'พิมพ์' ? 'print' : ''}">${x.s}</small></div>
+          <h3>${esc(x.t)}</h3><p>${esc(x.d)}</p>
+        </div>
       </li>`).join('')}</ol>
       ${g.tips.length ? `<div class="help-tips"><b>เคล็ดลับ</b><ul>${g.tips.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : ''}`;
   };
@@ -5936,9 +5975,26 @@ function renderHelp(page) {
     const el = document.getElementById(id);
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - $('#nav-bar').offsetHeight - 12, behavior: motionOK() ? 'smooth' : 'auto' });
   };
-  page.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
-  $('.head-actions [data-tour]', page).addEventListener('click', showTour);
-  $('[data-save-demo]').addEventListener('click', () => showSaveGuide());
+  // ลูกศรเลื่อนการ์ดขั้นตอน · ซ่อนปุ่มฝั่งที่สุดทางแล้ว
+  const rail = $('#h-steps .hp-rail', page);
+  const arrows = () => {
+    const end = rail.scrollWidth - rail.clientWidth - 4;
+    $('[data-rail="-1"]', page).disabled = rail.scrollLeft < 4;
+    $('[data-rail="1"]', page).disabled = rail.scrollLeft > end;
+  };
+  rail.addEventListener('scroll', arrows, { passive: true });
+  requestAnimationFrame(arrows);
+  page.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]');
+    if (b) go(b.dataset.go);
+    const r = e.target.closest('[data-rail]');
+    if (r) {
+      const card = $('.hp-card', rail);
+      rail.scrollBy({ left: Number(r.dataset.rail) * (card.offsetWidth + 16), behavior: motionOK() ? 'smooth' : 'auto' });
+    }
+  });
+  $('[data-tour]', page).addEventListener('click', showTour);
+  $('[data-save-demo]', page).addEventListener('click', () => showSaveGuide());
   if (want === 'save') requestAnimationFrame(() => go('h-save'));
   scrollHint();
 }
@@ -5967,16 +6023,9 @@ function scrollHint() {
 // ===================== วิธีใช้งาน (ป๊อปอัปสอนใช้งาน) =====================
 // แสดงเองทุกครั้งที่เปิดเว็บ (ปิดได้ทันทีด้วยปุ่ม ปิด) เปิดดูอีกได้ที่ปุ่ม ? มุมขวาบน ภาพประกอบอยู่ใน docs/tour/
 const TOUR = [
-  { img: '1-home', t: 'ยินดีต้อนรับสู่ระบบเบิกพัสดุ', d: 'เบิกพัสดุได้ง่าย ๆ ใน 4 ขั้นตอน ไม่ต้องเขียนใบเบิกเอง ระบบออกใบเบิกเป็นไฟล์ PDF ให้อัตโนมัติ' },
-  { img: '2-start', t: 'ขั้นที่ 1 · กด "เบิกพัสดุ"', d: 'ที่หน้าแรกกดการ์ด เบิกพัสดุ (หรือเมนู เบิกพัสดุ ด้านบน)' },
-  { img: '3-form', t: 'ขั้นที่ 2 · กรอกชื่อและเลือกแผนก', d: 'ใส่ชื่อ-นามสกุล แล้วเลือกแผนกของคุณ ครั้งต่อไประบบจำไว้ให้' },
-  { img: '4-pick', t: 'ขั้นที่ 3 · เลือกพัสดุและจำนวน', d: 'พิมพ์ค้นหาหรือเลื่อนหา กด "+ เลือก" แล้วปรับจำนวนด้วยปุ่ม − +' },
-  { img: '4c-out', t: 'ของหมด / เหลือ 0 ต้องติดต่อก่อน', d: 'กดเลือกของที่หมดจะมีป๊อปอัปให้โทรหรือทัก LINE สอบถามเจ้าหน้าที่พัสดุก่อนเบิก', note: `โทร ${CONFIG.CONTACT_PHONE || ''}` },
-  { img: '4b-multi', t: 'เลือกได้หลายรายการในใบเบิกเดียว', d: 'กด "+ เลือก" ได้หลายรายการ และปรับจำนวนแต่ละรายการได้ แล้วกดยืนยันครั้งเดียว จะได้ใบเบิก 1 ใบที่มีครบทุกรายการ', note: 'กดแถบ "ที่เลือก" เพื่อตรวจรายการทั้งหมดก่อนยืนยัน' },
-  { img: '5-confirm', t: 'ขั้นที่ 4 · กด "ยืนยันการเบิก"', d: 'ตรวจจำนวนรายการและราคารวมด้านล่าง แล้วกดปุ่มสีฟ้า ยืนยันการเบิก' },
-  { img: '5b-check', t: 'ตรวจใบสรุป แล้วกด "ยืนยันเบิก"', d: 'ป๊อปอัปสรุปรายการ จำนวน และราคารวม ถูกต้องแล้วกด ยืนยันเบิก' },
-  { img: '6-pdf', t: 'เสร็จแล้ว! บันทึกใบเบิก PDF', d: 'จะได้เลขที่เอกสาร กดปุ่ม บันทึก PDF (iPhone) หรือ ดาวน์โหลด PDF (Android/คอม) เพื่อเก็บไว้พิมพ์และลงลายมือชื่อ', link: ['#save-demo', 'ดูภาพสาธิตวิธีบันทึกไฟล์ iPhone / Android'] },
-  { img: '7-stock', t: 'ดูยอดพัสดุคงเหลือ', d: 'เมนู พัสดุคงเหลือ แสดงยอดในคลังล่าสุด อัปเดตให้อัตโนมัติ เปิดวิธีใช้งานนี้อีกครั้งได้ที่ปุ่ม ? มุมขวาบน', link: ['#/help', 'อ่านวิธีใช้งานฉบับเต็ม (เมนู วิธีใช้งาน)'] },
+  { img: 'g-home', s: 'ยินดีต้อนรับ', t: 'ยินดีต้อนรับสู่ระบบเบิกพัสดุ', d: 'เลือกพัสดุ กรอกชื่อและแผนก แล้วรับ e-Ticket พร้อม QR ได้ทันที กด ถัดไป เพื่อดูวิธีใช้ทีละขั้น' },
+  ...GUIDE,
+  ...AFTER,
 ];
 // ป๊อปอัปสไลด์ภาพทีละขั้น ใช้ทั้ง "วิธีใช้งาน" และ "วิธีบันทึกใบเบิก"
 // steps() คืนรายการขั้น { img, t, d, s?, note?, link? } · head = HTML เพิ่มเหนือภาพ · onClose เรียกทุกครั้งที่ปิด
@@ -5991,18 +6040,26 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
   d.innerHTML = `
     <button type="button" class="tour-x" aria-label="ปิด${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg>ปิด</button>
     ${head}
-    <div class="tour-shot"><img alt="" width="393" height="460">${tag ? `<span class="tour-tag">${tag}</span>` : ''}</div>
-    <div class="tour-body" aria-live="polite">
-      <p class="tour-step"></p>
-      <h3 class="tour-title"></h3>
-      <p class="tour-text"></p>
-      <p class="tour-note"></p>
-      <a class="tour-link" href="#/help"></a>
-    </div>
-    <div class="tour-dots" aria-hidden="true"></div>
-    <div class="tour-actions">
-      <button type="button" class="btn lg" id="tour-back"></button>
-      <button type="button" class="btn primary lg" id="tour-next"></button>
+    <div class="tour-main">
+      <div class="tour-shot">
+        <div class="tour-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="tour-phone"><img alt="" width="393" height="460"></div>
+        ${tag ? `<span class="tour-tag">${tag}</span>` : ''}
+      </div>
+      <div class="tour-side">
+        <div class="tour-dots" aria-hidden="true"></div>
+        <div class="tour-body" aria-live="polite">
+          <p class="tour-step"></p>
+          <h3 class="tour-title"></h3>
+          <p class="tour-text"></p>
+          <p class="tour-note"></p>
+          <a class="tour-link" href="#/help"></a>
+        </div>
+        <div class="tour-actions">
+          <button type="button" class="btn lg" id="tour-back"></button>
+          <button type="button" class="btn primary lg" id="tour-next"></button>
+        </div>
+      </div>
     </div>`;
   document.body.append(d);
   const img = $('img', d);
@@ -6019,7 +6076,8 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
     const s = list[i];
     img.src = `tour/${s.img}.jpg`;
     img.alt = s.t;
-    $('.tour-step', d).textContent = `${i + 1} / ${list.length}${s.s ? ` · ${s.s}` : ''}`;
+    $('.tour-step', d).innerHTML = `<b>${i + 1}</b><span>/ ${list.length}</span>${s.s ? `<em>${esc(s.s)}</em>` : ''}`;
+    d.classList.toggle('is-warn', !!s.warn);
     $('.tour-title', d).textContent = s.t;
     $('.tour-text', d).textContent = s.d;
     $('.tour-note', d).textContent = s.note || '';
@@ -6029,14 +6087,17 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
     if (s.link) { tl.href = s.link[0]; tl.textContent = s.link[1] + ' →'; }
     const dots = $('.tour-dots', d);
     if (dots.children.length !== list.length) dots.innerHTML = list.map(() => '<i></i>').join('');
-    [...dots.children].forEach((dot, k) => dot.classList.toggle('on', k === i));
+    [...dots.children].forEach((dot, k) => { dot.classList.toggle('on', k === i); dot.classList.toggle('done', k < i); });
     $('#tour-back', d).textContent = i ? 'ย้อนกลับ' : 'ข้าม';
     $('#tour-next', d).textContent = i === list.length - 1 ? finish : 'ถัดไป';
     if (list[i + 1]) new Image().src = `tour/${list[i + 1].img}.jpg`; // โหลดภาพถัดไปรอไว้
     if (dir && motionOK()) {
-      [$('.tour-shot', d), $('.tour-body', d)].forEach((el) => el.animate(
-        [{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }],
-        { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' }));
+      $('.tour-phone', d).animate(
+        [{ opacity: 0, transform: `translateX(${dir * 40}px) rotate(${dir * 3}deg) scale(.96)` }, { opacity: 1, transform: 'none' }],
+        { duration: 420, easing: 'cubic-bezier(.2,1.1,.3,1)' });
+      $('.tour-body', d).animate(
+        [{ opacity: 0, transform: `translateX(${dir * 18}px)` }, { opacity: 1, transform: 'none' }],
+        { duration: 300, delay: 40, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
     }
   };
   const go = (n) => {
@@ -6075,7 +6136,7 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
   return { d, reset: () => { list = steps(); i = 0; draw(1); } };
 }
 function showTour() {
-  slideDialog({ label: 'วิธีใช้งาน', steps: () => TOUR });
+  slideDialog({ cls: 'tour-guide', label: 'วิธีใช้งาน', steps: () => TOUR });
 }
 
 // ===================== ภาพสาธิตวิธีบันทึกใบเบิก =====================
@@ -6083,7 +6144,7 @@ function showTour() {
 const LINE_NOTE = 'เปิดจากลิงก์ใน LINE? แตะ ⋯ มุมบน → เปิดใน Safari / Chrome ก่อน';
 const SAVE_DEMO = {
   ios: [
-    { img: 'save/ios-1-button', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "บันทึก PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ บันทึก PDF', note: LINE_NOTE },
+    { img: 'save/ios-1-ticket', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "บันทึก PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ บันทึก PDF', note: LINE_NOTE },
     { img: 'save/ios-2-share', s: 'บันทึกไฟล์', t: 'แตะ "บันทึกไปยังไฟล์"', d: 'หน้าต่างแชร์จะเลื่อนขึ้นมาจากด้านล่าง เลื่อนลงแล้วแตะ บันทึกไปยังไฟล์ (Save to Files)' },
     { img: 'save/ios-3-save', s: 'บันทึกไฟล์', t: 'เลือกโฟลเดอร์ แล้วแตะ "บันทึก"', d: 'เลือก บน iPhone ของฉัน → Downloads แล้วแตะ บันทึก มุมขวาบน' },
     { img: 'save/ios-4-filesapp', s: 'บันทึกไฟล์', t: 'เปิดดูไฟล์ได้ที่แอป "ไฟล์"', d: 'ไฟล์อยู่ในโฟลเดอร์ Downloads ชื่อตามเลขที่ใบเบิก เช่น WD69-001.pdf' },
@@ -6091,14 +6152,14 @@ const SAVE_DEMO = {
     { img: 'save/ios-6-printopts', s: 'พิมพ์', t: 'เลือกเครื่องพิมพ์ แล้วแตะ "พิมพ์"', d: 'เลือกเครื่องพิมพ์ของหน่วยงาน (Wi-Fi เดียวกัน) ตั้ง 2 สำเนา แล้วแตะ พิมพ์ มุมขวาบน' },
   ],
   android: [
-    { img: 'save/and-1-button', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ ดาวน์โหลด PDF', note: LINE_NOTE },
+    { img: 'save/and-1-ticket', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ ดาวน์โหลด PDF', note: LINE_NOTE },
     { img: 'save/and-2-download', s: 'บันทึกไฟล์', t: 'ดาวน์โหลดเสร็จ แตะ "เปิด"', d: 'แถบด้านล่างจอบอกว่าดาวน์โหลดแล้ว แตะ เปิด เพื่อดูใบเบิก' },
     { img: 'save/and-3-files', s: 'บันทึกไฟล์', t: 'ไฟล์อยู่ในโฟลเดอร์ "ดาวน์โหลด"', d: 'เปิดแอป Files / ไฟล์ของฉัน → ดาวน์โหลด ชื่อไฟล์คือเลขที่ใบเบิก เช่น WD69-001.pdf' },
     { img: 'save/and-4-menu', s: 'พิมพ์', t: 'ต้องการพิมพ์: แตะ ⋮ → "พิมพ์"', d: 'เปิดไฟล์ใบเบิก แตะ ⋮ มุมขวาบน แล้วแตะ พิมพ์' },
     { img: 'save/and-5-print', s: 'พิมพ์', t: 'เลือกเครื่องพิมพ์ แล้วแตะปุ่มพิมพ์', d: 'แตะแถบด้านบนเลือกเครื่องพิมพ์ของหน่วยงาน ตั้ง 2 สำเนา แล้วแตะปุ่มเครื่องพิมพ์สีน้ำเงิน' },
   ],
   pc: [
-    { img: 'save/pc-1-button', s: 'บันทึกไฟล์', t: 'คลิกปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วคลิก ดาวน์โหลด PDF' },
+    { img: 'save/pc-1-ticket', s: 'บันทึกไฟล์', t: 'คลิกปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วคลิก ดาวน์โหลด PDF' },
     { img: 'save/pc-2-savedialog', s: 'บันทึกไฟล์', t: 'เลือกโฟลเดอร์ แล้วกด "บันทึก"', d: 'Chrome / Edge เปิดหน้าต่างบันทึก เลือกโฟลเดอร์ เช่น Downloads แล้วกด บันทึก (เบราว์เซอร์อื่นบันทึกลง Downloads ให้เอง)' },
     { img: 'save/pc-3-downloads', s: 'บันทึกไฟล์', t: 'เปิดไฟล์ใบเบิก', d: 'คลิกไอคอนดาวน์โหลดมุมขวาบนของเบราว์เซอร์ หรือเปิดโฟลเดอร์ Downloads แล้วดับเบิลคลิก WD69-001.pdf' },
     { img: 'save/pc-4-open', s: 'พิมพ์', t: 'ต้องการพิมพ์: กด Ctrl + P', d: 'เมื่อเปิดไฟล์แล้ว กด Ctrl + P (Mac: ⌘ + P) หรือคลิกไอคอนเครื่องพิมพ์มุมขวาบน' },
