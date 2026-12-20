@@ -55,6 +55,100 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore 
 const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
 // เด้งเบา ๆ เมื่อค่าเปลี่ยน (เช่น จำนวนในแถบยืนยัน)
 const bump = (el) => { if (!el || !motionOK()) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); };
+// ตัวเลขไหลจากค่าเดิมไปค่าใหม่ (เช่น ราคารวม) · wrap ใส่ข้อความรอบตัวเลข
+function rollNum(el, from, to, fmt, wrap = (s) => s, dur = 520) {
+  if (!el) return;
+  cancelAnimationFrame(el._roll || 0);
+  if (!motionOK() || from === to) { el.textContent = wrap(fmt(to)); return; }
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    el.textContent = wrap(fmt(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+    if (k < 1) el._roll = requestAnimationFrame(step);
+  };
+  el._roll = requestAnimationFrame(step);
+}
+const FX_COLORS = ['#1d66dd', '#4d8ff0', '#8fb8f7', '#2bb39a', '#7ad3bd', '#f6b65c', '#ff8a7a', '#b9a7f5'];
+// ประกายเล็ก ๆ กระจายออกจากจุดที่กด
+function sparkBurst(rect, n = 10) {
+  if (!rect || !motionOK()) return;
+  const box = document.createElement('i');
+  box.className = 'spark';
+  box.style.left = rect.left + rect.width / 2 + 'px';
+  box.style.top = rect.top + rect.height / 2 + 'px';
+  document.body.append(box);
+  for (let k = 0; k < n; k++) {
+    const d = document.createElement('i');
+    const a = (k / n) * Math.PI * 2 + Math.random() * 0.5;
+    const r = 26 + Math.random() * 22;
+    d.style.background = FX_COLORS[k % FX_COLORS.length];
+    box.append(d);
+    d.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(a) * r}px,${Math.sin(a) * r}px) scale(.2)`, opacity: 0 }],
+      { duration: 520 + Math.random() * 160, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' });
+  }
+  setTimeout(() => box.remove(), 760);
+}
+// พลุกระดาษฉลอง: วาดบน canvas ชั้นบนสุด (popover อยู่เหนือป๊อปอัป) · bursts = [{x, y, n, angle, spread, v, delay}]
+function confetti(bursts) {
+  if (!motionOK()) return;
+  const cv = document.createElement('canvas');
+  cv.className = 'confetti';
+  cv.setAttribute('aria-hidden', 'true');
+  const top = typeof cv.showPopover === 'function';
+  if (top) cv.setAttribute('popover', 'manual');
+  document.body.append(cv);
+  try { if (top) cv.showPopover(); } catch { /* วาดใต้ป๊อปอัปก็ยังเห็นรอบ ๆ */ }
+  const W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  const g = cv.getContext('2d');
+  if (!g) { cv.remove(); return; }
+  g.scale(dpr, dpr);
+  const ps = [];
+  const dense = Math.min(1, Math.max(0.55, W / 1000)); // จอเล็กใช้กระดาษน้อยลง ไม่บังข้อความ
+  for (const b of bursts) {
+    for (let k = 0; k < Math.round(b.n * dense); k++) {
+      const a = (b.angle + (Math.random() - 0.5) * b.spread) * Math.PI / 180;
+      const v = b.v * (0.5 + Math.random() * 0.65);
+      ps.push({ x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, w: 6 + Math.random() * 6, h: 9 + Math.random() * 8,
+        r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.32, t: Math.random() * 6.3, vt: 0.08 + Math.random() * 0.1,
+        c: FX_COLORS[(k * 7 + b.n) % FX_COLORS.length], round: Math.random() < 0.22, delay: b.delay || 0 });
+    }
+  }
+  const END = 3600;
+  const t0 = performance.now();
+  let last = t0, age = 0;
+  const frame = (now) => {
+    const dt = Math.min(34, now - last) / 16.67; // เครื่องช้า: ฟิสิกส์ไม่กระโดด แต่เวลารวมยังจบตามกำหนด
+    last = now;
+    age = now - t0;
+    g.clearRect(0, 0, W, H);
+    const fade = Math.max(0, Math.min(1, (END - age) / 700));
+    let alive = 0;
+    for (const p of ps) {
+      if (age < p.delay) { alive++; continue; }
+      const drag = Math.pow(0.982, dt);
+      p.vx *= drag;
+      p.vy = p.vy * drag + 0.3 * dt;
+      p.x += p.vx * dt + Math.sin(p.t) * 0.6;
+      p.y += p.vy * dt;
+      p.r += p.vr * dt;
+      p.t += p.vt * dt;
+      if (p.y > H + 40) continue;
+      alive++;
+      g.save();
+      g.globalAlpha = fade;
+      g.translate(p.x, p.y);
+      g.rotate(p.r);
+      g.scale(1, Math.cos(p.t));
+      g.fillStyle = p.c;
+      if (p.round) { g.beginPath(); g.arc(0, 0, p.w / 2, 0, 6.29); g.fill(); } else g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      g.restore();
+    }
+    if (alive && age < END) requestAnimationFrame(frame); else cv.remove();
+  };
+  requestAnimationFrame(frame);
+}
 
 // th-TH แสดงปี พ.ศ. อัตโนมัติ
 function fmtDate(s) {
@@ -1422,13 +1516,21 @@ function renderRequestForm(page) {
   page.insertAdjacentHTML('beforeend', `
     <form id="rf" class="wd" novalidate>
       <div class="page-head wd-head">
+        <span class="wd-aura" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="wd-art" aria-hidden="true">
+          <img class="wd-art-main" src="img/box.webp" alt="" width="120" height="120">
+          <img class="wd-art-f f1" src="img/capsule.webp" alt="" width="120" height="120">
+          <img class="wd-art-f f2" src="img/glove.webp" alt="" width="120" height="120">
+        </span>
         <div class="wd-head-row">
           <div class="wd-head-text">
             <p class="eyebrow">${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
             <h1 id="rf-title">เบิกพัสดุ</h1>
             <p class="lead" id="rf-lead">กด + หรือพิมพ์จำนวน กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+            <p class="wd-live" id="rf-live"></p>
           </div>
           <ol class="steps" id="rf-steps" aria-label="ขั้นตอนการเบิก">
+            <span class="steps-thumb" aria-hidden="true"></span>
             <li data-step="1"><b>1</b><span>เลือกพัสดุ</span></li>
             <li data-step="2"><b>2</b><span>กรอกชื่อ</span></li>
             <li data-step="3"><b>3</b><span>ส่งใบเบิก</span></li>
@@ -1461,7 +1563,6 @@ function renderRequestForm(page) {
       <div class="slip-scrim" data-slip-close hidden></div>
       <section class="pick-col" aria-labelledby="rf-pick-h">
         <h2 class="sr-only" id="rf-pick-h">เลือกพัสดุ</h2>
-        ${stockOutNotice()}
         <div class="pick-tools">
           <div class="v2-bar pick-bar">
             <div class="search">${ICON.search}<input type="search" id="rf-q" autocomplete="off" placeholder="ค้นหาชื่อหรือรหัส เช่น Foley, ถุงมือ, NSO-010"></div>
@@ -1525,10 +1626,35 @@ function renderRequestForm(page) {
     const named = !!(form.first_name?.value.trim() && form.last_name?.value.trim() && form.department?.value);
     const st = [picked ? 'done' : 'on', named ? 'done' : picked ? 'on' : '', picked && named ? 'on' : ''];
     $$('#rf-steps li').forEach((li, k) => {
+      const was = li.className;
       li.className = st[k];
       li.querySelector('b').innerHTML = st[k] === 'done' ? TOAST_IC.ok : String(k + 1);
       if (st[k] === 'on') li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+      if (st[k] === 'done' && was && was !== 'done' && motionOK()) li.classList.add('just-done');
     });
+    moveThumb();
+    // ครบทุกขั้น: ปุ่มยืนยันมีแสงวิ่งชวนกด
+    const ready = picked && named;
+    $('#rf-submit').classList.toggle('go', ready);
+    $('#rf-open').classList.toggle('go', picked);
+  }
+  // แถบสีของขั้นตอนปัจจุบันเลื่อนไปมาแบบของเหลว (แทนการสลับสีทันที)
+  function moveThumb() {
+    const box = $('#rf-steps');
+    if (!box) return;
+    const on = $('li.on', box);
+    const th = $('.steps-thumb', box);
+    if (!th) return;
+    box.classList.toggle('has-thumb', !!on);
+    if (!on) return;
+    th.style.width = on.offsetWidth + 'px';
+    th.style.transform = `translateX(${on.offsetLeft}px)`;
+    if (!box.classList.contains('thumb-ready')) requestAnimationFrame(() => box.classList.add('thumb-ready'));
+  }
+  if ('ResizeObserver' in window) {
+    const ro = new ResizeObserver(() => moveThumb());
+    ro.observe($('#rf-steps'));
+    rfObservers.push(ro);
   }
   form.addEventListener('input', drawSteps);
   form.addEventListener('change', drawSteps);
@@ -1554,7 +1680,7 @@ function renderRequestForm(page) {
     $('#rf-count').textContent = chosen.length ? `${chosen.length} รายการ · ${fmtNum(chosen.reduce((s, x) => s + x.q, 0))} ${units.length === 1 ? units[0] : 'หน่วย'}` : 'ยังไม่ได้เลือกพัสดุ';
     const money = round2(chosen.reduce((s, x) => s + x.q * (x.item.price || 0), 0));
     $('#rf-money').hidden = !money;
-    $('#rf-money').textContent = `ราคารวม ${fmtMoney(money)} บาท`;
+    rollNum($('#rf-money'), lastMoney, money, fmtMoney, (v) => `ราคารวม ${v} บาท`);
     $('#rf-detail').textContent = chosen.length ? chosen.map((x) => `${x.item.name} ${fmtNum(x.q)} ${x.item.unit}${hasPack(x.item) ? ` (${pcsText(x.item, x.q)})` : ''}`).join(', ') : 'เลือกพัสดุที่ต้องการเบิกจากรายการด้านบน';
     $('#rf-submit').textContent = matchMedia('(max-width: 600px)').matches ? 'ยืนยันใบเบิก' : 'ตรวจและยืนยันใบเบิก';
     $('#rf-thumbs').innerHTML = chosen.slice(0, 3).map((x) => `<img src="${itemArt(x.item)}" alt="" width="34" height="34">`).join('');
@@ -1570,8 +1696,13 @@ function renderRequestForm(page) {
             <button type="button" data-inc="${i.id}" aria-label="เพิ่ม ${esc(i.name)}" ${q >= MAX_QTY ? 'disabled' : ''}>${IC.plus}</button>
           </div></li>`).join('')}</ul>`
       : `<div class="slip-empty">${ICON.box}<span>ยังไม่ได้เลือกพัสดุ<br><small>แตะ "+ เพิ่มลงใบเบิก" ที่การ์ดพัสดุ</small></span></div>`;
-    if (chosen.length && money) $('#rf-slip').insertAdjacentHTML('beforeend', `<div class="slip-total"><span>ราคารวมทั้งหมด</span><b>${fmtMoney(money)} บาท</b></div>`);
+    if (chosen.length && money) {
+      $('#rf-slip').insertAdjacentHTML('beforeend', `<div class="slip-total"><span>ราคารวมทั้งหมด</span><b>${fmtMoney(money)} บาท</b></div>`);
+      rollNum($('#rf-slip .slip-total b'), lastMoney, money, fmtMoney, (v) => `${v} บาท`);
+    }
+    lastMoney = money;
   }
+  let lastMoney = 0;
 
   // ค้นหาแบบไม่สนตัวพิมพ์เล็ก/ใหญ่ ช่องว่าง และวงเล็บ: "airway100" เจอ "Airway 100mm"
   const norm = (v) => String(v).toLowerCase().replace(/[\s\-_.,()/*"]/g, '');
@@ -1609,6 +1740,8 @@ function renderRequestForm(page) {
     const pn = pickedN ? ` ${pickedN}` : '';
     if ($('#rf-picked-n').textContent !== pn) { $('#rf-picked-n').textContent = pn; bump($('#rf-picked-n')); }
     $('#rf-shown').textContent = `${fmtNum(items.length)} / ${fmtNum(all.length)} รายการ`;
+    const readyN = all.filter((i) => i.available_qty > 0).length;
+    $('#rf-live').innerHTML = `<i aria-hidden="true"></i>มีของพร้อมเบิก <b>${fmtNum(readyN)}</b> จาก ${fmtNum(all.length)} รายการ`;
 
     const groups = new Map();
     for (const i of items) {
@@ -1622,7 +1755,7 @@ function renderRequestForm(page) {
       const out = i.available_qty <= 0;
       return `<li class="pick ${out ? 'out' : ''} ${n ? 'selected' : ''}">
         <div class="card-top"><span class="code">${esc(i.code)}</span>${stockTag(i)}</div>
-        ${artImg(i, 'pick-art')}
+        ${artImg(i, 'pick-art')}${n ? `<b class="pick-q" aria-hidden="true">×${fmtNum(n)}</b>` : ''}
         <div class="pick-body">
           <div class="pick-name">${esc(i.name)}</div>
           <div class="pick-meta">${stockBadge(i)}${i.price > 0 ? `<span class="price">${fmtMoney(i.price)} บาท / ${esc(i.unit)}</span>` : ''}</div>
@@ -1687,28 +1820,74 @@ function renderRequestForm(page) {
     if (focus) [q(`data-${focus}`, zone), q('data-inc', zone), q('data-dec', zone), q('data-qty', zone)].find((el) => el && !el.disabled)?.focus({ preventScroll: true });
     if (!motionOK() || from === to) return;
     const li = (q('data-inc') || q('data-dec'))?.closest('.pick');
-    if (!from) { li?.classList.add('just-on'); if (!(rect && flyToCheckout(rect))) bump($('#rf-count')); }
+    if (!from) { li?.classList.add('just-on'); if (!(rect && flyToCheckout(rect, id))) bump($('#rf-count')); }
     else if (!to) { li?.classList.add('just-off'); bump($('#rf-count')); }
     else { q('data-qty')?.classList.add(to > from ? 'roll-up' : 'roll-down'); bump($('#rf-count')); }
   }
-  // จุดสีลอยโค้งจากปุ่ม "+ เลือก" เข้าแถบยืนยัน (เฉพาะการเลือกครั้งแรกของรายการนั้น)
-  function flyToCheckout(a) {
-    const to = $('#rf-count');
-    const bar = $('.checkout');
-    if (!to || !bar || !motionOK() || +getComputedStyle(bar).opacity < 0.5) return false;
-    const b = to.getBoundingClientRect();
+  // ภาพพัสดุลอยโค้งจากการ์ดเข้าใบเบิก (จอกว้าง: ลงแถวในใบเบิก · มือถือ: ลงแถบด้านล่าง) แล้วเด้งรับ
+  function flyToCheckout(a, id) {
+    if (!motionOK() || !a.width) return false;
+    const item = itemById(id);
+    const sheet = sheetMq.matches;
+    const inView = (el) => { const r = el?.getBoundingClientRect(); return r && r.width && r.top >= 0 && r.bottom <= innerHeight ? r : null; };
+    let row = sheet ? null : $(`#rf-slip [data-inc="${id}"]`)?.closest('li');
+    let land = row && inView(row);
+    if (!land) {
+      row = null;
+      const bar = $('.checkout');
+      if (sheet && (!bar || +getComputedStyle(bar).opacity < 0.5)) return false;
+      land = inView(sheet ? ($('#rf-thumbs img:last-child') || $('#rf-count')) : $('.slip-head')) || inView($('#rf-count'));
+      if (!land) return false;
+    }
+    const s0 = Math.min(a.width, 96), s1 = row ? 40 : 32;
     const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2;
-    const dx = b.left + 12 - x0, dy = b.top + b.height / 2 - y0;
+    const x1 = row ? land.left + 26 : land.left + land.width / 2, y1 = land.top + land.height / 2;
     const o = document.createElement('i');
     o.className = 'fly';
-    o.innerHTML = '<i></i>';
+    o.innerHTML = `<i><img src="${item ? itemArt(item) : 'img/box.webp'}" alt="" width="${s0}" height="${s0}"></i>`;
     o.style.left = x0 + 'px';
     o.style.top = y0 + 'px';
+    o.style.setProperty('--s', s0 + 'px');
     document.body.append(o);
-    o.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${dx}px)` }], { duration: 480, easing: 'cubic-bezier(.3,0,.6,1)', fill: 'forwards' });
-    o.firstChild.animate([{ transform: 'translateY(0) scale(1)' }, { transform: `translateY(${dy}px) scale(.5)`, opacity: 0.5 }],
-      { duration: 480, easing: 'cubic-bezier(.5,-0.6,.8,.6)', fill: 'forwards' }).finished.then(() => { o.remove(); bump($('#rf-count')); }, () => o.remove());
+    row?.classList.add('incoming');
+    const dur = 640;
+    o.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${x1 - x0}px)` }], { duration: dur, easing: 'cubic-bezier(.35,0,.55,1)', fill: 'forwards' });
+    o.firstChild.animate([
+      { transform: 'translateY(0) scale(1) rotate(0)', offset: 0 },
+      { transform: `translateY(${(y1 - y0) * 0.15 - 70}px) scale(${(s0 + s1) / 2 / s0}) rotate(-14deg)`, offset: 0.35 },
+      { transform: `translateY(${(y1 - y0) * 0.92}px) scale(${(s1 / s0) * 1.1}) rotate(0)`, opacity: 1, offset: 0.86 },
+      { transform: `translateY(${y1 - y0}px) scale(${s1 / s0}) rotate(0)`, opacity: 0, offset: 1 },
+    ], { duration: dur, easing: 'cubic-bezier(.45,0,.4,1)', fill: 'forwards' }).finished.then(() => {
+      o.remove();
+      if (row) { row.classList.remove('incoming'); row.classList.add('land'); }
+      sparkBurst({ left: x1 - 10, top: y1 - 10, width: 20, height: 20 }, 8);
+      bump($('#rf-count'));
+      bump($('#rf-thumbs'));
+    }, () => { o.remove(); row?.classList.remove('incoming'); });
     return true;
+  }
+  // การ์ดเอียงตามเมาส์ + แสงสะท้อน (เฉพาะเมาส์/ทัชแพด)
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    const list = $('#rf-list');
+    let tilt = null, tf = 0;
+    const reset = (c) => { if (c) { c.classList.remove('tilting'); c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); } };
+    list.addEventListener('pointermove', (e) => {
+      if (!motionOK()) return;
+      const card = e.target.closest('.pick');
+      if (tilt !== card) { reset(tilt); tilt = card; }
+      if (!card) return;
+      cancelAnimationFrame(tf);
+      tf = requestAnimationFrame(() => {
+        const r = card.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+        card.classList.add('tilting');
+        card.style.setProperty('--rx', ((0.5 - py) * 7).toFixed(2) + 'deg');
+        card.style.setProperty('--ry', ((px - 0.5) * 9).toFixed(2) + 'deg');
+        card.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+        card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+      });
+    });
+    list.addEventListener('pointerleave', () => { cancelAnimationFrame(tf); reset(tilt); tilt = null; });
   }
   $('#rf-list').addEventListener('click', (e) => {
     const ss = e.target.closest('[data-show-set]');
@@ -1718,8 +1897,10 @@ function renderRequestForm(page) {
     const dec = e.target.closest('[data-dec]');
     if (inc) {
       const it = itemById(inc.dataset.inc);
-      const rect = inc.classList.contains('add-btn') ? inc.getBoundingClientRect() : null;
-      const add = () => setQty(inc.dataset.inc, (state.picks[inc.dataset.inc] || 0) + 1, rect);
+      const first = inc.classList.contains('add-btn');
+      const btn = first ? inc.getBoundingClientRect() : null;
+      const rect = first ? ($('.pick-art img', inc.closest('.pick')) || inc).getBoundingClientRect() : null;
+      const add = () => { if (btn) sparkBurst(btn, 12); setQty(inc.dataset.inc, (state.picks[inc.dataset.inc] || 0) + 1, rect); };
       if (it && it.available_qty <= 0 && !state.picks[it.id]) askOutOfStock(it, add); else add();
     }
     if (dec) setQty(dec.dataset.dec, (state.picks[dec.dataset.dec] || 0) - 1);
@@ -1962,11 +2143,20 @@ function lineCard() {
 function showSuccess(id, { edited = false, merged = false } = {}) {
   if (merged) edited = true;
   const r = requestView(state.db.requests.find((x) => x.id === id));
+  // ภาพพัสดุในใบเบิกเด้งเข้ามาทีละชิ้น (สูงสุด 6 ชิ้น ที่เหลือรวมเป็น +n)
+  const MAXA = 6;
+  const arts = r.items.slice(0, r.items.length > MAXA ? MAXA - 1 : MAXA).map((l, k) =>
+    `<span class="ok-it" style="--i:${k}" title="${esc(l.name)} ×${fmtNum(l.qty)} ${esc(l.unit)}"><img src="${itemArt(itemById(l.item_id) || { name: l.name })}" alt="" width="56" height="56"><b>×${fmtNum(l.qty)}</b></span>`).join('')
+    + (r.items.length > MAXA ? `<span class="ok-it more" style="--i:${MAXA - 1}">+${fmtNum(r.items.length - MAXA + 1)}</span>` : '');
+  const qty = r.items.reduce((t, l) => t + l.qty, 0);
+  const roll = [...r.request_no].map((c, k) => `<span style="--i:${k}">${esc(c)}</span>`).join('');
   const body = openModal('', `
-    <div class="success">
-      <span class="done" aria-hidden="true"><svg class="check-anim" viewBox="0 0 76 76"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></span>
+    <div class="success fx">
+      <button type="button" class="done" id="ok-burst" aria-label="ฉลองอีกครั้ง"><span class="ok-rays" aria-hidden="true"></span><svg class="check-anim" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></button>
       <h2>${merged ? 'รวมใบเบิกเรียบร้อย' : edited ? 'แก้ไขใบเบิกเรียบร้อย' : 'เบิกพัสดุเรียบร้อย'}</h2>
-      <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id">${esc(r.request_no)}</b><span>${r.items.length} รายการ · ${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span></p>
+      <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id"><span class="sr-only">${esc(r.request_no)}</span><span class="doc-roll" aria-hidden="true">${roll}</span></b><span>${r.items.length} รายการ · ${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span></p>
+      <div class="ok-items" aria-label="พัสดุในใบเบิก">${arts}</div>
+      <p class="ok-sum"><span>รวม <b id="ok-qty">${motionOK() ? 0 : fmtNum(qty)}</b> หน่วย</span>${r.total > 0 ? `<span>ราคารวม <b id="ok-money">${fmtMoney(motionOK() ? 0 : r.total)}</b> บาท</span>` : ''}</p>
       <div class="permission">
         <span class="file-icon">PDF</span>
         <div>
@@ -1985,6 +2175,26 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
       </button>
       <a class="help-link" href="#/help?s=save" data-close-help>${ICON.book} อ่านวิธีบันทึกและพิมพ์แบบละเอียด</a>
     </div>`);
+  // ฉลอง: พลุกระดาษจากเครื่องหมายถูกและสองมุมล่าง + สั่นเบา ๆ · ตัวเลขนับขึ้น · แตะเครื่องหมายถูกเพื่อฉลองอีกครั้ง
+  const party = (big) => {
+    const c = $('#ok-burst', body)?.getBoundingClientRect();
+    if (!c) return;
+    const x = c.left + c.width / 2, y = c.top + c.height / 2, H = innerHeight, W = innerWidth;
+    confetti(big ? [
+      { x, y, n: 70, angle: -90, spread: 360, v: 11 },
+      { x: 0, y: H * 0.85, n: 70, angle: -62, spread: 34, v: 26, delay: 140 },
+      { x: W, y: H * 0.85, n: 70, angle: -118, spread: 34, v: 26, delay: 140 },
+    ] : [{ x, y, n: 60, angle: -90, spread: 360, v: 12 }]);
+    if (motionOK()) navigator.vibrate?.(big ? [16, 50, 24] : 14);
+  };
+  setTimeout(() => party(true), 320);
+  if (motionOK()) {
+    setTimeout(() => {
+      rollNum($('#ok-qty', body), 0, qty, (v) => fmtNum(Math.round(v)), undefined, 900);
+      if (r.total > 0) rollNum($('#ok-money', body), 0, r.total, fmtMoney, undefined, 1100);
+    }, 650);
+  }
+  $('#ok-burst', body).addEventListener('click', (e) => { bump(e.currentTarget); party(false); });
   let blob = null;
   const fileName = PdfDoc.fileName(r);
   // ต้องเรียกตรงจากการแตะของผู้ใช้ (ส่วนก่อน await แรก) เบราว์เซอร์จึงยอมเปิดหน้าต่างบันทึก/แชร์
