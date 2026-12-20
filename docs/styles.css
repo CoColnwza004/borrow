@@ -2031,6 +2031,14 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .pc-user input::placeholder { color: rgba(255,255,255,.55); }
 .pc-user input:focus { outline: none; }
 .pc-user:focus-within { box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.75); }
+/* กันกฎ input/input:focus ทั้งเว็บ (พื้นขาว ขอบ เงา) ทับช่องนี้ ซึ่งตัวอักษรเป็นสีขาว → พิมพ์แล้วมองไม่เห็น · รวมถึงตอนเบราว์เซอร์เติมชื่อให้อัตโนมัติ */
+.passcode .pc-user input, .passcode .pc-user input:focus, .passcode .pc-user input:hover {
+  background: transparent; background-color: transparent; border: 0; border-radius: 0; box-shadow: none; outline: none; color: #fff; caret-color: #fff; min-height: 0;
+}
+.passcode .pc-user input:-webkit-autofill, .passcode .pc-user input:-webkit-autofill:focus, .passcode .pc-user input:-webkit-autofill:hover {
+  -webkit-text-fill-color: #fff; caret-color: #fff; -webkit-box-shadow: 0 0 0 40px transparent inset; transition: background-color 99999s ease-out 0s;
+}
+.passcode .pc-user input:autofill { background: transparent; }
 #btn-admin .adm-long svg { width: 15px; height: 15px; fill: currentColor; vertical-align: -2px; margin-right: 4px; }
 
 /* ใครทำรายการ */
@@ -3931,40 +3939,62 @@ dialog.ask .wdc-note { font-size: 13.5px; color: var(--text-2); padding-top: 2px
 
 /* ============ หน้าแรก v3: ฮีโร่เต็มจอ + พื้นหลังออโรร่า ของลอยขึ้นตามการเลื่อน + ปุ่มเลื่อนลง ============ */
 .hx-sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.sk-a { position: absolute; border-radius: 50%; opacity: .62; translate: 0 calc(var(--sy, 0) * -0.06px); }
-.sk-a.a1 { width: 80vmax; height: 80vmax; left: -34vmax; top: -38vmax; background: radial-gradient(circle, #93bbff 0%, rgba(147, 187, 255, 0) 64%); }
-.sk-a.a2 { width: 66vmax; height: 66vmax; right: -30vmax; top: 18vh; background: radial-gradient(circle, #cfbdff 0%, rgba(207, 189, 255, 0) 64%); }
-.sk-a.a3 { width: 72vmax; height: 60vmax; left: -12vmax; bottom: -34vmax; background: radial-gradient(circle, #a3ead2 0%, rgba(163, 234, 210, 0) 64%); }
 .sk-float img {
   position: absolute; left: var(--x); top: var(--y); height: auto; opacity: .55; translate: -50% calc(var(--sy, 0) * var(--k) * -0.4px);
   filter: drop-shadow(0 14px 18px rgba(29, 102, 221, .18));
 }
 .sk-float img:nth-child(even) { opacity: .4; filter: blur(1.2px) drop-shadow(0 14px 18px rgba(29, 102, 221, .15)); }
-.sk-bub b {
-  position: absolute; left: var(--x); bottom: -60px; width: 22px; aspect-ratio: 1; border-radius: 50%; opacity: 0;
-  background: radial-gradient(circle at 32% 30%, rgba(255, 255, 255, .98), rgba(196, 220, 255, .45) 58%, rgba(196, 220, 255, .12));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .75), 0 6px 14px -8px rgba(29, 102, 221, .35);
-}
-.sk-bub b:nth-child(2) { width: 12px; } .sk-bub b:nth-child(3) { width: 30px; } .sk-bub b:nth-child(4) { width: 16px; } .sk-bub b:nth-child(5) { width: 26px; }
 @media (prefers-reduced-motion: no-preference) {
-  .sk-a.a1 { animation: sk-d1 24s ease-in-out infinite alternate; }
-  .sk-a.a2 { animation: sk-d2 28s ease-in-out infinite alternate; }
-  .sk-a.a3 { animation: sk-d3 32s ease-in-out infinite alternate; }
   .sk-float img { animation: sk-bob 7s ease-in-out infinite, sk-in 1.6s var(--ease-out) both; animation-delay: calc(var(--n) * -1.4s), calc(.3s + var(--n) * .15s); }
-  .sk-bub b { animation: sk-rise 17s linear infinite; animation-delay: calc(var(--n) * -3.4s - 1s); }
 }
-@media (prefers-reduced-motion: reduce) { .sk-bub { display: none; } }
-@keyframes sk-d1 { to { transform: translate(14vw, 10vh) scale(1.12); } }
-@keyframes sk-d2 { to { transform: translate(-12vw, 14vh) scale(.9); } }
-@keyframes sk-d3 { to { transform: translate(10vw, -12vh) scale(1.08); } }
 @keyframes sk-bob { 50% { transform: translateY(-14px) rotate(6deg); } }
 @keyframes sk-in { from { opacity: 0; } }
-@keyframes sk-rise {
-  0% { transform: translate(0, 0); opacity: 0; }
-  10% { opacity: .9; }
-  50% { transform: translate(16px, -58vh); }
-  88% { opacity: .7; }
-  100% { transform: translate(-8px, -118vh); opacity: 0; }
+
+
+/* ---- หน้าแรก v5: ฉากหลังสีไล่เฉดหลอมรวม (mesh) ฟ้า ม่วง มิ้นต์ ชมพู เคลื่อนช้า ๆ + ของ 3D ลอย ---- */
+.hx-sky > * { position: absolute; pointer-events: none; }
+.hx-sky > .sk-float { inset: 0; }
+/* หน้าแรกมีฉากหลังของตัวเอง: ซ่อนหยดสีและลายจุดของทั้งเว็บ */
+body.home-bg:has(.hx-sky)::before, body.home-bg:has(.hx-sky)::after { display: none; }
+.sky-base { inset: 0; background: linear-gradient(180deg, #f7f9ff 0%, #fcfbff 50%, #f6fcfa 100%); }
+.sky-halo { left: 50%; top: 12vh; width: min(1100px, 130vw); height: 58vh; translate: -50% 0; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .9), rgba(255, 255, 255, .5) 55%, rgba(255, 255, 255, 0)); }
+.sky-grain {
+  inset: 0; opacity: .06; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .25 0 0 0 0 .4 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.hx-sky .sk-float img { translate: calc(-50% + var(--mx, 0) * var(--k) * 18px) calc(var(--sy, 0) * var(--k) * -0.4px + var(--my, 0) * var(--k) * 12px); }
+
+/* สีไล่เฉดหลอมรวม หมุนเล็กน้อยตามการเลื่อน ขยับตามเมาส์บนคอม */
+.sky-mesh { inset: -15%; rotate: calc(var(--sy, 0) * .012deg); translate: calc(var(--mx, 0) * -24px) calc(var(--my, 0) * -16px); }
+.sky-mesh i { position: absolute; width: 72vmax; aspect-ratio: 1; border-radius: 50%; }
+.sky-mesh .m1 { left: -12%; top: -18%; background: radial-gradient(circle, rgba(140, 180, 255, .32), rgba(140, 180, 255, 0) 62%); }
+.sky-mesh .m2 { right: -16%; top: -10%; background: radial-gradient(circle, rgba(195, 170, 255, .28), rgba(195, 170, 255, 0) 62%); }
+.sky-mesh .m3 { left: -20%; bottom: -22%; background: radial-gradient(circle, rgba(130, 230, 210, .26), rgba(130, 230, 210, 0) 62%); }
+.sky-mesh .m4 { right: -18%; bottom: -16%; background: radial-gradient(circle, rgba(255, 185, 222, .24), rgba(255, 185, 222, 0) 62%); }
+.sky-mesh .m5 { left: 30%; top: 26%; width: 52vmax; background: radial-gradient(circle, rgba(165, 220, 255, .22), rgba(165, 220, 255, 0) 62%); }
+@media (prefers-reduced-motion: no-preference) {
+  .sky-mesh .m1 { animation: mesh-1 19s ease-in-out infinite alternate; }
+  .sky-mesh .m2 { animation: mesh-2 23s ease-in-out infinite alternate; }
+  .sky-mesh .m3 { animation: mesh-3 27s ease-in-out infinite alternate; }
+  .sky-mesh .m4 { animation: mesh-4 21s ease-in-out infinite alternate; }
+  .sky-mesh .m5 { animation: mesh-5 17s ease-in-out infinite alternate; }
+}
+@keyframes mesh-1 { to { transform: translate(22vw, 18vh) scale(1.15); } }
+@keyframes mesh-2 { to { transform: translate(-26vw, 22vh) scale(.88); } }
+@keyframes mesh-3 { to { transform: translate(24vw, -20vh) scale(1.2); } }
+@keyframes mesh-4 { to { transform: translate(-20vw, -26vh) scale(1.1); } }
+@keyframes mesh-5 { 50% { transform: translate(-18vw, 10vh) scale(1.25); } to { transform: translate(12vw, -12vh) scale(.9); } }
+
+body.home-bg:has(.hx-sky) .nav { background: none; }
+@media (max-width: 600px) {
+  .sky-mesh { inset: -10%; }
+  .sky-mesh i { width: 120vw; }
+  .sky-mesh .m1 { left: -40%; top: -6%; }
+  .sky-mesh .m2 { right: -46%; top: 14%; }
+  .sky-mesh .m3 { left: -44%; bottom: 4%; }
+  .sky-mesh .m4 { right: -40%; bottom: -8%; }
+  .sky-mesh .m5 { left: 0; top: 40%; width: 100vw; }
+  .hx-sky .sky-halo { width: 110vw; top: 24vh; height: 40vh; opacity: .75; }
 }
 
 /* ฮีโร่เต็มจอแรก */
