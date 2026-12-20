@@ -54,7 +54,11 @@ const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch { ret
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
 // เด้งเบา ๆ เมื่อค่าเปลี่ยน (เช่น จำนวนในแถบยืนยัน)
-const bump = (el) => { if (!el || !motionOK()) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); };
+// เล่นอนิเมชันเด้งซ้ำ: ทำในเฟรมถัดไป ตอนนั้นหน้าจัดเสร็จแล้ว (ถ้าอ่าน offsetWidth ทันทีหลังวาดรายการใหม่ ต้องจัดหน้าทั้งหน้าก่อน มือถือช้าลงมาก)
+const bump = (el) => {
+  if (!el || !motionOK()) return;
+  requestAnimationFrame(() => { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); });
+};
 // ตัวเลขไหลจากค่าเดิมไปค่าใหม่ (เช่น ราคารวม) · wrap ใส่ข้อความรอบตัวเลข
 function rollNum(el, from, to, fmt, wrap = (s) => s, dur = 520) {
   if (!el) return;
@@ -900,6 +904,36 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
   }, { passive: true });
 }
 
+// เลื่อนไปที่ el (ให้ขอบบนอยู่ต่ำกว่าขอบจอ offset px) แบบนุ่มนวล และเล็งเป้าใหม่ทุกเฟรมจนถึง
+// การ์ดพัสดุที่อยู่นอกจอยังไม่ถูกวาด (content-visibility) ความสูงเป็นค่าประมาณ พอเลื่อนผ่านแล้ววาดจริง ตำแหน่งปลายทางจะขยับ
+function scrollToSettled(el, offset) {
+  const dest = () => Math.round(el.getBoundingClientRect().top + scrollY - offset);
+  if (!motionOK()) {
+    scrollTo(0, dest());
+    requestAnimationFrame(() => scrollTo(0, dest())); // วาดการ์ดรอบปลายทางแล้ว เล็งซ้ำอีกครั้ง
+    return;
+  }
+  const from = scrollY;
+  const dur = Math.min(900, 380 + Math.abs(dest() - from) / 12);
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+  let stop = false;
+  const quit = () => { stop = true; };
+  const opts = { once: true, passive: true };
+  addEventListener('touchstart', quit, opts);
+  addEventListener('wheel', quit, opts);
+  const t0 = performance.now();
+  let settle = 2;
+  const tick = (now) => {
+    if (stop || !el.isConnected) return;
+    const t = Math.min(1, (now - t0) / dur);
+    scrollTo(0, from + (dest() - from) * ease(t));
+    if (t < 1 || (settle-- > 0)) { requestAnimationFrame(tick); return; }
+    removeEventListener('touchstart', quit, opts);
+    removeEventListener('wheel', quit, opts);
+  };
+  requestAnimationFrame(tick);
+}
+
 // ===================== Liquid motion =====================
 // แสงบนผิวกระจกวิ่งตามเมาส์ (การ์ด/ไทล์) · แถบเมนูทึบขึ้นเมื่อเลื่อนหน้า · ป๊อปอัปโตจากจุดที่กด
 if (motionOK() && matchMedia('(hover: hover) and (pointer: fine)').matches) {
@@ -1713,7 +1747,7 @@ function renderRequestForm(page) {
   form.note.addEventListener('blur', () => { if (!form.note.value.trim()) showNote(false); });
   const navH = () => $('#nav-bar').offsetHeight;
   const tools = $('.pick-tools');
-  let spy = null;
+  let spy = null, spyToken = 0;
   // เส้นใต้แถบค้นหาขึ้นเฉพาะตอนแถบติดอยู่ใต้เมนู
   if ('IntersectionObserver' in window) {
     const st = new IntersectionObserver(([e]) => tools.classList.toggle('stuck', !e.isIntersecting && e.boundingClientRect.top < navH()),
@@ -1748,20 +1782,25 @@ function renderRequestForm(page) {
     $('#rf-open').classList.toggle('go', picked);
   }
   // แถบสีของขั้นตอนปัจจุบันเลื่อนไปมาแบบของเหลว (แทนการสลับสีทันที)
-  function moveThumb() {
+  // วัดขนาดใหม่เฉพาะเมื่อขั้นตอนเปลี่ยน หรือกรอบเปลี่ยนขนาด (force) · ถ้าวัดทุกครั้งที่วาดรายการใหม่
+  // (พิมพ์ค้นหา/กด +) เบราว์เซอร์ต้องจัดหน้าการ์ดพัสดุทั้งหมดทันที มือถือช้าลง ~100 ms ต่อครั้ง
+  let thumbOn = null;
+  function moveThumb(force = false) {
     const box = $('#rf-steps');
     if (!box) return;
     const on = $('li.on', box);
     const th = $('.steps-thumb', box);
     if (!th) return;
     box.classList.toggle('has-thumb', !!on);
+    if (on === thumbOn && !force) return;
+    thumbOn = on;
     if (!on) return;
     th.style.width = on.offsetWidth + 'px';
     th.style.transform = `translateX(${on.offsetLeft}px)`;
     if (!box.classList.contains('thumb-ready')) requestAnimationFrame(() => box.classList.add('thumb-ready'));
   }
   if ('ResizeObserver' in window) {
-    const ro = new ResizeObserver(() => moveThumb());
+    const ro = new ResizeObserver(() => moveThumb(true));
     ro.observe($('#rf-steps'));
     rfObservers.push(ro);
   }
@@ -1905,13 +1944,16 @@ function renderRequestForm(page) {
     wasEmpty = !items.length;
     drawSummary();
     if (spy) { spy.disconnect(); rfObservers = rfObservers.filter((o) => o !== spy); spy = null; }
-    if (grouped && 'IntersectionObserver' in window) {
+    // ตัวติดตามหัวข้อ A–Z: วัดความสูงเมนูในเฟรมถัดไป (ตอนนี้เพิ่งเปลี่ยนรายการ ถ้าวัดทันทีต้องจัดหน้าทั้งหมดก่อน)
+    const token = ++spyToken;
+    if (grouped && 'IntersectionObserver' in window) requestAnimationFrame(() => {
+      if (token !== spyToken || !tools.isConnected) return;
       const top = navH() + tools.offsetHeight + 4;
       spy = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) markLetter(e.target.dataset.group); },
         { rootMargin: `-${top}px 0px -${Math.max(0, innerHeight - top - 2)}px 0px` });
       $$('#rf-list .pick-group').forEach((g) => spy.observe(g));
       rfObservers.push(spy);
-    }
+    });
     if (tick) { const t = tick; tick = null; afterChange(t); }
   }
   redrawPickList = drawList;
@@ -2042,7 +2084,7 @@ function renderRequestForm(page) {
     const g = b && $(`[data-group="${b.dataset.jump}"]`);
     if (!g) return;
     const offset = $('#nav-bar').offsetHeight + $('.pick-tools').offsetHeight + 8;
-    window.scrollTo({ top: g.getBoundingClientRect().top + window.scrollY - offset, behavior: 'smooth' });
+    scrollToSettled(g, offset);
     const L = $('.pick-letter', g);
     if (L && motionOK()) { L.classList.remove('hit'); void L.offsetWidth; L.classList.add('hit'); }
   });

@@ -3331,9 +3331,13 @@ dialog.sheet.grow[open] { animation: sheet-grow .46s cubic-bezier(.2, .9, .25, 1
 @keyframes step-pop { 40% { transform: scale(1.4) rotate(-8deg); } }
 
 /* การ์ดพัสดุ: เอียงตามเมาส์ + แสงสะท้อน, ภาพยกตัวเมื่อชี้, ขอบรุ้งหมุนเมื่อเลือกแล้ว, ป้ายจำนวน */
-#rf-list .pick { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0px)); }
+/* การ์ดปกติไม่มี transform 3 มิติ (ถ้ามี ทุกการ์ดกลายเป็นเลเยอร์ GPU แยก ~300 ชั้น มือถือเลื่อนหน้ากระตุก) ใส่เฉพาะตอนเมาส์ชี้/เอียง
+   การ์ดที่อยู่นอกจอไม่ต้องวาด (content-visibility) ความสูงจริง: มือถือ ~241–272px คอม ~265–297px */
+#rf-list .pick { content-visibility: auto; contain-intrinsic-size: auto 250px; overflow-clip-margin: 16px; }
+@media (min-width: 761px) { #rf-list .pick { contain-intrinsic-size: auto 275px; } }
 @media (hover: hover) {
-  #rf-list .pick:hover { --lift: -4px; transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0px)); }
+  #rf-list .pick:hover { --lift: -4px; transform: translateY(var(--lift)); }
+  #rf-list .pick.tilting { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0px)); }
   #rf-list .pick:hover .pick-art img { transform: translateY(-6px) scale(1.07) rotate(-5deg); }
 }
 #rf-list .pick.tilting { transition: transform .18s ease-out, box-shadow .3s;
@@ -4085,3 +4089,15 @@ body.home-bg:has(.hx-sky) .nav { background: none; }
   .hx-stats.stat-strip { margin-top: 8px; }
 }
 .home2 > .hx-search { margin: 16px auto 0; }
+
+/* ============ มือถือ / แท็บเล็ต (จอสัมผัส): ลดงานวาดเพื่อให้เลื่อนหน้าลื่น ============
+   วัดด้วยมือถือจำลอง CPU ช้า 4 เท่า: งานเหล่านี้ทำให้ทุกเฟรมต้องวาดเต็มจอซ้ำ (หน้าแรกตก ~50 fps)
+   - เม็ดละเอียดทั้งจอ (mix-blend-mode ต้องผสมกับทุกอย่างข้างใต้ทุกเฟรม) ความทึบแค่ 6% แทบมองไม่เห็นบนจอเล็ก
+   - หยดสีฉากหลังที่เคลื่อนช้า ๆ ตลอดเวลา (หยุดไว้ที่ตำแหน่งเดิม สีเหมือนเดิม)
+   - เนื้อหาปรากฏตอนเลื่อนถึงแบบ "เบลอ → ชัด" (คำนวณเบลอทั้งส่วนทุกเฟรม) เหลือแค่จางเข้า + ลอยขึ้น
+   คอมที่มีเมาส์ยังได้ครบทุกเอฟเฟกต์ */
+@media (hover: none) {
+  .sky-grain { display: none; }
+  .sky-mesh i, body::before, .wd-aura i { animation: none !important; }
+  .rv, .home2 .rv { filter: none; transition-property: opacity, transform; }
+}
