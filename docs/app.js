@@ -872,14 +872,16 @@ function updateBell() {
   b.hidden = !isAdmin() || !state.db;
   if (b.hidden) return;
   const { low, exp, temp } = alertsView();
-  const n = low.length + exp.length + temp.length;
+  // ตัวเลขบนกระดิ่งนับเฉพาะเรื่องด่วน (หมดอายุ/เหลือ ≤ 30 วัน และใบส่งของชั่วคราว) ของใกล้หมดดูในหน้างานวันนี้/พัสดุคงเหลือ
+  const urgent = exp.filter((x) => x.expired || x.days <= 30);
+  const n = urgent.length + temp.length;
   const badge = $('.bell-badge', b);
   badge.hidden = !n;
   badge.textContent = n > 99 ? '99+' : n;
-  b.classList.toggle('urgent', exp.some((x) => x.days <= 30));
-  b.setAttribute('aria-label', `การแจ้งเตือน: ใกล้หมดอายุ ${exp.length} ล็อต · ใกล้หมดสต็อก ${low.length} รายการ · ใบส่งของชั่วคราว ${temp.length} ใบ`);
+  b.classList.toggle('urgent', urgent.length > 0);
+  b.setAttribute('aria-label', `เรื่องด่วน ${n} เรื่อง: หมดอายุภายใน 30 วัน ${urgent.length} ล็อต · ใกล้หมดอายุทั้งหมด ${exp.length} ล็อต · ใกล้หมดสต็อก ${low.length} รายการ · ใบส่งของชั่วคราว ${temp.length} ใบ`);
   // ครั้งแรกที่เข้าโหมดเจ้าหน้าที่ในแท็บนี้ กระดิ่งสั่นให้เห็นว่ามีของใกล้หมดอายุ
-  if (exp.length && !ssGet('bell-rang')) {
+  if (urgent.length && !ssGet('bell-rang')) {
     ssSet('bell-rang', '1');
     if (motionOK()) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
   }
@@ -1161,6 +1163,7 @@ function renderHome(page) {
   const ready = items.filter((i) => i.available_qty > 0);
   const low = items.filter(isLow);
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' });
+  const mine = mineList().length;
   // กดตัวเลขเพื่อดูหน้าพัสดุคงเหลือ
   const stat = (v, l, q = '', warn = false) =>
     `<a href="#/items${q}" class="${warn ? 'warn' : ''}"><span class="v">${v}</span><span class="l">${l}</span></a>`;
@@ -1170,15 +1173,21 @@ function renderHome(page) {
       <h1>เบิกพัสดุ<br><span class="gradient-text">ง่าย ๆ ด้วยคลิกเดียว</span></h1>
       <p class="lead">เลือกพัสดุ กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
     </section>
-    ${helpNotice()}
-    <div class="choice-grid single">
+    <div class="choice-grid${mine ? '' : ' single'}">
       <a class="choice withdraw" href="#/request">
         <span class="choice-icon">${ICON.withdraw}</span>
         <h2>เบิกพัสดุ</h2>
         <p>เวชภัณฑ์และวัสดุสิ้นเปลือง เบิกไปใช้ในหน่วยงานได้ทันที</p>
         <span class="cta">เริ่มเบิกพัสดุ</span>
       </a>
+      ${mine ? `<a class="choice mine" href="#/mine">
+        <span class="choice-icon">${ICON.doc}</span>
+        <h2>ใบเบิกของฉัน</h2>
+        <p>ดูสถานะใบเบิก ${fmtNum(mine)} ใบที่ส่งจากเครื่องนี้ และเปิดตั๋วรับของ</p>
+        <span class="cta">ดูสถานะ</span>
+      </a>` : ''}
     </div>
+    ${helpNotice(true)}
     <div class="stat-strip">
       ${stat(fmtNum(items.length), 'รายการพัสดุ')}
       ${stat(fmtNum(ready.length), 'มีของพร้อมเบิก')}
@@ -2280,7 +2289,7 @@ function renderItems(page) {
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
       <div class="page-head"><h1>พัสดุคงเหลือ</h1><p class="lead">ยอดคงเหลือจาก Google Sheet อัปเดตให้อัตโนมัติ</p></div>
-      ${isAdmin() ? `<div class="head-actions"><button class="btn" id="btn-pack">${ICON.box} ขนาดบรรจุ${(() => { const n = state.db.items.filter(needsPack).length; return n ? ` <span class="seg-count warn">ยังขาด ${fmtNum(n)}</span>` : ''; })()}</button><button class="btn" id="btn-bulk">แก้ยอดคงเหลือ</button><button class="btn primary" id="btn-add">+ เพิ่มพัสดุ</button></div>` : ''}
+      ${isAdmin() ? `<div class="head-actions"><button class="btn" id="btn-pack">${ICON.box} ขนาดบรรจุ${(() => { const n = state.db.items.filter(needsPack).length; return n ? ` <span class="seg-count warn">ยังขาด ${fmtNum(n)}</span>` : ''; })()}</button><button class="btn" id="btn-bulk">แก้ยอดคงเหลือ</button><button class="btn" id="btn-add">+ เพิ่มพัสดุ</button><button class="btn primary" id="btn-recv">${ICON.truck} รับพัสดุเข้า</button></div>` : ''}
     </div>
     ${isAdmin() ? `<div id="items-value">${stockValueCard()}</div>` : stockOutNotice()}
     ${DEMO ? '' : `<div class="live" id="live"><span class="live-dot" aria-hidden="true"></span>
@@ -2353,6 +2362,7 @@ function renderItems(page) {
     filtered().map((i) => [i.code, i.name, i.category, i.unit, i.available_qty, i.min_qty, i.location, i.price || 0, packText(i)])));
   if (isAdmin()) {
     $('#btn-add').addEventListener('click', () => itemForm(null));
+    $('#btn-recv').addEventListener('click', () => receiveBatchForm(''));
     $('#btn-bulk').addEventListener('click', () => bulkStockForm());
     $('#btn-pack').addEventListener('click', () => packListForm());
   }
