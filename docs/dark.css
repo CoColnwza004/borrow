@@ -344,6 +344,9 @@
   }
   .hx-end-glow { background: radial-gradient(closest-side, rgba(20, 26, 39, 0.95), rgba(23, 41, 72, 0.55) 55%, rgba(23, 41, 72, 0)); }
   .sc-print.ok { color: rgb(200, 221, 209) !important; }
+  @media (min-width: 1000px) {
+    .wd > .slip > .checkout { box-shadow: 0 -12px 18px -14px rgba(0, 0, 0, 0.544); }
+  }
 }
 /* ---------- ธีมมืด: ค่าที่ปรับเองด้วยมือ (มาหลังส่วนอัตโนมัติ ชนะเสมอ) ---------- */
 @media screen and (prefers-color-scheme: dark) {
