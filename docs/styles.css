@@ -4247,3 +4247,18 @@ button.link.sc-more { background: none; border: 0; cursor: pointer; font: inheri
 .sc-kiosk { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--orange-soft); color: var(--orange); font-size: 13.5px; line-height: 1.5; }
 .sc-kiosk[hidden] { display: none; }
 .sc-kiosk code { font-size: 12px; }
+
+/* ============ ใบเบิกด้านขวา (คอม/จอเตี้ย เช่น MacBook): ปุ่มยืนยันต้องเห็นเสมอ ============
+   ใบเบิกยาวกว่าจอ (หลายรายการ / เจ้าหน้าที่มีช่องวันที่เบิก) → เลื่อนดูในกล่องใบเบิก ส่วนท้ายที่มีปุ่มยืนยันติดขอบล่างของกล่อง */
+@media (min-width: 1000px) {
+  .wd > .slip { --slip-px: 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 0; }
+  .wd > .slip > .checkout {
+    position: sticky; bottom: 0; z-index: 2;
+    margin-inline: calc(-1 * var(--slip-px)); padding: 14px var(--slip-px) 20px;
+    background: var(--surface); box-shadow: 0 -12px 18px -14px rgba(14, 34, 64, .28);
+  }
+}
+@media (min-width: 1000px) and (max-height: 860px) {
+  .wd > .slip { --slip-px: 20px; padding-bottom: 0; }
+  .wd > .slip > .checkout { padding: 10px var(--slip-px) 16px; }
+}
