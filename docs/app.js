@@ -1695,6 +1695,8 @@ function lineCard() {
 function showSuccess(id, { edited = false, merged = false } = {}) {
   if (merged) edited = true;
   const r = requestView(state.db.requests.find((x) => x.id === id));
+  // ใบที่ผู้เบิกเพิ่งส่งจากเครื่องนี้: มีตั๋ว QR และดูสถานะได้
+  const mine = !edited && r.token ? mineList().find((m) => m.request_no === r.request_no && m.token === r.token) : null;
   const body = openModal('', `
     <div class="success">
       <span class="done" aria-hidden="true"><svg class="check-anim" viewBox="0 0 76 76"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></span>
@@ -1707,6 +1709,7 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
           <p class="muted" id="pdf-sub"><span class="spinner" style="width:12px;height:12px"></span> กรุณารอสักครู่</p>
         </div>
       </div>
+      ${mine ? `<button type="button" class="btn lg ticket-btn" id="show-ticket">แสดงตั๋วรับของ (QR) <span>ยื่นให้เครื่องสแกนตอนมารับของ</span></button>` : ''}
       <div class="actions">
         <button class="btn lg" id="pdf-skip">ไม่ใช่ตอนนี้</button>
         ${canPrintDirect ? `<button class="btn lg" id="pdf-print">พิมพ์</button>` : ''}
@@ -1718,8 +1721,9 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
         <span class="save-alert-go">ดูวิธี ›</span>
       </button>
       <a class="help-link" href="#/help?s=save" data-close-help>${ICON.book} อ่านวิธีบันทึกและพิมพ์แบบละเอียด</a>
-      ${!edited && mineList().some((m) => m.request_no === r.request_no) ? `<a class="help-link" href="#/mine" data-go-mine>${ICON.clock} ดูสถานะใบเบิก (จัดของเสร็จหรือยัง)</a>` : ''}
+      ${mine ? `<a class="help-link" href="#/mine" data-go-mine>${ICON.clock} ดูสถานะใบเบิก (จัดของเสร็จหรือยัง)</a>` : ''}
     </div>`);
+  $('#show-ticket', body)?.addEventListener('click', safe(() => showTicket(mine)));
   $('[data-go-mine]', body)?.addEventListener('click', (e) => { e.preventDefault(); closeModal(); setTimeout(() => { location.hash = '#/mine'; }, 240); });
   let blob = null;
   const fileName = PdfDoc.fileName(r);
@@ -1808,6 +1812,34 @@ function donePopup({ title, tag, name, text = '', cls = '' }) {
   if (motionOK()) navigator.vibrate?.(30);
 }
 
+// ===================== ตั๋ว QR (ผู้เบิก): ยื่นให้เครื่องสแกนที่เคาน์เตอร์ห้องพัสดุ =====================
+// ใน QR มีแค่ เลขที่ใบเบิก.รหัสลับ (BorrowCore.ticketCode) · ไลบรารีสร้าง QR โหลดเมื่อเปิดตั๋วครั้งแรกเท่านั้น
+async function showTicket({ request_no, token }) {
+  const code = BorrowCore.ticketCode({ request_no, token });
+  if (!code) { toast('ใบเบิกนี้ไม่มีตั๋ว บอกเลขที่ใบเบิกกับเจ้าหน้าที่แทน', true); return; }
+  if (typeof qrcode === 'undefined') await loadScript('vendor/qrcode.js');
+  const q = qrcode(0, 'M');
+  q.addData(code);
+  q.make();
+  const d = document.createElement('dialog');
+  d.className = 'ticket';
+  d.setAttribute('aria-labelledby', 'ticket-no');
+  d.innerHTML = `
+    <p class="ticket-h">ตั๋วรับของ</p>
+    <img class="ticket-qr" src="${q.createDataURL(12, 4)}" alt="QR ตั๋วใบเบิก ${esc(request_no)}">
+    <b class="ticket-no" id="ticket-no">${esc(request_no)}</b>
+    <p class="ticket-t">ยื่นจอนี้ให้เครื่องสแกนที่เคาน์เตอร์ห้องพัสดุ</p>
+    <p class="ticket-s">เพิ่มความสว่างหน้าจอให้สุด · ถ้าสแกนไม่ติด บอกเลขที่ใบเบิกกับเจ้าหน้าที่</p>
+    <button type="button" class="btn lg" data-close>ปิด</button>`;
+  document.body.append(d);
+  let wake = null;
+  navigator.wakeLock?.request('screen').then((w) => { wake = w; }).catch(() => {});
+  const close = () => { wake?.release().catch(() => {}); d.close(); d.remove(); };
+  $('[data-close]', d).addEventListener('click', close);
+  d.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  d.showModal();
+}
+
 // ===================== ใบเบิกของฉัน (ผู้เบิก): สถานะใบเบิกที่ส่งจากเครื่องนี้ =====================
 // เครื่องจำ [{ request_no, token, at }] ไว้ 30 ใบล่าสุด · ใบเก่าที่ไม่มีรหัสลับจำนามสกุลแทน (last) แล้วถามด้วยเลขที่ + นามสกุล
 const MINE_KEY = 'my-requests';
@@ -1835,7 +1867,7 @@ async function fetchMine(list) {
   const by = Object.fromEntries([...rows, ...old].map((x) => [x.request_no, x]));
   return list.map((m) => by[m.request_no] || { request_no: m.request_no, stage: 'missing' });
 }
-function mineCard(x) {
+function mineCard(x, token = '') {
   if (x.stage === 'missing' || x.stage === 'merged') {
     return `<article class="card mine-card gone">
       <div class="mine-top"><b class="mine-no">${esc(x.request_no)}</b></div>
@@ -1849,7 +1881,7 @@ function mineCard(x) {
     <p class="muted small">${esc(x.department)} · ${fmtNum(x.item_count)} รายการ · ส่งเมื่อ ${esc(fmtDateTime(x.created_at))}</p>
     <ol class="mine-steps" aria-label="ขั้นของใบเบิก">${MINE_STEPS.map(([, label], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"${i === at ? ' aria-current="step"' : ''}><span>${label}</span></li>`).join('')}</ol>
     <p class="mine-note">${MINE_NOTE[x.stage] || ''}${x.stage_at && x.stage !== 'sent' ? ` <span class="muted small">· ${esc(fmtDateTime(x.stage_at))}</span>` : ''}</p>
-    <div class="mine-act" data-act="${esc(x.request_no)}"></div>
+    <div class="mine-act">${token && x.stage !== 'received' ? `<button type="button" class="btn${x.stage === 'ready' ? ' primary' : ''}" data-ticket="${esc(x.request_no)}">แสดงตั๋วรับของ (QR)</button>` : ''}</div>
   </article>`;
 }
 function renderMine(page) {
@@ -1882,7 +1914,8 @@ function renderMine(page) {
     try {
       const rows = await fetchMine(list);
       if (!listEl.isConnected) return;
-      listEl.innerHTML = rows.map(mineCard).join('');
+      const tokens = Object.fromEntries(list.map((m) => [m.request_no, m.token]));
+      listEl.innerHTML = rows.map((x) => mineCard(x, tokens[x.request_no])).join('');
       $('#mine-at').textContent = 'อัปเดตล่าสุด ' + new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
       document.dispatchEvent(new CustomEvent('mine-drawn', { detail: { rows, list } }));
     } catch (e) {
@@ -1894,6 +1927,8 @@ function renderMine(page) {
     }
   };
   listEl.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-ticket]');
+    if (t) { const m = mineList().find((x) => x.request_no === t.dataset.ticket); if (m) safe(showTicket)(m); return; }
     const b = e.target.closest('[data-forget]');
     if (!b) return;
     forgetMine(b.dataset.forget);

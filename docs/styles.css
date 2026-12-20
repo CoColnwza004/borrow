@@ -2271,3 +2271,20 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
   #print-root img { display: block; width: 210mm; height: auto; break-after: page; }
   #print-root img:last-child { break-after: auto; }
 }
+
+/* ตั๋ว QR: พื้นขาวเสมอ (แม้โหมดมืด) ให้เครื่องสแกนอ่านจอได้ง่าย */
+dialog.ticket {
+  width: min(420px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 22px 20px 18px; border: 0; border-radius: 28px;
+  background: #fff; color: #1d1d1f; text-align: center; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5);
+}
+dialog.ticket[open] { display: flex; flex-direction: column; align-items: center; gap: 6px; animation: hud-in .45s var(--spring); }
+dialog.ticket::backdrop { background: rgba(8, 12, 24, .55); }
+.ticket-h { font-size: 15px; font-weight: 700; color: #6e6e73; letter-spacing: .02em; }
+.ticket-qr { width: min(300px, 78vw); height: auto; image-rendering: pixelated; }
+.ticket-no { font-size: 34px; letter-spacing: .03em; line-height: 1.1; }
+.ticket-t { font-size: 17px; font-weight: 600; margin-top: 4px; }
+.ticket-s { font-size: 14px; color: #6e6e73; margin-bottom: 10px; }
+dialog.ticket .btn { min-width: 160px; }
+.ticket-btn { display: grid; gap: 2px; width: 100%; margin: 4px 0 10px; background: #1d1d1f; color: #fff; }
+.ticket-btn span { font-size: 13px; font-weight: 400; opacity: .8; }
+@media (prefers-color-scheme: dark) { .ticket-btn { background: #fff; color: #1d1d1f; } }
