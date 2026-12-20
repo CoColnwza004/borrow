@@ -6,7 +6,7 @@ const path = require('path');
 const qrcode = require('../docs/vendor/qrcode.js');
 
 // ลิงก์ที่ QR พาไป (ไม่พิมพ์เป็นตัวหนังสือบนเอกสาร)
-const SITE_URL = process.env.SITE_URL || 'https://pakkred-supply.cocolnwza004.workers.dev/';
+const SITE_URL = process.env.SITE_URL || 'https://pakkred-supply.pkkhossupply.workers.dev/#/';
 const HOSPITAL = 'โรงพยาบาลปากเกร็ด';
 const PHONE = '081-734-5983';
 const OUT = __dirname;
