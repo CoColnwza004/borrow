@@ -51,11 +51,11 @@ p { margin: 0; }
 .page:last-child { page-break-after: auto; }
 .mesh, .dots { position: absolute; inset: 0; pointer-events: none; }
 .mesh { background:
-  radial-gradient(60% 45% at 8% 4%, rgba(140,180,255,.55), transparent 70%),
-  radial-gradient(55% 40% at 96% 8%, rgba(165,185,255,.45), transparent 70%),
-  radial-gradient(60% 45% at 0% 96%, rgba(130,230,210,.45), transparent 70%),
-  radial-gradient(55% 45% at 100% 92%, rgba(150,205,255,.42), transparent 70%),
-  radial-gradient(50% 35% at 50% 45%, rgba(165,220,255,.30), transparent 70%); }
+  radial-gradient(60% 45% at 8% 4%, rgba(170,205,255,.40), transparent 70%),
+  radial-gradient(55% 40% at 96% 8%, rgba(190,228,255,.38), transparent 70%),
+  radial-gradient(60% 45% at 0% 96%, rgba(170,238,222,.36), transparent 70%),
+  radial-gradient(55% 45% at 100% 92%, rgba(185,225,255,.34), transparent 70%),
+  radial-gradient(50% 35% at 50% 45%, rgba(200,232,255,.24), transparent 70%); }
 .dots { background-image: radial-gradient(rgba(14,34,64,.10) 1.1px, transparent 1.3px); background-size: 7mm 7mm; background-position: 3.5mm 3.5mm;
   -webkit-mask-image: linear-gradient(#000, rgba(0,0,0,.25)); }
 .inner { position: relative; height: 100%; }
@@ -241,7 +241,7 @@ ${BASE_CSS}
 .ctop .num { width: 7mm; height: 7mm; font-size: 10.5pt; }
 .ctop small { font-size: 9pt; font-weight: 600; color: #1d66dd; background: rgba(29,102,221,.1); padding: .4mm 2.4mm; border-radius: 99mm; }
 .warn .ctop small { color: #b25000; background: rgba(255,149,0,.16); }
-.ctop small.print { color: #6b3fd4; background: rgba(120,80,230,.12); }
+.ctop small.print { color: #13806a; background: rgba(43,179,154,.14); }
 .ct h3 { margin-top: 2mm; font-size: 11.5pt; font-weight: 600; line-height: 1.3; }
 .ct p, .ct li { font-size: 9pt; line-height: 1.45; color: #4a5d78; }
 .ct p { margin-top: 1mm; }
