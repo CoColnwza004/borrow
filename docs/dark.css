@@ -24,23 +24,6 @@
       radial-gradient(130% 100% at 50% -25%, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 55%); }
   }
   .checkout { background: rgba(20, 26, 39, 0.76); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 0 0 1px rgba(0, 0, 0, 0.148), 0 2px 6px rgba(0, 0, 0, 0.13), 0 16px 40px -14px rgba(0, 0, 0, 0.49); }
-  .pdf-cont { color: rgb(213, 213, 213); }
-  .pdf-page { background: rgb(20, 26, 39); color: rgb(237, 237, 237); }
-  .pdf-head { border-bottom: 2px solid rgba(255, 255, 255, 0.28); }
-  .pdf-page th, .pdf-page td { border: 1px solid rgba(255, 255, 255, 0.28); color: rgb(237, 237, 237); }
-  .pdf-info th { background: rgb(25, 33, 48); }
-  .pdf-items th { background: rgb(25, 33, 48); }
-  .pdf-page tbody tr:last-child td { border-bottom: 1px solid rgba(255, 255, 255, 0.28); }
-  .pdf-page tfoot th, .pdf-page tfoot td { border: 1px solid rgba(255, 255, 255, 0.28); }
-  .pdf-total th { background: rgb(25, 33, 48); }
-  .pdf-foot { color: rgb(213, 213, 213); }
-  .pdf-report { background: rgb(20, 26, 39); color: rgb(237, 237, 237); }
-  .pdf-report th, .pdf-report td { border: 1px solid rgba(255, 255, 255, 0.28); color: rgb(237, 237, 237); }
-  .pdf-report td.muted { color: rgb(195, 195, 195); }
-  .pdf-report th { background: rgb(25, 33, 48); }
-  .pdf-report tbody tr:last-child td { border-bottom: 1px solid rgba(255, 255, 255, 0.28); }
-  .pdf-stat-s { color: rgb(213, 213, 213); }
-  .pdf-report .pdf-total th, .pdf-report .pdf-total td { background: rgb(25, 33, 48); }
   .nav::after { background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.2) 18%, rgba(255, 255, 255, 0.2) 82%, rgba(255, 255, 255, 0)); }
   .toast svg { color: rgb(138, 232, 161); }
   #rf-submit.busy::after { border: 2px solid rgba(255, 255, 255, 0.14); }
@@ -87,12 +70,6 @@
   .bd-list b.low { color: rgb(255, 233, 122); }
   .bd-empty { color: rgb(182, 182, 185); }
   .subtabs a.active { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.184), 0 0 0 .5px rgba(0, 0, 0, 0.112); }
-  .pdf-ledger { color: rgb(237, 237, 237); }
-  .pdf-ledger .lg-fill { border-bottom: 1px dotted rgba(255, 255, 255, 0.28); }
-  .pdf-ledger .lg-dots { color: rgb(237, 237, 237); }
-  .pdf-ledger .lg-period { color: rgb(237, 237, 237); }
-  .pdf-ledger .lg-table th, .pdf-ledger .lg-table td { border: 0.6px solid rgba(255, 255, 255, 0.28); color: rgb(237, 237, 237); }
-  .pdf-ledger .lg-table th { background: rgb(20, 26, 39); }
   .bd-tile.value .bd-value { color: rgb(138, 232, 161); }
   .ask-ic.warn { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 10px 22px -10px rgba(232,89,12,.7); }
   .pack-chip { background: rgb(58, 41, 18); color: rgb(223, 214, 203); }
@@ -102,7 +79,6 @@
   .pack-box legend { color: rgb(227, 219, 210); }
   .pack-auto { background: rgb(20, 26, 39); color: rgb(223, 214, 203); }
   .seg-count.warn { color: rgb(223, 214, 203); background: rgb(58, 41, 18); }
-  .pdf-pcs { color: rgb(219, 219, 219); }
   .rcv-check { border: 2px solid var(--separator-strong, rgba(255, 255, 255, 0.14)); }
   .rcv-check.on { border-color: rgba(255, 255, 255, 0.28); }
   .temp-dn-list li { background: var(--surface, rgb(20, 26, 39)); }

@@ -37,3 +37,8 @@ test('ธีมมืดไม่แตะ QR (ต้องพื้นขาว
   assert.ok(!/@media print/.test(css), 'ไม่มีกฎตอนพิมพ์');
   assert.ok(/@media screen and \(prefers-color-scheme: dark\)/.test(css), 'ทุกกฎอยู่ใต้โหมดมืดของหน้าจอ');
 });
+
+test('กระดาษใบเบิก/รายงาน (.pdf-*, .lg-*) ไม่ถูกแปลงเป็นโหมดมืด · พิมพ์และ PDF ต้องพื้นขาว', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'dark.css'), 'utf8');
+  assert.ok(!/\.pdf-|\.lg-/.test(css));
+});

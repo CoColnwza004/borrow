@@ -6991,6 +6991,13 @@ const findTicket = (doc) => requestsView().find((r) => String(r.request_no).toUp
 const SCAN_PRINT_KEY = 'scan-print';
 const scanPrintOn = () => canPrintDirect && lsGet(SCAN_PRINT_KEY) !== '0';
 const scanPrinted = {};
+// เปิดจากทางลัด --kiosk-printing (URL ลงท้าย ?station=1) = Chrome โปรไฟล์ของเครื่องพิมพ์ จำไว้ในโปรไฟล์นั้น
+// เว็บรู้ไม่ได้ว่า Chrome เปิดด้วย --kiosk-printing หรือไม่ จึงใช้เครื่องหมายนี้แทน เพื่อเตือนเมื่อเปิดจาก Chrome ปกติ
+const SCAN_KIOSK_KEY = 'scan-kiosk';
+function scanKiosk() {
+  if (/[?&]station=1\b/.test(location.hash)) lsSet(SCAN_KIOSK_KEY, '1');
+  return lsGet(SCAN_KIOSK_KEY) === '1';
+}
 function scanPrintNote(kind, html) {
   const el = $('#sc-print');
   if (!el) return;
@@ -7054,7 +7061,8 @@ function renderScan(page) {
           <h1>จ่อ QR บนตั๋วที่กล้อง</h1>
           <p>${canPrintDirect ? 'ระบบเปิดใบเบิกและพิมพ์ออกเครื่องพิมพ์ทันที ไม่ต้องกดอะไร' : 'ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน'}</p>
         </div>
-        ${canPrintDirect ? `<label class="check sc-autoprint"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>` : ''}
+        ${canPrintDirect ? `<label class="check sc-autoprint"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>
+        <p class="sc-kiosk" id="sc-kiosk"${scanPrintOn() && !scanKiosk() ? '' : ' hidden'}><b>ยังมีหน้าต่าง Print ให้กดทุกครั้ง?</b> Chrome ปกติจะถามก่อนพิมพ์เสมอ ให้ปิดหน้านี้แล้วเปิดจากไอคอน <b>สแกนตั๋ว-พิมพ์ใบเบิก</b> บนหน้าจอ (ทางลัด Chrome <code>--kiosk-printing</code> ที่ลงท้ายด้วย <code>#/scan?station=1</code>)</p>` : ''}
         <div class="sc-result" id="sc-result" aria-live="polite"></div>
         <form class="sc-manual" id="sc-manual" autocomplete="off">
           <label for="sc-doc">ไม่มี QR? พิมพ์เลขที่ใบเบิก</label>
@@ -7078,7 +7086,11 @@ function renderScan(page) {
     else $('.sc').requestFullscreen?.().catch(() => {});
   });
   $('#sc-dev').addEventListener('change', (e) => { lsSet('scan-cam', e.target.value); startCam(); });
-  $('#sc-print-on')?.addEventListener('change', (e) => { lsSet(SCAN_PRINT_KEY, e.target.checked ? '1' : '0'); scanIdle(); });
+  $('#sc-print-on')?.addEventListener('change', (e) => {
+    lsSet(SCAN_PRINT_KEY, e.target.checked ? '1' : '0');
+    $('#sc-kiosk').hidden = !e.target.checked || scanKiosk();
+    scanIdle();
+  });
   $('#sc-manual').addEventListener('submit', (e) => {
     e.preventDefault();
     primeSound();
