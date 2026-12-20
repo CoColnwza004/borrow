@@ -52,9 +52,9 @@ p { margin: 0; }
 .mesh, .dots { position: absolute; inset: 0; pointer-events: none; }
 .mesh { background:
   radial-gradient(60% 45% at 8% 4%, rgba(140,180,255,.55), transparent 70%),
-  radial-gradient(55% 40% at 96% 8%, rgba(195,170,255,.45), transparent 70%),
+  radial-gradient(55% 40% at 96% 8%, rgba(165,185,255,.45), transparent 70%),
   radial-gradient(60% 45% at 0% 96%, rgba(130,230,210,.45), transparent 70%),
-  radial-gradient(55% 45% at 100% 92%, rgba(255,185,222,.42), transparent 70%),
+  radial-gradient(55% 45% at 100% 92%, rgba(150,205,255,.42), transparent 70%),
   radial-gradient(50% 35% at 50% 45%, rgba(165,220,255,.30), transparent 70%); }
 .dots { background-image: radial-gradient(rgba(14,34,64,.10) 1.1px, transparent 1.3px); background-size: 7mm 7mm; background-position: 3.5mm 3.5mm;
   -webkit-mask-image: linear-gradient(#000, rgba(0,0,0,.25)); }
