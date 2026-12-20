@@ -221,6 +221,14 @@ const store = {
       throw e;
     }
   },
+  // ถามข้อมูลแบบอ่านอย่างเดียว ไม่เปลี่ยน state.db (หน้าใบเบิกของฉัน: myRequests)
+  async query(action, payload) {
+    if (DEMO) {
+      if (!demoDb) await this.load();
+      return structuredClone(BorrowCore[action](demoDb, payload, new Date()));
+    }
+    return (await remote(action, payload)).result;
+  },
   async run(action, payload) {
     // บัญชีเจ้าหน้าที่: ไม่ได้อยู่ในชีต ข้อมูลพัสดุไม่เปลี่ยน
     const staff = BorrowCore.STAFF_ACTIONS.includes(action);
@@ -800,6 +808,7 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
 const ROUTES = {
   home: { title: 'หน้าแรก', render: renderHome },
   request: { title: 'เบิกพัสดุ', render: renderRequestForm },
+  mine: { title: 'ใบเบิกของฉัน', render: renderMine },
   items: { title: 'พัสดุคงเหลือ', render: renderItems },
   requests: { title: 'ประวัติเบิก', render: renderRequests, admin: true, group: 'history' },
   dashboard: { title: 'ภาพรวม', render: renderDashboard, admin: true, group: 'dashboard' },
@@ -822,7 +831,7 @@ const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 function renderNav() {
   // เมนูเจ้าหน้าที่จัดกลุ่ม: ประวัติ (ใบเบิก + สต็อก) · ตั้งค่า (รายการตัวเลือก + Google Sheet) มีแท็บย่อยในหน้า · บริษัทเป็นเมนูหลัก
-  const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['help', 'วิธีใช้งาน']];
+  const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['mine', 'ใบเบิกของฉัน'], ['items', 'พัสดุคงเหลือ'], ['help', 'วิธีใช้งาน']];
   const staff = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['dashboard', 'ภาพรวม', 'dashboard'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['suppliers', 'บริษัท'], ['settings', 'ตั้งค่า', 'settings']];
   const cur = currentRoute();
   const group = ROUTES[cur].group;
@@ -1010,9 +1019,13 @@ const SUBTABS = {
   settings: [['settings', 'รายการตัวเลือก'], ['sheet', 'Google Sheet']],
   reports: [['reports', 'รายงาน'], ['budget', 'งบประมาณแผนก']],
 };
+// ตัวจับเวลาของหน้าที่เปิดอยู่ (เช่น หน้าใบเบิกของฉันดึงสถานะใหม่ทุก 1 นาที) ล้างทุกครั้งที่เปลี่ยนหน้า
+let pageTimer = null;
 function render(enter = false) {
   const key = currentRoute();
   if (key !== 'board') leaveBoard();
+  clearInterval(pageTimer);
+  pageTimer = null;
   document.title = `${TEST_SITE ? '[ทดสอบ] ' : ''}${ROUTES[key].title} · ระบบเบิกพัสดุ`;
   renderNav();
   const page = $('#page');
@@ -1523,6 +1536,9 @@ function renderRequestForm(page) {
       lsSet('last-first', data.first_name);
       lsSet('last-last', data.last_name);
       lsSet('last-dept', data.department);
+      // ใบเบิกของฉัน: จำใบนี้ไว้ในเครื่อง (เจ้าหน้าที่ที่เบิกแทนผู้อื่นไม่ต้องจำ)
+      const sent = state.db.requests.find((x) => x.id === id);
+      if (sent && !isAdmin()) rememberMine({ request_no: sent.request_no, token: sent.token || '' });
       state.picks = {};
       lastSnapshot = JSON.stringify(state.db);
       form.note.value = '';
@@ -1700,7 +1716,9 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
         <span class="save-alert-go">ดูวิธี ›</span>
       </button>
       <a class="help-link" href="#/help?s=save" data-close-help>${ICON.book} อ่านวิธีบันทึกและพิมพ์แบบละเอียด</a>
+      ${!edited && mineList().some((m) => m.request_no === r.request_no) ? `<a class="help-link" href="#/mine" data-go-mine>${ICON.clock} ดูสถานะใบเบิก (จัดของเสร็จหรือยัง)</a>` : ''}
     </div>`);
+  $('[data-go-mine]', body)?.addEventListener('click', (e) => { e.preventDefault(); closeModal(); setTimeout(() => { location.hash = '#/mine'; }, 240); });
   let blob = null;
   const fileName = PdfDoc.fileName(r);
   // ต้องเรียกตรงจากการแตะของผู้ใช้ (ส่วนก่อน await แรก) เบราว์เซอร์จึงยอมเปิดหน้าต่างบันทึก/แชร์
@@ -1785,6 +1803,117 @@ function donePopup({ title, tag, name, text = '', cls = '' }) {
   $('.saved-ok', el).focus({ preventScroll: true });
   raiseHud(el);
   if (motionOK()) navigator.vibrate?.(30);
+}
+
+// ===================== ใบเบิกของฉัน (ผู้เบิก): สถานะใบเบิกที่ส่งจากเครื่องนี้ =====================
+// เครื่องจำ [{ request_no, token, at }] ไว้ 30 ใบล่าสุด · ใบเก่าที่ไม่มีรหัสลับจำนามสกุลแทน (last) แล้วถามด้วยเลขที่ + นามสกุล
+const MINE_KEY = 'my-requests';
+function mineList() { try { return JSON.parse(lsGet(MINE_KEY) || '[]').filter((m) => m && m.request_no); } catch { return []; } }
+function rememberMine(m) {
+  const list = [{ ...m, at: new Date().toISOString() }, ...mineList().filter((x) => x.request_no !== m.request_no)].slice(0, 30);
+  lsSet(MINE_KEY, JSON.stringify(list));
+}
+function forgetMine(no) { lsSet(MINE_KEY, JSON.stringify(mineList().filter((x) => x.request_no !== no))); }
+// ขั้นที่แสดงเป็นแถบ (ห้องพัสดุได้รับใบแล้ว = ยังอยู่ขั้นแรก)
+const MINE_STEPS = [['sent', 'ส่งแล้ว'], ['preparing', 'กำลังจัด'], ['ready', 'พร้อมรับ'], ['arrived', 'มาถึงห้องพัสดุ'], ['received', 'รับของแล้ว']];
+const MINE_NOTE = {
+  sent: 'ห้องพัสดุยังไม่เริ่มจัดของ',
+  printed: 'ห้องพัสดุได้รับใบเบิกแล้ว รอจัดของ',
+  preparing: 'เจ้าหน้าที่กำลังจัดของให้',
+  ready: 'พร้อมรับ มารับของได้เลย',
+  arrived: 'มาถึงห้องพัสดุแล้ว รอรับของที่เคาน์เตอร์',
+  received: 'รับของเรียบร้อยแล้ว',
+};
+async function fetchMine(list) {
+  const keyed = list.filter((m) => m.token);
+  const rows = keyed.length ? await store.query('myRequests', { keys: keyed.map((m) => ({ request_no: m.request_no, token: m.token })) }) : [];
+  const old = await Promise.all(list.filter((m) => !m.token && m.last)
+    .map((m) => store.query('myRequests', { lookup: { request_no: m.request_no, last_name: m.last } }).then((x) => x[0])));
+  const by = Object.fromEntries([...rows, ...old].map((x) => [x.request_no, x]));
+  return list.map((m) => by[m.request_no] || { request_no: m.request_no, stage: 'missing' });
+}
+function mineCard(x) {
+  if (x.stage === 'missing' || x.stage === 'merged') {
+    return `<article class="card mine-card gone">
+      <div class="mine-top"><b class="mine-no">${esc(x.request_no)}</b></div>
+      <p class="mine-note">${x.stage === 'merged' ? `ถูกรวมเข้าใบเบิก <b>${esc(x.merged_into)}</b> แล้ว` : 'ไม่พบใบเบิกนี้ (อาจถูกลบ หรือเก่ากว่า 30 วัน)'}</p>
+      <div class="mine-act"><button type="button" class="btn sm plain" data-forget="${esc(x.request_no)}">ลบออกจากเครื่องนี้</button></div>
+    </article>`;
+  }
+  const at = { sent: 0, printed: 0, preparing: 1, ready: 2, arrived: 3, received: 4 }[x.stage] ?? 0;
+  return `<article class="card mine-card stage-${esc(x.stage)}">
+    <div class="mine-top"><b class="mine-no">${esc(x.request_no)}</b><span class="pill mine-pill">${esc(x.stage_label)}</span></div>
+    <p class="muted small">${esc(x.department)} · ${fmtNum(x.item_count)} รายการ · ส่งเมื่อ ${esc(fmtDateTime(x.created_at))}</p>
+    <ol class="mine-steps" aria-label="ขั้นของใบเบิก">${MINE_STEPS.map(([, label], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"${i === at ? ' aria-current="step"' : ''}><span>${label}</span></li>`).join('')}</ol>
+    <p class="mine-note">${MINE_NOTE[x.stage] || ''}${x.stage_at && x.stage !== 'sent' ? ` <span class="muted small">· ${esc(fmtDateTime(x.stage_at))}</span>` : ''}</p>
+    <div class="mine-act" data-act="${esc(x.request_no)}"></div>
+  </article>`;
+}
+function renderMine(page) {
+  page.insertAdjacentHTML('beforeend', `
+    <div class="page-head"><h1>ใบเบิกของฉัน</h1><p class="lead">สถานะใบเบิกที่ส่งจากเครื่องนี้ (30 วันล่าสุด) · อัปเดตเองทุก 1 นาที</p></div>
+    <div class="mine-bar"><span class="muted small" id="mine-at"></span><button type="button" class="btn sm" id="mine-refresh">รีเฟรช</button></div>
+    <div class="mine-list" id="mine-list"><p class="muted"><span class="spinner"></span> กำลังโหลดสถานะ…</p></div>
+    <section class="card mine-find">
+      <h2>เปลี่ยนเครื่อง หรือไม่เห็นใบเบิก?</h2>
+      <p class="muted small">ค้นด้วยเลขที่ใบเบิก (เช่น WD69-012) และนามสกุลของผู้เบิก แล้วเครื่องนี้จะจำใบนั้นไว้</p>
+      <form id="mine-form" class="mine-form" autocomplete="off">
+        <label>เลขที่ใบเบิก<input name="no" required placeholder="WD69-012" autocapitalize="characters"></label>
+        <label>นามสกุล<input name="last" required placeholder="เช่น ใจดี"></label>
+        <button class="btn primary">ค้นหา</button>
+      </form>
+    </section>`);
+  const listEl = $('#mine-list');
+  let busy = false;
+  const draw = async ({ quiet = false } = {}) => {
+    if (busy) return;
+    const list = mineList();
+    if (!list.length) {
+      listEl.innerHTML = `<div class="empty"><span class="empty-ic">${ICON.doc}</span><p class="empty-t">ยังไม่มีใบเบิกในเครื่องนี้</p>
+        <p class="empty-h">ส่งใบเบิกจากเครื่องนี้ แล้วสถานะจะขึ้นที่นี่ หรือค้นด้วยเลขที่ใบเบิกด้านล่าง</p>
+        <div class="empty-act"><a class="btn primary" href="#/request">เบิกพัสดุ</a></div></div>`;
+      $('#mine-at').textContent = '';
+      return;
+    }
+    busy = true;
+    try {
+      const rows = await fetchMine(list);
+      if (!listEl.isConnected) return;
+      listEl.innerHTML = rows.map(mineCard).join('');
+      $('#mine-at').textContent = 'อัปเดตล่าสุด ' + new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      document.dispatchEvent(new CustomEvent('mine-drawn', { detail: { rows, list } }));
+    } catch (e) {
+      if (!listEl.isConnected) return;
+      const old = /ไม่รู้จักคำสั่ง/.test(e.message);
+      if (!quiet || old) listEl.innerHTML = `<div class="banner warn">${old ? 'ระบบยังไม่รองรับการดูสถานะใบเบิก — แจ้งเจ้าหน้าที่พัสดุให้อัปเดต Apps Script (วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version)' : 'ดึงสถานะไม่สำเร็จ: ' + esc(e.message)}</div>`;
+    } finally {
+      busy = false;
+    }
+  };
+  listEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-forget]');
+    if (!b) return;
+    forgetMine(b.dataset.forget);
+    draw();
+  });
+  $('#mine-refresh').addEventListener('click', () => draw());
+  $('#mine-form').addEventListener('submit', safe(async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const no = f.no.value.replace(/\s+/g, '').toUpperCase();
+    const last = f.last.value.trim().replace(/\s+/g, ' ');
+    const [x] = await store.query('myRequests', { lookup: { request_no: no, last_name: last } });
+    if (!x || x.stage === 'missing' || x.stage === 'merged') {
+      toast(x?.stage === 'merged' ? `ใบเบิกนี้ถูกรวมเข้าใบ ${x.merged_into} แล้ว` : 'ไม่พบใบเบิกนี้ ตรวจเลขที่และนามสกุลอีกครั้ง (เฉพาะใบใน 30 วันล่าสุด)', true);
+      return;
+    }
+    rememberMine(x.token ? { request_no: x.request_no, token: x.token } : { request_no: x.request_no, token: '', last });
+    f.reset();
+    toast(`เพิ่มใบเบิก ${x.request_no} แล้ว`);
+    draw();
+  }));
+  draw();
+  pageTimer = setInterval(() => { if (document.visibilityState === 'visible') draw({ quiet: true }); }, 60e3);
 }
 
 async function downloadPdf(r, btn) {

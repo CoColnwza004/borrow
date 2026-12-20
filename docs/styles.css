@@ -2221,3 +2221,33 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 /* ลบบริษัท */
 .del-opts { display: flex; flex-direction: column; gap: 8px; text-align: left; margin-top: 4px; }
 .del-opts select { margin-left: 26px; width: calc(100% - 26px); }
+
+/* ===================== ใบเบิกของฉัน (#/mine) ===================== */
+.mine-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.mine-list { display: grid; gap: 14px; margin-bottom: 24px; }
+.mine-card { padding: 18px 20px; }
+.mine-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mine-no { font-size: 22px; letter-spacing: .01em; }
+.mine-pill { background: var(--accent-soft); color: var(--accent); }
+.mine-card.stage-ready .mine-pill, .mine-card.stage-received .mine-pill { background: var(--green-soft); color: var(--green); }
+.mine-card.stage-arrived .mine-pill { background: var(--orange-soft); color: var(--orange); }
+.mine-card.stage-ready { box-shadow: var(--shadow), inset 0 0 0 2px var(--green); }
+.mine-card.gone { opacity: .8; }
+.mine-steps { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 14px 0 8px; padding: 0; }
+.mine-steps li { position: relative; padding-top: 14px; font-size: 12px; line-height: 1.3; color: var(--text-3); text-align: center; }
+.mine-steps li::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 6px; border-radius: 3px; background: var(--fill-strong); }
+.mine-steps li.done::before { background: var(--accent); }
+.mine-steps li.done { color: var(--text-2); }
+.mine-steps li.now::before { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.mine-steps li.now { color: var(--text); font-weight: 600; }
+.mine-card.stage-ready .mine-steps li.now::before, .mine-card.stage-received .mine-steps li.now::before,
+.mine-card.stage-ready .mine-steps li.done::before, .mine-card.stage-received .mine-steps li.done::before { background: var(--green); }
+.mine-note { margin: 6px 0 0; font-weight: 600; }
+.mine-card.stage-ready .mine-note { color: var(--green); }
+.mine-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.mine-act:empty { display: none; }
+.mine-find { padding: 20px; }
+.mine-find h2 { font-size: 19px; margin: 0 0 4px; }
+.mine-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-top: 12px; }
+.mine-form label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+@media (max-width: 600px) { .mine-form { grid-template-columns: 1fr; } }
