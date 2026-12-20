@@ -1540,17 +1540,33 @@ function renderRequestForm(page) {
       <aside class="group slip">
         <div class="slip-head">
           <span class="slip-ic" aria-hidden="true">${ICON.withdraw}</span>
-          <div><h2>ใบเบิกพัสดุ</h2><p class="slip-sub">ข้อมูลผู้เบิก</p></div>
+          <div><h2>ใบเบิกพัสดุ</h2><p class="slip-sub">ฉบับร่าง · ${esc(new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }))}</p></div>
+          <span class="slip-n" id="rf-slip-n" hidden></span>
           <button type="button" class="slip-close" data-slip-close aria-label="ปิดใบเบิก">×</button>
         </div>
         <div class="slip-items" id="rf-slip" aria-live="polite"></div>
-        <div class="fields">
-          ${nameFields(lsGet('last-first') || splitName(lsGet('last-name'))[0], lsGet('last-first') ? lsGet('last-last') : splitName(lsGet('last-name'))[1],
-            null, lsGet('last-dept'))}
-          <label class="field full" id="rf-note">หมายเหตุ <span class="hint">(ไม่บังคับ)</span>
-            <input name="note" placeholder="เช่น ใช้ทดแทนชั่วคราวระหว่างรอของ"></label>
-          ${isAdmin() ? `<label class="field full rf-date">วันที่เบิก <span class="hint">(เจ้าหน้าที่ · ลงใบเบิกย้อนหลังได้)</span>${dateInput('date', backDate || today())}
-            <span class="hint warn-t" id="rf-back" hidden>ลงย้อนหลัง: ใบนี้นับในรายงาน/งบของวันที่นี้ · เลขที่ใบเบิกตามปีของวันที่นี้ · ไม่แจ้งเตือน LINE</span></label>` : ''}
+        <div class="slip-tear" aria-hidden="true"><i></i></div>
+        <div class="who">
+          <div class="who-card" id="rf-who" aria-hidden="true">
+            <span class="who-av" id="rf-av">${ICON.user}</span>
+            <span class="who-tx"><small>ผู้รับพัสดุ</small><b id="rf-who-n"></b><span id="rf-who-d"></span></span>
+            <span class="who-ok">${TOAST_IC.ok}</span>
+          </div>
+          <div class="fields who-fields">
+            <label class="field">ชื่อจริง <span class="req">*</span>
+              <input name="first_name" required autocomplete="given-name" lang="th" data-thai placeholder="เช่น สมชาย" value="${esc(lsGet('last-first') || splitName(lsGet('last-name'))[0])}"></label>
+            <label class="field">นามสกุล <span class="req">*</span>
+              <input name="last_name" required autocomplete="family-name" lang="th" data-thai placeholder="เช่น ใจดี" value="${esc(lsGet('last-first') ? lsGet('last-last') : splitName(lsGet('last-name'))[1])}"></label>
+            <p class="who-hint full"><span aria-hidden="true">ก</span>ชื่อจริง-นามสกุลจริง <b>ภาษาไทยเท่านั้น</b> · ไม่ใช้ชื่อเล่น</p>
+            <label class="field full">แผนก <span class="req">*</span>
+              <select name="department" required>${deptOptions(lsGet('last-dept'))}</select></label>
+            <p class="head-auto full" id="rf-head">${headNote(lsGet('last-dept'))}</p>
+            <button type="button" class="note-add full" id="rf-note-add">${IC.plus}เพิ่มหมายเหตุ <span>(ไม่บังคับ)</span></button>
+            <label class="field full" id="rf-note" hidden>หมายเหตุ <span class="hint">(ไม่บังคับ)</span>
+              <input name="note" placeholder="เช่น ใช้ทดแทนชั่วคราวระหว่างรอของ"></label>
+            ${isAdmin() ? `<label class="field full rf-date">วันที่เบิก <span class="hint">(เจ้าหน้าที่ · ลงใบเบิกย้อนหลังได้)</span>${dateInput('date', backDate || today())}
+              <span class="hint warn-t" id="rf-back" hidden>ลงย้อนหลัง: ใบนี้นับในรายงาน/งบของวันที่นี้ · เลขที่ใบเบิกตามปีของวันที่นี้ · ไม่แจ้งเตือน LINE</span></label>` : ''}
+          </div>
         </div>
         <div class="checkout">
           <span class="sum-thumbs" id="rf-thumbs" aria-hidden="true"></span>
@@ -1602,6 +1618,28 @@ function renderRequestForm(page) {
   if (backDate) setTimeout(() => form.date?.focus(), 300);
   // เปลี่ยนแผนก → แสดงชื่อหัวหน้าแผนกนั้น (ระบบใส่ให้ตอนบันทึก)
   form.department.addEventListener('change', () => { $('#rf-head').innerHTML = headNote(form.department.value); });
+  // บัตรผู้รับพัสดุ: อักษรแรกของชื่อบนวงกลมสีของแผนก อัปเดตตามที่พิมพ์
+  function drawWho() {
+    const f = form.first_name.value.trim(), l = form.last_name.value.trim(), d = form.department.value;
+    const card = $('#rf-who');
+    const ch = f.replace(/^[เแโใไ]/, '').charAt(0);
+    const av = $('#rf-av');
+    if (av.dataset.ch !== ch) { av.dataset.ch = ch; av.innerHTML = ch ? esc(ch) : ICON.user; bump(av); }
+    av.style.setProperty('--dc', d ? deptColor(d) : '');
+    $('#rf-who-n').textContent = f || l ? `${f} ${l}`.trim() : 'ยังไม่ได้กรอกชื่อ';
+    $('#rf-who-d').textContent = d ? deptFull(d) : 'เลือกแผนกด้านล่าง';
+    const done = !!(f && l && d && !thaiProblem(f) && !thaiProblem(l));
+    if (done && !card.classList.contains('done')) bump($('.who-ok', card));
+    card.classList.toggle('done', done);
+    card.classList.toggle('blank', !f && !l);
+  }
+  form.addEventListener('input', drawWho);
+  form.addEventListener('change', drawWho);
+  drawWho();
+  const noteBox = $('#rf-note'), noteAdd = $('#rf-note-add');
+  const showNote = (on) => { noteBox.hidden = !on; noteAdd.hidden = on; };
+  noteAdd.addEventListener('click', () => { showNote(true); form.note.focus(); });
+  form.note.addEventListener('blur', () => { if (!form.note.value.trim()) showNote(false); });
   const navH = () => $('#nav-bar').offsetHeight;
   const tools = $('.pick-tools');
   let spy = null;
@@ -1683,19 +1721,23 @@ function renderRequestForm(page) {
     rollNum($('#rf-money'), lastMoney, money, fmtMoney, (v) => `ราคารวม ${v} บาท`);
     $('#rf-detail').textContent = chosen.length ? chosen.map((x) => `${x.item.name} ${fmtNum(x.q)} ${x.item.unit}${hasPack(x.item) ? ` (${pcsText(x.item, x.q)})` : ''}`).join(', ') : 'เลือกพัสดุที่ต้องการเบิกจากรายการด้านบน';
     $('#rf-submit').textContent = matchMedia('(max-width: 600px)').matches ? 'ยืนยันใบเบิก' : 'ตรวจและยืนยันใบเบิก';
+    const sn = $('#rf-slip-n');
+    const snt = chosen.length ? `${fmtNum(chosen.length)} รายการ` : '';
+    if (sn.textContent !== snt) { sn.textContent = snt; sn.hidden = !snt; bump(sn); }
     $('#rf-thumbs').innerHTML = chosen.slice(0, 3).map((x) => `<img src="${itemArt(x.item)}" alt="" width="34" height="34">`).join('');
     form.classList.toggle('has-picks', chosen.length > 0);
     drawSteps();
     // ใบเบิกด้านขวา (จอกว้าง): รายการที่เลือกพร้อมปุ่มปรับจำนวน
     $('#rf-slip').innerHTML = chosen.length
       ? `<ul class="slip-list">${chosen.map(({ item: i, q }) => `<li>
+          <span class="slip-art" aria-hidden="true"><img src="${itemArt(i)}" alt="" width="36" height="36"></span>
           <div class="slip-name"><span>${esc(i.name)}</span><small>${esc(i.code)} · ${esc(i.unit)}${hasPack(i) ? ` · <b class="pcs">${fmtNum(q)} ${esc(i.unit)} = ${esc(pcsText(i, q))}</b>` : ''}${i.price > 0 ? ` · ${fmtMoney(i.price)} × ${fmtNum(q)} = <b>${fmtMoney(i.price * q)}</b> บาท` : ''}${q > i.available_qty ? ` · ${shortNote(BorrowCore.shortOf(i.available_qty, q), i.unit)}` : ''}</small></div>
           <div class="mini-step">
             <button type="button" data-dec="${i.id}" aria-label="${q === 1 ? 'นำออก' : 'ลด'} ${esc(i.name)}">${q === 1 ? IC.trash : IC.minus}</button>
             <b>${fmtNum(q)}</b>
             <button type="button" data-inc="${i.id}" aria-label="เพิ่ม ${esc(i.name)}" ${q >= MAX_QTY ? 'disabled' : ''}>${IC.plus}</button>
           </div></li>`).join('')}</ul>`
-      : `<div class="slip-empty">${ICON.box}<span>ยังไม่ได้เลือกพัสดุ<br><small>แตะ "+ เพิ่มลงใบเบิก" ที่การ์ดพัสดุ</small></span></div>`;
+      : `<div class="slip-empty"><img src="img/box.webp" alt="" width="64" height="64"><span><b>ใบเบิกยังว่างอยู่</b><small>แตะ "+ เพิ่มลงใบเบิก" ที่การ์ดพัสดุ</small></span></div>`;
     if (chosen.length && money) {
       $('#rf-slip').insertAdjacentHTML('beforeend', `<div class="slip-total"><span>ราคารวมทั้งหมด</span><b>${fmtMoney(money)} บาท</b></div>`);
       rollNum($('#rf-slip .slip-total b'), lastMoney, money, fmtMoney, (v) => `${v} บาท`);
@@ -1839,9 +1881,10 @@ function renderRequestForm(page) {
       land = inView(sheet ? ($('#rf-thumbs img:last-child') || $('#rf-count')) : $('.slip-head')) || inView($('#rf-count'));
       if (!land) return false;
     }
-    const s0 = Math.min(a.width, 96), s1 = row ? 40 : 32;
+    const s0 = Math.min(a.width, 96), s1 = row ? 34 : 32;
     const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2;
-    const x1 = row ? land.left + 26 : land.left + land.width / 2, y1 = land.top + land.height / 2;
+    const art = row && $('.slip-art', row)?.getBoundingClientRect();
+    const x1 = art ? art.left + art.width / 2 : land.left + land.width / 2, y1 = art ? art.top + art.height / 2 : land.top + land.height / 2;
     const o = document.createElement('i');
     o.className = 'fly';
     o.innerHTML = `<i><img src="${item ? itemArt(item) : 'img/box.webp'}" alt="" width="${s0}" height="${s0}"></i>`;
@@ -1989,6 +2032,7 @@ function renderRequestForm(page) {
       setSheet(false);
       lastSnapshot = JSON.stringify(state.db);
       form.note.value = '';
+      showNote(false);
       if (form.date) { form.date.value = thDate(today()); drawBack(); }
       $('#rf-q').value = '';
       drawList();
@@ -2017,29 +2061,41 @@ function confirmWithdraw(data, items, onOk) {
   const lines = items.map(({ item_id, qty }) => {
     const i = itemById(item_id);
     const short = BorrowCore.shortOf(i.available_qty, qty);
-    return { name: i.name, code: i.code, unit: i.unit, qty, price: i.price || 0, short, value: round2(qty * (i.price || 0)), neg: qty > i.available_qty, pcs: pcsText(i, qty) };
+    return { name: i.name, code: i.code, unit: i.unit, qty, price: i.price || 0, short, value: round2(qty * (i.price || 0)), neg: qty > i.available_qty, pcs: pcsText(i, qty), art: itemArt(i) };
   });
   const total = round2(lines.reduce((s, l) => s + l.value, 0));
   const qty = lines.reduce((s, l) => s + l.qty, 0);
+  const ch = data.first_name.replace(/^[เแโใไ]/, '').charAt(0);
+  const when = data.date ? thDate(data.date) : new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+  // ป๊อปอัปยืนยันแบบใบเสร็จ: บัตรผู้รับ · รายการพร้อมภาพพัสดุ · รอยปรุ · ยอดรวมนับขึ้น
   confirmBox({
     title: 'ยืนยันการเบิกพัสดุ?',
     tone: 'primary',
-    icon: ICON.withdraw,
-    cls: 'wd-confirm',
+    icon: '<img src="img/clipboard.webp" alt="" width="96" height="96">',
+    cls: 'wd-confirm wdc',
     cancel: 'กลับไปแก้ไข',
     ok: 'ยืนยันเบิก',
-    html: `<p class="wd-who"><b>${esc(data.borrower_name.trim())}</b> · ${esc(deptFull(data.department))}${data.head_name ? `<br><span class="muted small">หัวหน้าแผนก (ผู้เบิกในใบเบิก): ${esc(data.head_name)}</span>` : ''}</p>
-      ${data.date ? `<p class="hint warn-t">${ICON.clock} ลงใบเบิกย้อนหลัง วันที่ <b>${thDate(data.date)}</b> · นับในรายงานของวันที่นี้</p>` : ''}
-      <div class="wd-lines"><table>
-        <thead><tr><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">รวม (บาท)</th></tr></thead>
-        <tbody>${lines.map((l) => `<tr><td>${esc(l.name)}<div class="muted small">${esc(l.code)}${l.price ? ` · ${fmtMoney(l.price)} บาท / ${esc(l.unit)}` : ''}${l.neg ? ` · ${shortNote(l.short, l.unit)}` : ''}</div></td>
-          <td class="num">${fmtNum(l.qty)} ${esc(l.unit)}${l.pcs ? `<div class="pcs-tag">= ${esc(l.pcs)}</div>` : ''}</td><td class="num">${l.price ? fmtMoney(l.value) : '-'}</td></tr>`).join('')}</tbody>
-      </table></div>
-      <div class="wd-total"><span>${fmtNum(lines.length)} รายการ · ${fmtNum(qty)} หน่วย</span><span>ราคารวม <b>${fmtMoney(total)}</b> บาท</span></div>
-      ${data.note ? `<p class="muted small">หมายเหตุ: ${esc(data.note)}</p>` : ''}
+    html: `<p class="wdc-sub">ตรวจรายการอีกครั้งก่อนส่ง · ${esc(when)}</p>
+      <div class="wdc-ticket">
+        <div class="wdc-who"><span class="who-av" style="--dc:${deptColor(data.department)}">${esc(ch)}</span>
+          <span class="who-tx"><small>ผู้รับพัสดุ</small><b>${esc(data.borrower_name.trim())}</b><span>${esc(deptFull(data.department))}</span></span></div>
+        ${data.head_name ? `<p class="wdc-head">ผู้เบิกในใบเบิก (หัวหน้าแผนก) <b>${esc(data.head_name)}</b></p>` : ''}
+        ${data.date ? `<p class="hint warn-t">${ICON.clock} ลงใบเบิกย้อนหลัง วันที่ <b>${thDate(data.date)}</b> · นับในรายงานของวันที่นี้</p>` : ''}
+        <ul class="wdc-lines">${lines.map((l, k) => `<li style="--i:${k}">
+          <span class="slip-art" aria-hidden="true"><img src="${l.art}" alt="" width="36" height="36"></span>
+          <span class="wdc-n"><b>${esc(l.name)}</b><small>${esc(l.code)}${l.price ? ` · ${fmtMoney(l.price)} บาท / ${esc(l.unit)}` : ''}${l.neg ? ` · ${shortNote(l.short, l.unit)}` : ''}</small>${l.pcs ? `<small class="pcs-tag">= ${esc(l.pcs)}</small>` : ''}</span>
+          <span class="wdc-q"><b>×${fmtNum(l.qty)}</b><small>${esc(l.unit)}</small></span>
+          ${total ? `<span class="wdc-v">${l.price ? fmtMoney(l.value) : '-'}</span>` : ''}</li>`).join('')}</ul>
+        <div class="slip-tear" aria-hidden="true"><i></i></div>
+        <div class="wdc-total"><span><b class="wdc-cnt">${fmtNum(lines.length)}</b> รายการ · ${fmtNum(qty)} หน่วย</span>${total ? `<span class="wdc-money">ราคารวม <b id="wdc-money">${fmtMoney(motionOK() ? 0 : total)}</b> บาท</span>` : ''}</div>
+        ${data.note ? `<p class="wdc-note">หมายเหตุ: ${esc(data.note)}</p>` : ''}
+      </div>
       ${lines.some((l) => l.neg) && (CONTACT_PHONE || CONTACT_LINE) ? `<div class="out-notice compact"><div class="out-notice-txt"><b>มีรายการที่ของไม่พอ / หมด</b><span>กรุณาติดต่อสอบถามเจ้าหน้าที่พัสดุก่อนเบิก</span></div>${contactButtons()}</div>` : ''}`,
     onOk,
   });
+  const d = $('dialog.wdc');
+  $('[data-c="ok"]', d)?.classList.add('go');
+  if (total && motionOK()) setTimeout(() => rollNum($('#wdc-money', d), 0, total, fmtMoney, undefined, 800), 380);
 }
 
 // ===================== Google Sheet (เจ้าหน้าที่) =====================

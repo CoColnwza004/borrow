@@ -3446,3 +3446,117 @@ canvas.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; max-wi
 @keyframes char-in { from { opacity: 0; transform: translateY(65%) rotateX(-85deg); filter: blur(4px); } }
 @keyframes it-pop { from { opacity: 0; transform: translateY(16px) scale(.4) rotate(-12deg); } }
 @media (max-width: 600px) { .ok-it { width: 52px; height: 52px; border-radius: 16px; } .ok-it img { width: 42px; height: 42px; } }
+
+/* =====================================================================
+   ใบเบิกแบบใหม่ (แผงขวา / แผ่นเลื่อนขึ้นบนมือถือ) + ป๊อปอัปยืนยันแบบใบเสร็จ
+   ===================================================================== */
+.wd > .slip { overflow-x: clip; }
+.slip-n { margin-left: auto; padding: 4px 11px; border-radius: 980px; font-size: 13px; font-weight: 600; white-space: nowrap;
+  color: #164fae; background: #e4effd; box-shadow: inset 0 0 0 1px rgba(29, 102, 221, .12); }
+.slip-n[hidden] { display: none; }
+.slip-n + .slip-close { margin-left: 8px; }
+/* ว่าง: ภาพกล่อง 3 มิติลอยในกรอบประ */
+.slip-empty { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 18px; border: 1.5px dashed rgba(29, 102, 221, .25);
+  background: rgba(238, 245, 255, .55); color: var(--text-2); font-size: 14px; line-height: 1.4; }
+.slip-empty img { width: 56px; height: 56px; flex: none; filter: drop-shadow(0 10px 12px rgba(29, 102, 221, .22)); }
+.slip-empty b { display: block; font-size: 15px; font-weight: 600; color: var(--text); }
+.slip-empty small { font-size: 13px; color: var(--text-3); }
+@media (prefers-reduced-motion: no-preference) { .slip-empty img { animation: bob 5s ease-in-out infinite; } }
+/* แถวรายการมีภาพพัสดุ */
+.slip-art { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center;
+  background: linear-gradient(160deg, #f6f9ff, #e3edfb); box-shadow: inset 0 1px 0 #fff, 0 6px 12px -10px rgba(14, 34, 64, .5); }
+.slip-art img { width: 34px; height: 34px; object-fit: contain; }
+/* รอยปรุแบบใบเสร็จ คั่นรายการกับข้อมูลผู้รับ */
+.slip-tear { position: relative; flex: none; height: 2px; margin: 2px -24px;
+  background: repeating-linear-gradient(90deg, rgba(14, 34, 64, .16) 0 8px, transparent 8px 15px); }
+.slip-tear::before, .slip-tear::after { content: ''; position: absolute; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%;
+  background: #e8f0fb; box-shadow: inset 0 2px 5px rgba(14, 34, 64, .14); }
+.slip-tear::before { left: -11px; }
+.slip-tear::after { right: -11px; }
+@media (max-width: 999px) { .wd > .slip .slip-tear { margin: 2px -18px; } }
+/* บัตรผู้รับพัสดุ */
+.who { display: flex; flex-direction: column; gap: 14px; }
+.who-card, .wdc-who { display: flex; align-items: center; gap: 12px; text-align: left; }
+.who-card { position: relative; padding: 12px 14px; border-radius: 18px; transition: box-shadow .35s;
+  background: linear-gradient(135deg, rgba(255, 255, 255, .95), rgba(233, 242, 255, .8));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .95), 0 12px 26px -20px rgba(14, 34, 64, .55); }
+.who-card.done { box-shadow: inset 0 0 0 1.5px rgba(42, 157, 108, .4), 0 12px 26px -18px rgba(42, 157, 108, .5); }
+.who-av { --dc: #9fb8dc; width: 46px; height: 46px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  font-family: var(--font-display); font-size: 21px; font-weight: 600; line-height: 1;
+  background: var(--dc); background-image: linear-gradient(rgba(255, 255, 255, .3), rgba(255, 255, 255, 0) 60%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), inset 0 -2px 6px rgba(0, 0, 0, .14), 0 8px 16px -8px rgba(14, 34, 64, .55);
+  transition: background-color .45s; }
+.who-av svg { width: 24px; height: 24px; fill: currentColor; }
+.who-tx { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.who-tx small { font-size: 12px; color: var(--text-3); }
+.who-tx b { font-size: 16px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who-tx > span { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who-card.blank .who-tx b { color: var(--text-3); font-weight: 500; }
+.who-ok { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; color: rgba(14, 34, 64, .2);
+  background: rgba(14, 34, 64, .06); transition: background .35s, color .35s, box-shadow .35s; }
+.who-ok svg { width: 16px; height: 16px; fill: currentColor; }
+.who-card.done .who-ok { color: #fff; background: #2a9d6c; box-shadow: 0 6px 12px -6px rgba(42, 157, 108, .85); }
+.slip .who-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.slip .who-fields .field { font-size: 13.5px; }
+.who-hint { margin: -4px 0 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; line-height: 1.4; color: #8a4b00; }
+.who-hint > span { width: 20px; height: 20px; flex: none; border-radius: 6px; display: grid; place-items: center; font-family: var(--font-display);
+  font-size: 13px; font-weight: 600; color: #8a4b00; background: #fff1d6; }
+.who-hint b { font-weight: 600; }
+.slip .head-auto { margin: -2px 0 0; padding: 10px 12px; border-radius: 14px; font-size: 13.5px; background: rgba(228, 239, 253, .75);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .8); }
+.note-add { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--accent); }
+.note-add svg { width: 17px; height: 17px; fill: currentColor; }
+.note-add span { font-weight: 400; color: var(--text-3); }
+.note-add[hidden] { display: none; }
+#rf-note:not([hidden]) { animation: fade-up .35s var(--ease-out); }
+@media (max-width: 380px) { .slip .who-fields { grid-template-columns: 1fr; } }
+
+/* ป๊อปอัปยืนยันการเบิก: หัวสีออโรรา + ภาพคลิปบอร์ด 3 มิติ, ใบเสร็จมีบัตรผู้รับ รายการพร้อมภาพ รอยปรุ ยอดรวม */
+dialog.ask.wdc { width: min(520px, calc(100% - 24px)); padding: 22px 22px 20px; isolation: isolate; overflow: hidden; }
+dialog.ask.wdc[open] { display: flex; }
+dialog.ask.wdc::before { content: ''; position: absolute; inset: 0 0 auto; height: 150px; z-index: -1; pointer-events: none;
+  background: radial-gradient(60% 120% at 20% 0%, rgba(185, 211, 251, .85), transparent 70%), radial-gradient(50% 110% at 85% 10%, rgba(195, 236, 223, .8), transparent 70%),
+    radial-gradient(40% 90% at 55% 0%, rgba(220, 211, 251, .7), transparent 70%); }
+dialog.ask.wdc .ask-ic { width: 92px; height: 92px; margin: -6px 0 0; border-radius: 0; background: none; box-shadow: none; }
+dialog.ask.wdc .ask-ic img { width: 92px; height: 92px; object-fit: contain; filter: drop-shadow(0 16px 18px rgba(29, 102, 221, .25)); }
+dialog.ask.wdc h3 { font-size: 22px; }
+dialog.ask.wdc .wdc-sub { margin-top: -6px; font-size: 14px; color: var(--text-3); }
+.wdc-ticket { width: 100%; margin-top: 8px; padding: 14px 16px 12px; border-radius: 20px; text-align: left; display: flex; flex-direction: column; gap: 10px;
+  background: rgba(255, 255, 255, .9); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .95), 0 16px 34px -24px rgba(14, 34, 64, .6); }
+.wdc-ticket .slip-tear { margin: 2px -16px; }
+.wdc-ticket .slip-tear::before, .wdc-ticket .slip-tear::after { background: #eef2f8; }
+dialog.ask .wdc-head { margin: -2px 0 0; padding: 8px 12px; border-radius: 12px; font-size: 13px; color: var(--text-2); background: rgba(228, 239, 253, .7); }
+dialog.ask .wdc-head b { color: var(--text); font-weight: 600; margin-left: 4px; }
+.wdc-lines { list-style: none; margin: 0; padding: 0; max-height: min(34vh, 300px); overflow-y: auto; overscroll-behavior: contain; }
+.wdc-lines li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 0; }
+.wdc-lines li + li { border-top: 1px solid var(--separator); }
+.wdc-n { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.wdc-n b { font-size: 14.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wdc-n small { font-size: 12px; color: var(--text-3); }
+.wdc-q { display: flex; align-items: baseline; gap: 3px; padding: 3px 10px; border-radius: 980px; background: #e4effd; color: #164fae; white-space: nowrap; }
+.wdc-q b { font-family: var(--font-display); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wdc-q small { font-size: 12px; }
+.wdc-v { min-width: 56px; text-align: right; font-size: 13.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.wdc-total { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; color: var(--text-2); }
+.wdc-total b { font-family: var(--font-display); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.wdc-money b { font-size: 26px; color: var(--tint-ink, #0060c7); }
+dialog.ask .wdc-note { font-size: 13.5px; color: var(--text-2); padding-top: 2px; }
+.wdc [data-c="ok"].go::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, .42) 48%, rgba(255, 255, 255, 0) 66%) no-repeat;
+  background-size: 260% 100%; background-position: 160% 0; }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.ask.wdc .ask-ic img { animation: hx-stage-in .7s var(--ease-out) both, bob 5.5s ease-in-out .7s infinite; }
+  .wdc-lines li { animation: fade-up .45s var(--ease-out) both; animation-delay: calc(.12s + min(var(--i), 8) * 55ms); }
+  .wdc [data-c="ok"].go::after { animation: btn-shine 3s ease-in-out .8s infinite; }
+}
+@media (max-width: 480px) {
+  dialog.ask.wdc { padding: 18px 16px 16px; }
+  dialog.ask.wdc .ask-ic, dialog.ask.wdc .ask-ic img { width: 76px; height: 76px; }
+  .wdc-ticket { padding: 12px 12px 10px; }
+  .wdc-ticket .slip-tear { margin: 2px -12px; }
+  .wdc-lines li { grid-template-columns: 36px minmax(0, 1fr) auto; }
+  .wdc-v { grid-column: 2 / -1; margin-top: -6px; }
+  .wdc-lines .slip-art { width: 36px; height: 36px; }
+  .wdc-money b { font-size: 22px; }
+}
