@@ -5,3 +5,4 @@ data/*.db-*
 .wrangler/
 docs/_headers
 borrow-site.zip
+print/*.html

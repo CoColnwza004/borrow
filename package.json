@@ -11,7 +11,8 @@
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\"",
-    "build:gs": "node scripts/build-gs.js"
+    "build:gs": "node scripts/build-gs.js",
+    "build:print": "node print/build.js"
   },
   "dependencies": {
     "express": "^5.1.0"
