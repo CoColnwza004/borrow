@@ -1,0 +1,86 @@
+/* ---------- ธีมมืด: ค่าที่ปรับเองด้วยมือ (มาหลังส่วนอัตโนมัติ ชนะเสมอ) ---------- */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0b1322;
+    --surface: #141e31;
+    --surface-2: #18243a;
+    --fill: rgba(255, 255, 255, .06);
+    --fill-strong: rgba(255, 255, 255, .14);
+    --separator: rgba(255, 255, 255, .09);
+    --separator-strong: rgba(255, 255, 255, .16);
+    --text: #e9eff9;
+    --text-2: #b4c2d8;
+    --text-3: #8d9cb4;
+    --accent: #5f9dff;
+    --accent-hover: #82b4ff;
+    --accent-soft: rgba(95, 157, 255, .16);
+    --withdraw: #5f9dff;
+    --green: #5fd39a;
+    --green-soft: rgba(70, 200, 140, .15);
+    --orange: #f5b35e;
+    --orange-soft: rgba(245, 170, 70, .15);
+    --red: #ff8f86;
+    --red-soft: rgba(255, 110, 100, .15);
+    --red-tint: rgba(255, 110, 100, .15);
+    --nav-bg: rgba(14, 22, 38, .8);
+    --glass: rgba(24, 35, 56, .62);
+    --glass-hi: rgba(30, 43, 68, .78);
+    --glass-solid: rgba(22, 32, 51, .92);
+    --glass-tint: rgba(34, 52, 88, .55);
+    --spec: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .07);
+    --gsh: 0 22px 48px -28px rgba(0, 0, 0, .75), 0 2px 8px -4px rgba(0, 0, 0, .45);
+    --shadow: var(--spec), var(--gsh);
+    --shadow-lg: var(--spec), 0 30px 70px -30px rgba(0, 0, 0, .85), 0 4px 12px -6px rgba(0, 0, 0, .5);
+    --thumb: linear-gradient(180deg, #2a3a59, #213049);
+    --thumb-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 0 0 1px rgba(95, 157, 255, .25), 0 8px 18px -10px rgba(0, 0, 0, .7);
+    --sk-glint: rgba(255, 255, 255, .07);
+  }
+  ::selection { background: rgba(95, 157, 255, .35); }
+  :focus-visible { outline-color: #5f9dff; }
+
+  /* พื้นหลังทุกหน้า: หยดสีเข้มโทนฟ้า-ม่วง-เขียว + ลายจุดจาง */
+  body::before, body.home-bg::before {
+    background:
+      radial-gradient(34% 38% at 14% 12%, rgba(50, 100, 210, .38), transparent 70%),
+      radial-gradient(30% 34% at 86% 16%, rgba(30, 150, 130, .26), transparent 70%),
+      radial-gradient(38% 42% at 78% 84%, rgba(110, 80, 210, .26), transparent 70%),
+      radial-gradient(34% 36% at 18% 88%, rgba(40, 110, 200, .28), transparent 70%);
+  }
+  body::after, body.home-bg::after { background-image: radial-gradient(rgba(150, 180, 230, .12) 1.1px, transparent 1.3px); }
+  .nav { background: linear-gradient(180deg, rgba(11, 19, 34, .92) 0%, rgba(11, 19, 34, .6) 70%, rgba(11, 19, 34, 0) 100%); }
+
+  /* หน้าแรก: สีไล่เฉดหลอมรวมโทนกลางคืน */
+  .sky-base { background: linear-gradient(180deg, #0b1424 0%, #0e1328 50%, #0a1a1f 100%); }
+  .sky-mesh .m1 { background: radial-gradient(circle, rgba(50, 105, 230, .42), rgba(50, 105, 230, 0) 62%); }
+  .sky-mesh .m2 { background: radial-gradient(circle, rgba(120, 80, 230, .38), rgba(120, 80, 230, 0) 62%); }
+  .sky-mesh .m3 { background: radial-gradient(circle, rgba(30, 170, 150, .3), rgba(30, 170, 150, 0) 62%); }
+  .sky-mesh .m4 { background: radial-gradient(circle, rgba(210, 80, 150, .24), rgba(210, 80, 150, 0) 62%); }
+  .sky-mesh .m5 { background: radial-gradient(circle, rgba(60, 150, 230, .22), rgba(60, 150, 230, 0) 62%); }
+  .sky-halo { background: radial-gradient(closest-side, rgba(30, 48, 82, .55), rgba(30, 48, 82, .25) 55%, rgba(30, 48, 82, 0)); }
+  .sky-grain { mix-blend-mode: screen; opacity: .05; }
+  .hx-grad { background-image: linear-gradient(100deg, #6aa6ff 0%, #8fc0ff 35%, #4fd6b6 70%, #6aa6ff 100%); }
+  .hx-end-glow { background: radial-gradient(closest-side, rgba(40, 64, 110, .7), rgba(40, 64, 110, .3) 55%, rgba(40, 64, 110, 0)); }
+
+  /* ตัวหนังสือไล่เฉด/ตัวเลขสถิติให้สว่างพอบนพื้นมืด */
+  img { color-scheme: normal; }
+  .doc-no .doc-id { color: #82b4ff; }
+
+  /* ปุ่ม "เจ้าหน้าที่พัสดุ": ธีมสว่างเป็นเม็ดสีเข้ม → ธีมมืดกลับเป็นเม็ดสีอ่อน (ยังเด่นเหมือนเดิม) */
+  .nav-admin { background: rgba(233, 239, 249, .92); color: #0e2240; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 10px 22px -12px rgba(0, 0, 0, .8); }
+  @media (hover: hover) { .nav-admin:hover { background: #fff; color: #0e2240; } }
+  .nav-admin.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(95, 157, 255, .35); }
+
+  /* ตัวหนังสือไล่เฉด: ใช้โทนสว่างบนพื้นมืด */
+  .dh-name { background-image: linear-gradient(90deg, #cfe0ff, #6aa6ff); }
+  .gradient-text { background-image: linear-gradient(100deg, #6aa6ff, #a99bff 50%, #6aa6ff); }
+  .hp-hero h1 em { background-image: linear-gradient(90deg, #6aa6ff, #a99bff 60%, #4fd6b6); }
+
+  /* QR ยังเป็นพื้นขาว ตัวเข้ม เสมอ (สแกนติดทุกกล้อง) แค่ลดกรอบเรืองแสงให้เข้ากับพื้นมืด */
+  .tk-qr-box { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2), 0 0 0 6px rgba(255, 255, 255, .08); }
+
+  /* ปุ่มสีเข้ม (เจ้าหน้าที่พัสดุ ฯลฯ) ยังอ่านได้ */
+  input::placeholder, textarea::placeholder { color: #7f8fa8; }
+  select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23a9b6ca' d='M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z'/%3E%3C/svg%3E"); }
+  input[type='date'], input[type='time'] { color-scheme: dark; }
+}
