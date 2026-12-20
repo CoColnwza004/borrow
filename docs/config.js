@@ -12,7 +12,7 @@
 // - PRINT_STATION = true เมื่อตั้งเครื่องพิมพ์ใบเบิก (หน้า #/print) ที่ห้องพัสดุแล้ว: หลังส่งใบเบิก ผู้เบิกเห็นว่าไม่ต้องบันทึก/พิมพ์ PDF
 //   ให้ยื่นตั๋ว QR ที่เครื่องสแกนตอนมารับของแทน · false = แบบเดิม (เตือนให้บันทึก PDF)
 window.APP_CONFIG = {
-  API_URL: 'https://script.google.com/macros/s/AKfycbympkHAvksAQhtFxKcp7J68PXGVbd7bvTZTNFkPDpKEh82g-WEwEuhDXY36lWyc39hb1w/exec',
+  API_URL: 'https://script.google.com/macros/s/AKfycbw0c95cbwQj5lzBpDCA_eNfOwFUJKxbTviLZsTx4DdyjMGIVOm53V1ocgnSExfZuif20A/exec',
   HOSPITAL_NAME: 'โรงพยาบาลปากเกร็ด',
   STAFF_NAME: 'นางเสาวลักษณ์ ถาน้อย',
   PIN_LENGTH: 4,
