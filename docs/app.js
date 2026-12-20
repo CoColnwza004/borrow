@@ -1709,6 +1709,7 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
       </div>
       <div class="actions">
         <button class="btn lg" id="pdf-skip">ไม่ใช่ตอนนี้</button>
+        ${canPrintDirect ? `<button class="btn lg" id="pdf-print">พิมพ์</button>` : ''}
         <button class="btn primary lg" id="pdf-save" disabled>${PdfDoc.isIOS ? 'บันทึก PDF' : 'ดาวน์โหลด PDF'}</button>
       </div>
       <button type="button" class="save-alert" id="save-demo">
@@ -1747,6 +1748,7 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
     $('#pdf-sub', body).textContent = e.message + ' — แจ้งเจ้าหน้าที่พัสดุให้ออกเอกสารจากหน้าประวัติ';
   });
   $('#pdf-skip', body).addEventListener('click', closeModal);
+  $('#pdf-print', body)?.addEventListener('click', safe(() => printButton(r, $('#pdf-print', body))));
   $('#pdf-save', body).addEventListener('click', () => askGuide(save));
 }
 
@@ -1915,6 +1917,47 @@ function renderMine(page) {
   }));
   draw();
   pageTimer = setInterval(() => { if (document.visibilityState === 'visible') draw({ quiet: true }); }, 60e3);
+}
+
+// ===================== พิมพ์ใบเบิกตรง ๆ (คอมที่ต่อปริ้นเตอร์) =====================
+// พิมพ์รูปหน้ากระดาษจากหน้าเว็บนี้เอง (ไม่ใช้ iframe หรือตัวเปิด PDF จึงไม่ติด Content-Security-Policy)
+// Chrome ที่เปิดด้วย --kiosk-printing ส่งเข้าปริ้นเตอร์หลักของ Windows ทันทีโดยไม่มีหน้าต่างให้กด
+const canPrintDirect = matchMedia('(pointer: fine)').matches && !PdfDoc.isIOS;
+let printing = Promise.resolve();
+function printSlip(r) {
+  const job = printing.then(async () => {
+    const imgs = await PdfDoc.pageImages(r, CONFIG.HOSPITAL_NAME, CONFIG.STAFF_NAME);
+    let root = $('#print-root');
+    if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.append(root); }
+    root.innerHTML = imgs.map((src) => `<img src="${src}" alt="">`).join('');
+    await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => null)));
+    document.body.classList.add('printing');
+    try {
+      const done = new Promise((resolve) => {
+        const end = () => { removeEventListener('afterprint', end); resolve(); };
+        addEventListener('afterprint', end);
+        setTimeout(end, 30e3);
+      });
+      window.print();
+      await done;
+    } finally {
+      document.body.classList.remove('printing');
+      root.innerHTML = '';
+    }
+  });
+  printing = job.catch(() => {});
+  return job;
+}
+async function printButton(r, btn) {
+  const label = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> กำลังเตรียมพิมพ์';
+  try {
+    await printSlip(r);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = label;
+  }
 }
 
 async function downloadPdf(r, btn) {
@@ -2878,8 +2921,10 @@ function showRequest(id) {
     <div class="actions">
       ${isAdmin() ? `<button class="btn danger-soft" id="rq-delete">${IC.trash} ลบใบเบิก</button><button class="btn" id="rq-edit">แก้ไขใบเบิก</button><button class="btn" id="rq-merge">รวมใบเบิก</button>` : ''}
       <span class="spacer"></span>
+      ${canPrintDirect ? `<button class="btn" id="rq-print">${ICON.doc} พิมพ์</button>` : ''}
       <button class="btn primary" id="rq-pdf">${ICON.doc} ดาวน์โหลด PDF</button>
     </div>`);
+  $('#rq-print', body)?.addEventListener('click', safe(() => printButton(r, $('#rq-print', body))));
   $('#rq-pdf', body).addEventListener('click', safe(() => downloadPdf(r, $('#rq-pdf', body))), { once: true });
   $('#rq-delete', body)?.addEventListener('click', () => confirmDeleteRequest(r));
   $('#rq-edit', body)?.addEventListener('click', () => editRequestForm(r));
