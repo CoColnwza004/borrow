@@ -212,6 +212,8 @@ var PUBLIC_CACHE_KEY = 'public-state-v2';
 var PUBLIC_CACHE_SEC = 60;
 // ผู้ใช้ทั่วไปเห็นเฉพาะพัสดุ แผนก หมวดหมู่ (BorrowCore.publicView) · โหลดข้อมูลอ่านเฉพาะ 3 แท็บนี้ ไม่ต้องอ่านประวัติทั้งหมด
 var PUBLIC_TABLES = ['items', 'departments', 'categories'];
+// เช็คตั๋ว (ชื่อจริง + แผนก): อ่านใบเบิกด้วย แต่ส่งกลับเฉพาะใบที่ตรง (BorrowCore.findTickets) ไม่บันทึก ไม่ต้องรอคิว
+var TICKET_TABLES = PUBLIC_TABLES.concat(['requests', 'request_items']);
 function cache_() {
   try { return typeof CacheService === 'undefined' ? null : CacheService.getScriptCache(); } catch (e) { return null; }
 }
@@ -256,14 +258,14 @@ function handle_(body) {
   }
   // อ่านอย่างเดียว (โหลดข้อมูล / ตรวจรหัส) ไม่ต้องรอคิว — หลายเครื่องเปิดพร้อมกัน (รวม Live board) ไม่ต้องรอกัน
   // ส่วนการบันทึกยังเข้าคิวทีละคำขอ (อ่านชีตล่าสุดภายในคิว) ข้อมูลไม่ทับกัน
-  var readOnly = body.action === 'load' || body.action === 'checkPin';
+  var readOnly = body.action === 'load' || body.action === 'checkPin' || body.action === 'findTickets';
   var lock = readOnly ? null : LockService.getScriptLock();
   if (lock) lock.waitLock(20000);
   // เวลาที่ใช้แต่ละขั้น (มิลลิวินาที) ส่งกลับไปให้เว็บ ดูได้ในหน้า Google Sheet ของเจ้าหน้าที่
   var ms = { wait: Date.now() - t0 };
   try {
     var t = Date.now();
-    var db = loadDb_(readOnly && !isAdmin ? PUBLIC_TABLES : null);
+    var db = loadDb_(readOnly && !isAdmin ? (body.action === 'findTickets' ? TICKET_TABLES : PUBLIC_TABLES) : null);
     ms.read = Date.now() - t;
     var result = null;
     if (!readOnly) {
@@ -284,6 +286,10 @@ function handle_(body) {
       if (slip && slip.created_at.slice(0, 10) >= BorrowCore.ymd(new Date()) && typeof lineOnRequest_ === 'function') { t = Date.now(); lineOnRequest_(db, result); ms.line = Date.now() - t; }
     } else if (body.action === 'checkPin') {
       result = BorrowCore.run(db, 'checkPin', null, { isAdmin: isAdmin });
+    } else if (body.action === 'findTickets') {
+      result = BorrowCore.run(db, 'findTickets', body.payload, { isAdmin: isAdmin });
+      ms.total = Date.now() - t0;
+      return json_({ ok: true, result: result, ms: ms }); // ไม่ส่งข้อมูลทั้งหมดกลับ (ผลค้นหาอย่างเดียว)
     } else {
       cachePublic_(db);
     }

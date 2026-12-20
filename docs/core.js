@@ -34,7 +34,8 @@ var BorrowCore = (function () {
     // receive_kind = ประเภทของการรับเข้า (เฉพาะ receive): receipt = รับจากบริษัทตามใบส่งของ · carry = ยอดยกมา (ไม่ได้ซื้อ/รับจากบริษัท)
     //   return = คืนของเข้าคลัง · void = ลงซ้ำ/ลงผิด (ไม่นับเป็นการรับ) · ว่าง = ระบบดูจากหมายเหตุ (ดู receiveKind)
     // by = ชื่อเจ้าหน้าที่ที่บันทึกรายการนี้ (รับเข้า ตรวจนับ ฯลฯ · ว่าง = ผู้เบิกส่งใบเบิกเอง / ข้อมูลก่อนมีบัญชีเจ้าหน้าที่)
-    movements: ['id', 'created_at', 'item_id', 'type', 'qty', 'available_after', 'request_no', 'note', 'supplier', 'expiry_date', 'delivery_no', 'price', 'receive_kind', 'by'],
+    // temp_no = เลขใบส่งของชั่วคราวเดิมของล็อตนี้ (คงไว้หลังใส่เลขจริง ใช้ดูว่าใบชั่วคราวไหนกรอกแล้ว) · filled_at / filled_by = ใส่เลขจริงเมื่อไร / โดยใคร
+    movements: ['id', 'created_at', 'item_id', 'type', 'qty', 'available_after', 'request_no', 'note', 'supplier', 'expiry_date', 'delivery_no', 'price', 'receive_kind', 'by', 'temp_no', 'filled_at', 'filled_by'],
     // head_name = ชื่อหัวหน้าแผนก (เจ้าหน้าที่ตั้งในหน้าตั้งค่า) ระบบใส่ให้ใบเบิกใหม่ของแผนกนั้นอัตโนมัติ
     // head_position = ตำแหน่งของหัวหน้าแผนก เช่น พยาบาลวิชาชีพชำนาญการ (พิมพ์ในวงเล็บใต้ชื่อผู้เบิก)
     departments: ['name', 'full_name', 'head_name', 'head_position'],
@@ -174,6 +175,8 @@ var BorrowCore = (function () {
     if (!db.locations.length) addNames(db, 'locations', db.items.map(function (i) { return i.location; }));
     // ใบเบิกทุกใบ = เบิกแล้ว (ใบที่ค้างจากระบบยืมเดิมแสดงเป็นใบเบิกในประวัติ)
     db.requests.forEach(function (r) { r.status = 'issued'; });
+    // ล็อตใบชั่วคราวที่บันทึกก่อนมีคอลัมน์ temp_no
+    db.movements.forEach(function (m) { if (!m.temp_no && isTempDelivery(m.delivery_no)) m.temp_no = m.delivery_no; });
     // คงเหลือติดลบได้ (เบิกของที่หมด = ค้างจ่าย) รับเข้าครั้งถัดไปจะหักล้างเอง
     fillShort(db);
     return db;
@@ -264,6 +267,7 @@ var BorrowCore = (function () {
       price: o.type === 'receive' ? (o.price === undefined || str(o.price) === '' ? item.price || 0 : money(o.price, 'ราคาต่อหน่วย')) : 0,
       receive_kind: o.type === 'receive' && RECEIVE_KIND[o.receive_kind] ? o.receive_kind : '',
       by: str(ctx.user),
+      temp_no: isTempDelivery(o.delivery_no) ? str(o.delivery_no) : '', filled_at: '', filled_by: '',
     });
   }
 
@@ -320,6 +324,39 @@ var BorrowCore = (function () {
       d.value = Math.round((d.value + v) * 100) / 100;
     });
     return Object.keys(docs).map(function (k) { return docs[k]; }).sort(function (a, b) { return a.date.localeCompare(b.date); });
+  }
+  // ทะเบียนใบส่งของชั่วคราวทั้งหมด (ทั้งที่ยังไม่กรอกและกรอกเลขจริงแล้ว) แยกตามเลขชั่วคราว
+  // status: pending = ยังไม่ได้กรอกเลขจริงเลย · partial = กรอกแล้วบางรายการ · done = กรอกครบ · ใบที่ยังไม่กรอกอยู่บน เก่าสุดก่อน
+  function tempDeliveryLog(db) {
+    var docs = {};
+    db.movements.forEach(function (m) {
+      if (m.type !== 'receive' || !m.temp_no) return;
+      var item = byId(db.items, m.item_id) || { code: '', name: '(ลบแล้ว)', unit: '' };
+      var d = docs[m.temp_no] || (docs[m.temp_no] = { temp_no: m.temp_no, supplier: m.supplier, date: m.created_at, by: m.by, lines: [], value: 0, pending: 0, filled: 0, real_nos: [], filled_at: '', filled_by: '' });
+      if (m.created_at < d.date) d.date = m.created_at;
+      if (!d.supplier) d.supplier = m.supplier;
+      if (!d.by) d.by = m.by;
+      var open = isTempDelivery(m.delivery_no) || !str(m.delivery_no);
+      var price = movePrice(db, m);
+      var v = Math.round(m.qty * price * 100) / 100;
+      d.lines.push({ id: m.id, item_id: m.item_id, code: item.code, name: item.name, unit: item.unit, qty: m.qty, price: price, value: v,
+        delivery_no: m.delivery_no, filled: !open, filled_at: m.filled_at, filled_by: m.filled_by });
+      d.value = Math.round((d.value + v) * 100) / 100;
+      if (open) d.pending++;
+      else {
+        d.filled++;
+        if (d.real_nos.indexOf(m.delivery_no) < 0) d.real_nos.push(m.delivery_no);
+        if (m.filled_at > d.filled_at) { d.filled_at = m.filled_at; d.filled_by = m.filled_by; }
+      }
+    });
+    var rank = { pending: 0, partial: 1, done: 2 };
+    return Object.keys(docs).map(function (k) {
+      var d = docs[k];
+      d.status = !d.filled ? 'pending' : d.pending ? 'partial' : 'done';
+      // เลขชั่วคราวที่ยังใช้อยู่ (ใส่เลขจริงทั้งใบด้วยเลขนี้)
+      d.open_no = d.pending ? find(d.lines, function (l) { return !l.filled; }).delivery_no : '';
+      return d;
+    }).sort(function (a, b) { return rank[a.status] - rank[b.status] || (a.status === 'done' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)); });
   }
   // พัสดุนี้ถูกใช้ที่ไหนบ้าง: อยู่ในใบเบิกกี่ใบ · รับจากบริษัทกี่ครั้ง
   // ไม่เคยใช้ = ลบถาวรได้ · เคยใช้ = ลบถาวรไม่ได้ (ใบเบิกเก่า งบแผนก และรายงานต้องใช้) ซ่อนแทน
@@ -449,6 +486,7 @@ var BorrowCore = (function () {
 
   var actions = {
     checkPin: function () { return true; },
+    findTickets: function (db, p, ctx) { return findTickets(db, p, ctx.now); },
 
     // ส่งใบเบิก: ตัดสต็อกทันที ไม่ต้องรออนุมัติ เบิกได้แม้ของหมด (ยอดติดลบ)
     createRequest: function (db, p, ctx) {
@@ -603,7 +641,7 @@ var BorrowCore = (function () {
     },
 
     // ใส่เลขใบส่งของจริงให้ใบชั่วคราว (from) ทุกรายการในใบ → กลายเป็นใบจริง · supplier = แก้บริษัทพร้อมกันได้
-    finalizeDelivery: function (db, p) {
+    finalizeDelivery: function (db, p, ctx) {
       var from = str(p.from);
       if (!isTempDelivery(from)) fail('ใบนี้ไม่ใช่ใบส่งของชั่วคราว');
       var no = str(p.delivery_no);
@@ -611,8 +649,12 @@ var BorrowCore = (function () {
       if (isTempDelivery(no)) fail('กรุณาใส่เลขใบส่งของจริงตามเอกสารของบริษัท');
       var ms = db.movements.filter(function (m) { return m.type === 'receive' && m.delivery_no === from; });
       if (!ms.length) fail('ไม่พบใบส่งของชั่วคราว ' + from + ' (อาจใส่เลขจริงไปแล้ว)');
+      var at = stamp(ctx.now);
       ms.forEach(function (m) {
+        if (!m.temp_no) m.temp_no = from;
         m.delivery_no = no;
+        m.filled_at = at;
+        m.filled_by = str(ctx.user);
         if (p.supplier !== undefined) m.supplier = str(p.supplier);
       });
       return ms.length;
@@ -628,6 +670,11 @@ var BorrowCore = (function () {
       if (d) m.created_at = d + (m.created_at.slice(10) || ' 00:00:00');
       m.supplier = l.supplier;
       m.expiry_date = l.expiry_date;
+      // ล็อตของใบชั่วคราว: ใส่เลขจริงทีละล็อต = ล็อตนี้กรอกแล้ว (คงเลขชั่วคราวเดิมไว้ใน temp_no)
+      if (isTempDelivery(m.delivery_no) && !m.temp_no) m.temp_no = m.delivery_no;
+      if (isTempDelivery(l.delivery_no) && !m.temp_no) m.temp_no = l.delivery_no;
+      if (m.temp_no && isTempDelivery(m.delivery_no) && !isTempDelivery(l.delivery_no) && l.delivery_no) { m.filled_at = stamp(ctx.now); m.filled_by = str(ctx.user); }
+      if (isTempDelivery(l.delivery_no)) { m.filled_at = ''; m.filled_by = ''; }
       m.delivery_no = l.delivery_no;
       if (p.note !== undefined) m.note = str(p.note);
       if (p.receive_kind !== undefined) m.receive_kind = RECEIVE_KIND[p.receive_kind] ? p.receive_kind : '';
@@ -1256,18 +1303,33 @@ var BorrowCore = (function () {
   }
 
   // ---------- ตั๋ว QR และเครื่องพิมพ์ใบเบิก ----------
+  // อ่านข้อความจากตั๋ว: ลิงก์ e-Ticket (…#/tickets?doc=WD69-012&t=รหัสลับ) · ลิงก์ e-Ticket รุ่นแรกที่ไม่มีรหัสลับ (link = true)
+  // · เลขที่.รหัสลับ (WD69-012.k7f3q9xa2m4p) · เลขที่ล้วน
+  function parseTicket(code) {
+    var s = str(code).replace(/\s+/g, '');
+    var m = /[?&]doc=([^&#]+)/i.exec(s);
+    if (m) {
+      var no = m[1];
+      try { no = decodeURIComponent(no); } catch (e) { /* ใช้ตามที่อ่านได้ */ }
+      var t = /[?&]t=([^&#]+)/i.exec(s);
+      return { no: reqNo(no), token: t ? t[1].toLowerCase() : '', link: true };
+    }
+    var parts = s.split('.');
+    return { no: reqNo(parts[0]), token: (parts[1] || '').toLowerCase(), link: false };
+  }
   // ข้อความในตั๋ว QR = เลขที่ใบเบิก.รหัสลับ (เช่น WD69-012.k7f3q9xa2m4p) ไม่มีข้อมูลใบเบิก ข้อมูลดึงจากระบบตอนสแกนเสมอ
   function ticketCode(r) { return r.token ? r.request_no + '.' + r.token : ''; }
   // หาใบเบิกจากตั๋วที่สแกน · opts.manual = เจ้าหน้าที่พิมพ์เลขที่เอง (ไม่ต้องมีรหัสลับ)
+  // ตั๋วที่มีรหัสลับต้องตรงกับใบเบิก · ลิงก์ e-Ticket รุ่นแรก (ยังไม่มีรหัสลับ ผู้เบิกบันทึกรูปไว้แล้ว) หาด้วยเลขที่
   // ตั๋วของใบที่ถูกรวม = ใบหลักที่รวมเข้าไป (ใบที่ถูกรวมหายจากชีตแล้ว จึงตรวจรหัสลับไม่ได้ ได้แค่พิมพ์ใบหลักที่มีอยู่จริง)
   function findTicket(db, code, opts) {
     opts = opts || {};
-    var parts = str(code).replace(/\s+/g, '').split('.');
-    var no = parts[0].toUpperCase();
-    var token = (parts[1] || '').toLowerCase();
-    if (!no || (!token && !opts.manual)) fail('ตั๋วไม่ถูกต้อง');
+    var t = parseTicket(code);
+    var no = t.no, token = t.token;
+    var byNo = opts.manual || (t.link && !token);
+    if (!no || (!token && !byNo)) fail('ตั๋วไม่ถูกต้อง');
     var same = db.requests.filter(function (r) { return r.request_no.toUpperCase() === no; });
-    var r = find(same, function (x) { return opts.manual || (x.token && x.token.toLowerCase() === token); });
+    var r = find(same, function (x) { return byNo || (x.token && x.token.toLowerCase() === token); });
     if (r) return { request: r, merged_from_no: '' };
     var main = find(db.requests, function (x) { return splitNos(x.merged_from).map(reqNo).indexOf(no) >= 0; });
     if (main) return { request: main, merged_from_no: no };
@@ -1279,9 +1341,14 @@ var BorrowCore = (function () {
     var m = /^Key([A-Z])$/.exec(code);
     if (m) return m[1].toLowerCase();
     m = /^(?:Digit|Numpad)(\d)$/.exec(code);
-    if (m) return code.charAt(0) === 'D' && shift ? '' : m[1];
+    if (m && code.charAt(0) === 'D' && shift) return { 3: '#', 5: '%', 7: '&' }[m[1]] || '';
+    if (m) return m[1];
     if (code === 'Minus' || code === 'NumpadSubtract') return shift ? '' : '-';
     if (code === 'Period' || code === 'NumpadDecimal') return shift ? '' : '.';
+    // อักขระในลิงก์ e-Ticket (https://…/#/tickets?doc=…&t=…) ตามตำแหน่งปุ่มบนแป้น US
+    if (code === 'Slash' || code === 'NumpadDivide') return shift ? '?' : '/';
+    if (code === 'Semicolon') return shift ? ':' : '';
+    if (code === 'Equal') return shift ? '' : '=';
     return '';
   }
   // โหมดพิมพ์ทุกใบอัตโนมัติ: ใบที่ยังไม่พิมพ์ ตั้งแต่วันที่ sinceYmd (เปิดเครื่องใหม่ไม่พิมพ์ใบย้อนหลังทั้งหมด) เก่า → ใหม่
@@ -1307,6 +1374,39 @@ var BorrowCore = (function () {
     out.toPrep.sort(by('created_at'));
     out.ready.sort(by('prep_at'));
     return out;
+  }
+
+  // เช็คตั๋ว (ผู้ใช้ทั่วไป): ชื่อจริง + แผนก ต้องตรงกันทั้งคู่ · ส่งกลับเฉพาะใบที่ตรง ย้อนหลัง TICKET_DAYS วัน ไม่เกิน TICKET_MAX ใบ (ใหม่สุดก่อน)
+  // ไม่ส่งเบอร์โทร / วัตถุประสงค์ / ชื่อเจ้าหน้าที่ · ชื่อจริงเทียบกับคำแรกของชื่อผู้เบิก (พิมพ์ชื่อเต็มก็ได้)
+  var TICKET_DAYS = 90, TICKET_MAX = 20;
+  // token = รหัสลับของตั๋ว (ใส่ใน QR) ไม่ใช่ความลับเกินกว่าข้อมูลตั๋วที่หน้านี้แสดงอยู่แล้ว
+  var TICKET_FIELDS = ['id', 'request_no', 'borrower_name', 'department', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'head_position', 'merged_from', 'token'];
+  function personKey(v) { return str(v).replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); }
+  function findTickets(db, p, now) {
+    p = p || {};
+    var first = personKey(p.first_name);
+    var dept = str(p.department).toLowerCase();
+    if (!first) fail('กรุณากรอกชื่อจริง');
+    if (!dept) fail('กรุณาเลือกแผนก');
+    var since = ymd(new Date((now || new Date()).getTime() - TICKET_DAYS * 864e5));
+    var hits = db.requests.filter(function (r) {
+      if (str(r.department).toLowerCase() !== dept || str(r.created_at).slice(0, 10) < since) return false;
+      var full = personKey(r.borrower_name);
+      return full === first || full.split(' ')[0] === first;
+    }).sort(function (a, b) { return b.id - a.id; }).slice(0, TICKET_MAX);
+    return {
+      days: TICKET_DAYS,
+      requests: hits.map(function (r) {
+        var o = {};
+        TICKET_FIELDS.forEach(function (c) { o[c] = r[c]; });
+        var st = requestStage(r);
+        o.stage = st.stage; o.stage_label = STAGE[st.stage]; o.stage_at = st.at;
+        return o;
+      }),
+      request_items: [].concat.apply([], hits.map(function (r) {
+        return lines(db, r.id).map(function (l) { return { request_id: l.request_id, item_id: l.item_id, qty: l.qty, price: l.price, short_qty: l.short_qty }; });
+      })),
+    };
   }
 
   // ข้อมูลที่ส่งให้ผู้ใช้ทั่วไป (ไม่มี PIN): สต็อก แผนก หมวดหมู่ และเฉพาะใบที่เพิ่งส่ง (ใช้ทำ PDF)
@@ -2004,7 +2104,7 @@ var BorrowCore = (function () {
   }
 
   return { sha256: sha256, staffLogin: staffLogin, staffRun: staffRun, staffList: staffList, STAFF_ACTIONS: STAFF_ACTIONS, MASTER_USER: MASTER_USER,
-    similarItems: similarItems, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, STAGE: STAGE, requestStage: requestStage, myRequests: myRequests, ticketCode: ticketCode, findTicket: findTicket, scanChar: scanChar, printQueue: printQueue, todayWork: todayWork, MOVE: MOVE, publicView: publicView, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+    similarItems: similarItems, STAGE: STAGE, requestStage: requestStage, myRequests: myRequests, ticketCode: ticketCode, parseTicket: parseTicket, findTicket: findTicket, scanChar: scanChar, printQueue: printQueue, todayWork: todayWork, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, tempDeliveryLog: tempDeliveryLog, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, findTickets: findTickets, TICKET_DAYS: TICKET_DAYS, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;

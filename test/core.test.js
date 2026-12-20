@@ -2089,3 +2089,92 @@ test('core: today\'s work lists who is waiting at the counter, slips to prepare 
   assert.deepEqual(w.ready.map((r) => r.id), [ready]);
   assert.ok(![...w.arrived, ...w.toPrep, ...w.ready].some((r) => r.id === old || r.id === done));
 });
+
+test('core: temporary delivery note register — not filled, partly filled and filled notes keep their temp number', () => {
+  const db = Core.seed(new Date('2026-12-01T09:00:00'), FIXTURE);
+  const [paper, gloves, gauze] = ['OF-001', 'MD-005', 'MD-006'].map((c) => db.items.find((i) => i.code === c));
+  const at = (d, user = 'นิด') => ({ isAdmin: true, now: new Date(d + 'T10:00:00'), user });
+  const a = Core.run(db, 'receiveBatch', { supplier: 'บ.เอ', temp: true, items: [{ item_id: paper.id, qty: 2 }, { item_id: gloves.id, qty: 1 }] }, at('2026-12-02'));
+  const b = Core.run(db, 'receiveBatch', { supplier: 'บ.บี', temp: true, items: [{ item_id: gauze.id, qty: 5, price: 10 }] }, at('2026-12-03'));
+  const c = Core.run(db, 'receiveBatch', { supplier: 'บ.ซี', temp: true, items: [{ item_id: paper.id, qty: 1 }] }, at('2026-12-04'));
+  let log = Core.tempDeliveryLog(db);
+  assert.deepEqual(log.map((d) => [d.temp_no, d.status]), [[a.delivery_no, 'pending'], [b.delivery_no, 'pending'], [c.delivery_no, 'pending']]);
+  // ใส่เลขจริงทั้งใบ
+  Core.run(db, 'finalizeDelivery', { from: b.delivery_no, delivery_no: 'IV-77' }, at('2026-12-10', 'สมชาย'));
+  // ใส่เลขจริงล็อตเดียวของใบ a
+  const lot = db.movements.find((m) => m.delivery_no === a.delivery_no && m.item_id === gloves.id);
+  Core.run(db, 'editReceipt', { id: lot.id, delivery_no: 'IV-80', supplier: 'บ.เอ' }, at('2026-12-11', 'สมชาย'));
+  log = Core.tempDeliveryLog(db);
+  const by = Object.fromEntries(log.map((d) => [d.temp_no, d]));
+  assert.deepEqual([by[a.delivery_no].status, by[a.delivery_no].pending, by[a.delivery_no].filled, by[a.delivery_no].open_no], ['partial', 1, 1, a.delivery_no]);
+  assert.deepEqual([by[b.delivery_no].status, by[b.delivery_no].real_nos, by[b.delivery_no].filled_by, by[b.delivery_no].filled_at.slice(0, 10), by[b.delivery_no].value], ['done', ['IV-77'], 'สมชาย', '2026-12-10', 50]);
+  assert.deepEqual(log.map((d) => d.status), ['pending', 'partial', 'done'], 'ยังไม่กรอกอยู่บนสุด');
+  assert.equal(Core.tempDeliveries(db).length, 2, 'แบนเนอร์เตือนเฉพาะใบที่ยังมีล็อตไม่กรอก');
+  // ข้อมูลเก่า (ก่อนมีคอลัมน์ temp_no) อ่านจากชีตแล้วยังนับเป็นใบชั่วคราว
+  const raw = JSON.parse(JSON.stringify(db));
+  raw.movements.forEach((m) => { if (m.delivery_no === c.delivery_no) m.temp_no = ''; });
+  assert.equal(Core.tempDeliveryLog(Core.normalize(raw)).find((d) => d.temp_no === c.delivery_no).status, 'pending');
+});
+
+test('core: findTickets returns only the matching first name + department, newest first, without private fields', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const paper = db.items.find((i) => i.code === 'OF-001');
+  const gloves = db.items.find((i) => i.code === 'MD-005');
+  const now = new Date('2026-12-20T10:00:00');
+  const mk = (p, at, items) => Core.run(db, 'createRequest', { ...p, items }, { now: new Date(at) });
+  const old = mk({ first_name: 'สมชาย', last_name: 'ใจดี', department: 'งานธุรการ', phone: '0812345678' }, '2026-06-01T09:00:00', [{ item_id: paper.id, qty: 1 }]);
+  const a = mk({ first_name: 'สมชาย', last_name: 'ใจดี', department: 'งานธุรการ', phone: '0812345678' }, '2026-12-01T09:00:00', [{ item_id: paper.id, qty: 2 }, { item_id: gloves.id, qty: 1 }]);
+  const b = mk({ first_name: 'สมชาย', last_name: 'รักงาน', department: 'งานธุรการ' }, '2026-12-10T09:00:00', [{ item_id: paper.id, qty: 3 }]);
+  mk({ first_name: 'สมชาย', last_name: 'ใจดี', department: 'ICU' }, '2026-12-11T09:00:00', [{ item_id: paper.id, qty: 1 }]);
+  mk({ first_name: 'สมหญิง', last_name: 'ใจดี', department: 'งานธุรการ' }, '2026-12-12T09:00:00', [{ item_id: paper.id, qty: 1 }]);
+  const before = JSON.stringify(db);
+  const res = Core.run(db, 'findTickets', { first_name: '  สมชาย ', department: 'งานธุรการ' }, { ...user, now });
+  assert.equal(JSON.stringify(db), before, 'search must not change data');
+  assert.deepEqual(res.requests.map((r) => r.id), [b, a]); // ใหม่สุดก่อน · เกิน 90 วันไม่แสดง (old)
+  assert.ok(!res.requests.some((r) => r.id === old));
+  assert.deepEqual(res.request_items.filter((l) => l.request_id === a).map((l) => l.qty), [2, 1]);
+  assert.ok(res.request_items.every((l) => l.request_id === a || l.request_id === b));
+  assert.ok(res.requests.every((r) => !('phone' in r) && !('purpose' in r) && !('recorded_by' in r)));
+  // พิมพ์ชื่อเต็มก็เจอเฉพาะคนนั้น
+  assert.deepEqual(Core.run(db, 'findTickets', { first_name: 'สมชาย ใจดี', department: 'งานธุรการ' }, { ...user, now }).requests.map((r) => r.id), [a]);
+  // ชื่อบางส่วน / แผนกอื่น ไม่เจอ
+  assert.equal(Core.run(db, 'findTickets', { first_name: 'สม', department: 'งานธุรการ' }, { ...user, now }).requests.length, 0);
+  assert.throws(() => Core.run(db, 'findTickets', { first_name: '', department: 'งานธุรการ' }, user), /ชื่อจริง/);
+  assert.throws(() => Core.run(db, 'findTickets', { first_name: 'สมชาย', department: '' }, user), /แผนก/);
+});
+
+test('core: e-Ticket links work at the print station — with the secret token, and old links without one', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const id = Core.run(db, 'createRequest', { ...person, items: [{ item_id: 1, qty: 1 }] }, { now: new Date('2026-12-20T09:00:00'), token: 'k7f3q9xa2m4p' });
+  const r = db.requests.find((x) => x.id === id);
+  const base = 'https://pakkred.example/#/tickets?doc=';
+  // เครื่องสแกนส่งตัวพิมพ์เล็กเสมอ (อ่านจากตำแหน่งปุ่ม)
+  assert.equal(Core.findTicket(db, `${base}${r.request_no.toLowerCase()}&t=k7f3q9xa2m4p`).request.id, id);
+  assert.throws(() => Core.findTicket(db, `${base}${r.request_no}&t=zzzzzzzzzzzz`), /ตั๋วไม่ถูกต้อง/);
+  // ลิงก์ e-Ticket รุ่นแรก (ยังไม่มีรหัสลับ) ที่ผู้เบิกบันทึกรูปไว้แล้ว: หาด้วยเลขที่
+  assert.equal(Core.findTicket(db, base + encodeURIComponent(r.request_no)).request.id, id);
+  assert.throws(() => Core.findTicket(db, base + 'WD69-999'), /ไม่พบใบเบิก WD69-999/);
+  // แบบเลขที่.รหัสลับ ยังใช้ได้ · เลขที่ล้วนต้องพิมพ์เอง (manual) เท่านั้น
+  assert.equal(Core.findTicket(db, `${r.request_no}.k7f3q9xa2m4p`).request.id, id);
+  assert.throws(() => Core.findTicket(db, r.request_no), /ตั๋วไม่ถูกต้อง/);
+  assert.deepEqual(Core.parseTicket(' https://x/#/tickets?doc=wd69-002&t=ABC '), { no: 'WD69-002', token: 'abc', link: true });
+});
+
+test('core: a wireless scanner types an e-Ticket link correctly even on a Thai keyboard layout', () => {
+  const link = 'https://pakkred-supply.example.dev/#/tickets?doc=WD69-001&t=abc123def456';
+  // ปุ่มบนแป้น US ที่เครื่องสแกนกดเพื่อพิมพ์อักขระแต่ละตัว (KeyboardEvent.code + Shift)
+  const key = (c) => /[a-z]/i.test(c) ? ['Key' + c.toUpperCase(), c !== c.toLowerCase()] : /\d/.test(c) ? ['Digit' + c, false]
+    : { '-': ['Minus', false], '.': ['Period', false], '/': ['Slash', false], '?': ['Slash', true], ':': ['Semicolon', true], '=': ['Equal', false], '#': ['Digit3', true], '&': ['Digit7', true] }[c];
+  const typed = [...link].map((c) => Core.scanChar(...key(c))).join('');
+  assert.equal(typed, link.toLowerCase());
+  assert.deepEqual(Core.parseTicket(typed), { no: 'WD69-001', token: 'abc123def456', link: true });
+});
+
+test('core: findTickets includes the preparation stage and the ticket token', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const now = new Date('2026-12-20T10:00:00');
+  const id = Core.run(db, 'createRequest', { ...person, items: [{ item_id: 1, qty: 1 }] }, { now: new Date('2026-12-20T09:00:00'), token: 'tok000000001' });
+  Core.run(db, 'setStage', { ids: [id], stage: 'ready' }, { ...admin, now: new Date('2026-12-20T09:30:00') });
+  const [r] = Core.run(db, 'findTickets', { first_name: 'สมชาย', department: 'งานธุรการ' }, { ...user, now }).requests;
+  assert.deepEqual([r.token, r.stage, r.stage_label, r.stage_at], ['tok000000001', 'ready', 'พร้อมรับ', '2026-12-20 09:30:00']);
+});

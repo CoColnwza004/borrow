@@ -55,6 +55,100 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore 
 const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
 // เด้งเบา ๆ เมื่อค่าเปลี่ยน (เช่น จำนวนในแถบยืนยัน)
 const bump = (el) => { if (!el || !motionOK()) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); };
+// ตัวเลขไหลจากค่าเดิมไปค่าใหม่ (เช่น ราคารวม) · wrap ใส่ข้อความรอบตัวเลข
+function rollNum(el, from, to, fmt, wrap = (s) => s, dur = 520) {
+  if (!el) return;
+  cancelAnimationFrame(el._roll || 0);
+  if (!motionOK() || from === to) { el.textContent = wrap(fmt(to)); return; }
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    el.textContent = wrap(fmt(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+    if (k < 1) el._roll = requestAnimationFrame(step);
+  };
+  el._roll = requestAnimationFrame(step);
+}
+const FX_COLORS = ['#1d66dd', '#4d8ff0', '#8fb8f7', '#2bb39a', '#7ad3bd', '#f6b65c', '#ff8a7a', '#b9a7f5'];
+// ประกายเล็ก ๆ กระจายออกจากจุดที่กด
+function sparkBurst(rect, n = 10) {
+  if (!rect || !motionOK()) return;
+  const box = document.createElement('i');
+  box.className = 'spark';
+  box.style.left = rect.left + rect.width / 2 + 'px';
+  box.style.top = rect.top + rect.height / 2 + 'px';
+  document.body.append(box);
+  for (let k = 0; k < n; k++) {
+    const d = document.createElement('i');
+    const a = (k / n) * Math.PI * 2 + Math.random() * 0.5;
+    const r = 26 + Math.random() * 22;
+    d.style.background = FX_COLORS[k % FX_COLORS.length];
+    box.append(d);
+    d.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(a) * r}px,${Math.sin(a) * r}px) scale(.2)`, opacity: 0 }],
+      { duration: 520 + Math.random() * 160, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' });
+  }
+  setTimeout(() => box.remove(), 760);
+}
+// พลุกระดาษฉลอง: วาดบน canvas ชั้นบนสุด (popover อยู่เหนือป๊อปอัป) · bursts = [{x, y, n, angle, spread, v, delay}]
+function confetti(bursts) {
+  if (!motionOK()) return;
+  const cv = document.createElement('canvas');
+  cv.className = 'confetti';
+  cv.setAttribute('aria-hidden', 'true');
+  const top = typeof cv.showPopover === 'function';
+  if (top) cv.setAttribute('popover', 'manual');
+  document.body.append(cv);
+  try { if (top) cv.showPopover(); } catch { /* วาดใต้ป๊อปอัปก็ยังเห็นรอบ ๆ */ }
+  const W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  const g = cv.getContext('2d');
+  if (!g) { cv.remove(); return; }
+  g.scale(dpr, dpr);
+  const ps = [];
+  const dense = Math.min(1, Math.max(0.55, W / 1000)); // จอเล็กใช้กระดาษน้อยลง ไม่บังข้อความ
+  for (const b of bursts) {
+    for (let k = 0; k < Math.round(b.n * dense); k++) {
+      const a = (b.angle + (Math.random() - 0.5) * b.spread) * Math.PI / 180;
+      const v = b.v * (0.5 + Math.random() * 0.65);
+      ps.push({ x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, w: 6 + Math.random() * 6, h: 9 + Math.random() * 8,
+        r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.32, t: Math.random() * 6.3, vt: 0.08 + Math.random() * 0.1,
+        c: FX_COLORS[(k * 7 + b.n) % FX_COLORS.length], round: Math.random() < 0.22, delay: b.delay || 0 });
+    }
+  }
+  const END = 3600;
+  const t0 = performance.now();
+  let last = t0, age = 0;
+  const frame = (now) => {
+    const dt = Math.min(34, now - last) / 16.67; // เครื่องช้า: ฟิสิกส์ไม่กระโดด แต่เวลารวมยังจบตามกำหนด
+    last = now;
+    age = now - t0;
+    g.clearRect(0, 0, W, H);
+    const fade = Math.max(0, Math.min(1, (END - age) / 700));
+    let alive = 0;
+    for (const p of ps) {
+      if (age < p.delay) { alive++; continue; }
+      const drag = Math.pow(0.982, dt);
+      p.vx *= drag;
+      p.vy = p.vy * drag + 0.3 * dt;
+      p.x += p.vx * dt + Math.sin(p.t) * 0.6;
+      p.y += p.vy * dt;
+      p.r += p.vr * dt;
+      p.t += p.vt * dt;
+      if (p.y > H + 40) continue;
+      alive++;
+      g.save();
+      g.globalAlpha = fade;
+      g.translate(p.x, p.y);
+      g.rotate(p.r);
+      g.scale(1, Math.cos(p.t));
+      g.fillStyle = p.c;
+      if (p.round) { g.beginPath(); g.arc(0, 0, p.w / 2, 0, 6.29); g.fill(); } else g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      g.restore();
+    }
+    if (alive && age < END) requestAnimationFrame(frame); else cv.remove();
+  };
+  requestAnimationFrame(frame);
+}
 
 // th-TH แสดงปี พ.ศ. อัตโนมัติ
 function fmtDate(s) {
@@ -222,7 +316,7 @@ const store = {
       throw e;
     }
   },
-  // ถามข้อมูลแบบอ่านอย่างเดียว ไม่เปลี่ยน state.db (หน้าใบเบิกของฉัน: myRequests)
+  // ถามข้อมูลแบบอ่านอย่างเดียว ไม่เปลี่ยน state.db (หน้าเช็คตั๋ว: สถานะใบเบิกจากเครื่องนี้ myRequests)
   async query(action, payload) {
     if (DEMO) {
       if (!demoDb) await this.load();
@@ -242,6 +336,8 @@ const store = {
         lsSet(DEMO_STAFF_KEY, JSON.stringify(acc));
         return out;
       }
+      // เจ้าหน้าที่รีเฟรชหน้า: ตรวจรหัสก่อนโหลดข้อมูล → โหลดข้อมูลทดลองก่อน
+      if (!demoDb) { if (typeof SEED_DATA === 'undefined') await loadScript('seed-data.js'); demoDb = demoLoad(); }
       const db = structuredClone(demoDb); // ถ้า error กลางทาง ข้อมูลเดิมไม่เสีย
       const result = BorrowCore.run(db, action, payload, { isAdmin: !!who, user: who?.name || '' });
       demoDb = db;
@@ -255,6 +351,11 @@ const store = {
     state.syncedAt = new Date();
     if (state.pin) rememberDb(); // ผู้ใช้ทั่วไป: ไม่เก็บใบเบิกที่มีชื่อผู้เบิกไว้ในเครื่อง
     return data.result;
+  },
+  // เช็คตั๋ว: ชื่อจริง + แผนก → เฉพาะใบที่ตรง (ไม่บันทึก ไม่เปลี่ยนข้อมูลในหน้า)
+  async tickets(payload) {
+    if (DEMO) return BorrowCore.run(demoDb, 'findTickets', payload, {});
+    return (await remote('findTickets', payload)).result;
   },
 };
 // ข้อความป๊อปอัป: [กำลังทำ, รายละเอียด, สำเร็จ, รายละเอียด]
@@ -280,8 +381,9 @@ function itemsView() {
 function itemById(id) {
   return BorrowCore.byId(state.db.items, id);
 }
-function requestView(r) {
-  const lines = BorrowCore.lines(state.db, r.id).map((l) => {
+// ls = รายการพัสดุของใบนี้ (ผลเช็คตั๋วส่งมาเอง ไม่ได้อยู่ใน state.db) · ไม่ใช่ array (เช่น index จาก .map) = อ่านจาก state.db
+function requestView(r, ls) {
+  const lines = (Array.isArray(ls) ? ls : BorrowCore.lines(state.db, r.id)).map((l) => {
     const item = itemById(l.item_id) || { name: '(ลบแล้ว)', code: '', unit: '', available_qty: 0, price: 0 };
     // ราคา ณ วันที่เบิก · ใบที่เบิกก่อนใส่ราคาใช้ราคาปัจจุบันของพัสดุ (เหมือน BorrowCore.linePrice)
     const price = l.price > 0 ? l.price : item.price || 0;
@@ -703,7 +805,10 @@ async function login(pin, user) {
   ssSet('user', user);
   lsSet('last-user', user);
   renderMode();
-  route();
+  // เข้าสู่ระบบแล้วไปหน้างานวันนี้ทันที (ยกเว้นเปิดมาจากลิงก์/QR ของใบเบิกใบใดใบหนึ่ง หรืออยู่หน้าเครื่องพิมพ์ใบเบิก ให้อยู่หน้าเดิม)
+  const target = /[?&]doc=/.test(location.hash) || currentRoute() === 'print' ? null : '#/today';
+  if (target && location.hash !== target) location.hash = target;
+  else route();
   hud.success();
 }
 
@@ -804,14 +909,54 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
   }, { passive: true });
 }
 
+// ===================== Liquid motion =====================
+// แสงบนผิวกระจกวิ่งตามเมาส์ (การ์ด/ไทล์) · แถบเมนูทึบขึ้นเมื่อเลื่อนหน้า · ป๊อปอัปโตจากจุดที่กด
+if (motionOK() && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  let glassEl = null;
+  addEventListener('pointermove', (e) => {
+    const g = e.target.closest?.('.card, .item-card, .choice, .stat-strip a, .hx-steps li, .hx-tile, .hx-help');
+    if (g !== glassEl) { glassEl?.classList.remove('lit'); glassEl = g; g?.classList.add('lit'); }
+    if (!g) return;
+    const r = g.getBoundingClientRect();
+    g.style.setProperty('--gx', `${Math.round(e.clientX - r.left)}px`);
+    g.style.setProperty('--gy', `${Math.round(e.clientY - r.top)}px`);
+  }, { passive: true });
+}
+{
+  let sraf = 0;
+  const onScroll = () => {
+    if (sraf) return;
+    sraf = requestAnimationFrame(() => { sraf = 0; document.documentElement.classList.toggle('scrolled', scrollY > 8); });
+  };
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+}
+{
+  let lastPt = null;
+  addEventListener('pointerdown', (e) => { lastPt = [e.clientX, e.clientY, Date.now()]; }, { capture: true, passive: true });
+  new MutationObserver((ms) => {
+    for (const m of ms) {
+      const d = m.target;
+      if (!d.matches('dialog.sheet') || !d.open) continue;
+      // จอใหญ่: โตจากจุดที่เพิ่งกด (ภายใน 1 วินาที) · มือถือเป็นแผ่นเลื่อนขึ้นตามเดิม
+      if (lastPt && Date.now() - lastPt[2] < 1000 && innerWidth > 600 && motionOK()) {
+        const r = d.getBoundingClientRect();
+        d.style.transformOrigin = `${Math.round(lastPt[0] - r.left)}px ${Math.round(lastPt[1] - r.top)}px`;
+        d.classList.add('grow');
+      } else { d.style.transformOrigin = ''; d.classList.remove('grow'); }
+    }
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+}
+
 // ===================== Routing =====================
 // ผู้ใช้ทั่วไปเห็นหน้าแรก หน้าเบิกพัสดุ และพัสดุคงเหลือ (ดูอย่างเดียว) หน้าอื่นเปิดได้หลังเข้าสู่ระบบเจ้าหน้าที่
 const ROUTES = {
   home: { title: 'หน้าแรก', render: renderHome },
-  today: { title: 'งานวันนี้', render: renderToday, admin: true },
+  today: { title: 'งานวันนี้', render: renderToday, admin: true, group: 'today' },
   request: { title: 'เบิกพัสดุ', render: renderRequestForm },
   mine: { title: 'ใบเบิกของฉัน', render: renderMine },
   items: { title: 'พัสดุคงเหลือ', render: renderItems },
+  tickets: { title: 'เช็คตั๋ว', render: renderTickets },
   requests: { title: 'ประวัติเบิก', render: renderRequests, admin: true, group: 'history' },
   dashboard: { title: 'ภาพรวม', render: renderDashboard, admin: true, group: 'reports' },
   users: { title: 'สถิติผู้ใช้งาน', render: renderUsers, admin: true, group: 'reports' },
@@ -821,9 +966,11 @@ const ROUTES = {
   settings: { title: 'ตั้งค่า', render: renderSettings, admin: true, group: 'settings' },
   sheet: { title: 'Google Sheet', render: renderSheet, admin: true, group: 'settings' },
   suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true, group: 'settings' },
-  board: { title: 'Live board', render: renderBoard, admin: true },
-  // เครื่องพิมพ์ใบเบิก: เปิดได้โดยไม่ต้องเข้าระบบก่อน (หน้านี้ขึ้นจอให้เข้าสู่ระบบเอง เปิดคอมใหม่แล้วไม่หลุดไปหน้าแรก)
-  print: { title: 'เครื่องพิมพ์ใบเบิก', render: renderPrintStation },
+  tempdn: { title: 'ใบส่งของชั่วคราว', render: renderTempNotes, admin: true, group: 'settings' },
+  board: { title: 'Live board', render: renderBoard, admin: true, group: 'reports' },
+  scan: { title: 'สแกนตั๋วรับของ', render: renderScan, admin: true, group: 'today' },
+  // เครื่องพิมพ์ใบเบิก: เปิดได้โดยไม่ต้องเข้าระบบก่อน (หน้านี้ขึ้นจอให้เข้าสู่ระบบเอง) · แท็บย่อยของงานวันนี้
+  print: { title: 'เครื่องพิมพ์ใบเบิก', render: renderPrintStation, group: 'today' },
   help: { title: 'วิธีใช้งาน', render: renderHelp },
 };
 
@@ -835,10 +982,10 @@ function currentRoute() {
 const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 function renderNav() {
-  // เมนูเจ้าหน้าที่แบ่งตามงาน: งานวันนี้ · เบิกพัสดุ · พัสดุคงเหลือ · ประวัติ (ใบเบิก + สต็อก)
-  // · รายงาน (รายงาน + ภาพรวม + สถิติ + งบ) · ตั้งค่า (รายการตัวเลือก + บริษัท + Google Sheet) มีแท็บย่อยในหน้า
-  const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['mine', 'ใบเบิกของฉัน'], ['items', 'พัสดุคงเหลือ'], ['help', 'วิธีใช้งาน']];
-  const staff = [['today', 'งานวันนี้'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['settings', 'ตั้งค่า', 'settings']];
+  // เมนูเจ้าหน้าที่แบ่งตามงาน (6 ข้อ): งานวันนี้ (+ สแกนตั๋ว + เครื่องพิมพ์ใบเบิก) · เบิกพัสดุ · พัสดุคงเหลือ · ประวัติ (ใบเบิก + สต็อก)
+  // · รายงาน (รายงาน + ภาพรวม + สถิติ + งบ + Live board) · ตั้งค่า (รายการตัวเลือก + บริษัท + ใบส่งของชั่วคราว + Google Sheet) มีแท็บย่อยในหน้า
+  const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['tickets', 'เช็คตั๋ว'], ['help', 'วิธีใช้งาน']];
+  const staff = [['today', 'งานวันนี้', 'today'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['settings', 'ตั้งค่า', 'settings']];
   const cur = currentRoute();
   const group = ROUTES[cur].group;
   const a = ([k, label, g]) => `<a href="#/${k === 'home' ? '' : k}" class="${k === cur || (g && g === group) ? 'active' : ''}">${label}</a>`;
@@ -887,6 +1034,8 @@ function updateBell() {
   }
 }
 $('#btn-bell').addEventListener('click', () => showAlerts());
+// ลิงก์ไปหน้าอื่นจากในหน้าต่าง (เช่น "ดูทะเบียนใบชั่วคราว" ในกระดิ่ง): ปิดหน้าต่างก่อน
+document.addEventListener('click', (e) => { if (e.target.closest('#modal a[href^="#/"]') && modalOpen()) closeModal(); });
 
 function showAlerts(tab) {
   const { low, exp, temp } = alertsView();
@@ -991,7 +1140,7 @@ document.addEventListener('click', (e) => {
 });
 
 // องค์ประกอบที่ค่อย ๆ ลอยขึ้นตามลำดับการอ่าน เมื่อเปลี่ยนหน้า (ไม่เล่นซ้ำตอนซิงก์ข้อมูล/พิมพ์ค้นหา)
-const ENTER = '.page > .banner, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
+const ENTER = '.page > .banner, .page > .hp-hero, .page > .hp-toc, .hp-end > .card, .rp-grid > .rp-card, .sup-grid > .sup-card2, .bg-grid > .bg-card2, .set-col > .card, .dash-hero, .task-row > .task, .dash-grid > .card, .stat3-row > .stat3, .page > .v2-bar, .hero > *, .choice, .stat-strip, .page > .page-head, #rf > .page-head, .page > .page-head-row, .page > .toolbar, #rf > .group, .item-card, .rows > li, .stats > .stat, .grid-2 > .card, .page > section.card';
 let enterTimer;
 function choreograph(page) {
   if (!motionOK()) return;
@@ -1022,11 +1171,13 @@ function countUp(root) {
 
 // แท็บย่อยของหน้าที่รวมกัน
 const SUBTABS = {
+  today: [['today', 'งานวันนี้'], ['scan', 'สแกนตั๋ว'], ['print', 'เครื่องพิมพ์ใบเบิก']],
   history: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']],
-  settings: [['settings', 'รายการตัวเลือก'], ['suppliers', 'บริษัท'], ['sheet', 'Google Sheet']],
-  reports: [['reports', 'รายงาน'], ['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน'], ['budget', 'งบประมาณแผนก']],
+  // ตัวเลขบนแท็บใบส่งของชั่วคราว = ใบที่ยังไม่ได้กรอกเลขจริง
+  settings: [['settings', 'รายการตัวเลือก'], ['suppliers', 'บริษัท'], ['tempdn', () => `ใบส่งของชั่วคราว${tempDeliveriesView().length ? ` <span class="seg-count warn">${fmtNum(tempDeliveriesView().length)}</span>` : ''}`], ['sheet', 'Google Sheet']],
+  reports: [['reports', 'รายงาน'], ['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน'], ['budget', 'งบประมาณแผนก'], ['board', 'Live board']],
 };
-// ตัวจับเวลาของหน้าที่เปิดอยู่ (เช่น หน้าใบเบิกของฉันดึงสถานะใหม่ทุก 1 นาที) ล้างทุกครั้งที่เปลี่ยนหน้า
+// ตัวจับเวลาของหน้าที่เปิดอยู่ (เช่น หน้าเช็คตั๋วดึงสถานะใหม่ทุก 1 นาที) ล้างทุกครั้งที่เปลี่ยนหน้า
 let pageTimer = null;
 function render(enter = false) {
   const key = currentRoute();
@@ -1034,23 +1185,28 @@ function render(enter = false) {
   clearInterval(pageTimer);
   pageTimer = null;
   if (key !== 'print') leavePrinter();
+  leaveScan();
   document.title = `${TEST_SITE ? '[ทดสอบ] ' : ''}${ROUTES[key].title} · ระบบเบิกพัสดุ`;
   renderNav();
   const page = $('#page');
   page.classList.remove('enter');
   page.innerHTML = '';
   $('.scroll-hint')?.remove();
+  $('.hx-sky')?.remove();
+  $('.hx-cue')?.remove();
+  page.classList.remove('home2');
   if (TEST_SITE) {
     page.insertAdjacentHTML('beforeend', testBanner());
   } else if (DEMO) {
     page.insertAdjacentHTML('beforeend', '<div class="banner">โหมดทดลอง — ข้อมูลเก็บเฉพาะในเบราว์เซอร์เครื่องนี้ เชื่อม Google Sheets ตามคู่มือใน README เพื่อใช้ร่วมกันทุกเครื่อง</div>');
   }
   document.body.classList.toggle('home-bg', key === 'home');
-  page.classList.toggle('wide', key === 'request'); // หน้าเบิกกว้างกว่าปกติ (2 คอลัมน์บนคอม/iPad แนวนอน)
-  const tabs = SUBTABS[ROUTES[key].group];
-  if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`);
+  page.classList.toggle('wide', key === 'request' || key === 'scan'); // หน้าเบิกกว้างกว่าปกติ (2 คอลัมน์บนคอม/iPad แนวนอน)
+  // แท็บย่อยเป็นเมนูของเจ้าหน้าที่ (หน้าเครื่องพิมพ์ใบเบิกเปิดได้ก่อนเข้าระบบ ไม่ต้องแสดง)
+  const tabs = isAdmin() ? SUBTABS[ROUTES[key].group] : null;
+  if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${typeof label === 'function' ? label() : label}</a>`).join('')}</nav>`);
   ROUTES[key].render(page);
-  if (enter) { choreograph(page); if (key === 'home') countUp(page); }
+  if (enter) choreograph(page);
 }
 
 let lastSnapshot = '';
@@ -1071,14 +1227,12 @@ async function route() {
     if (changed) window.scrollTo(0, 0);
     render(changed && !sameGroup);
     if (useVT && from === 'request' && key === 'home') {
-      const h = $('.choice.withdraw h2');
-      mark(h);
-      h?.closest('.choice')?.classList.remove('in');
+      mark($('#home-title'));
     }
     if (morph && key === 'request') $('#rf-title')?.closest('.page-head')?.classList.remove('in');
   };
   if (useVT) {
-    if (from === 'home' && key === 'request') mark($('.choice.withdraw h2'));
+    if (from === 'home' && key === 'request') mark($('#home-title'));
     document.documentElement.classList.add('vt');
     let vt;
     try { vt = document.startViewTransition(update); } catch { document.documentElement.classList.remove('vt'); update(); }
@@ -1130,6 +1284,7 @@ async function syncFromSheet({ manual = false } = {}) {
     else if (key === 'items' && redrawItems) redrawItems();
     else if (key === 'requests' && redrawRequests) redrawRequests();
     else if (key === 'today' && redrawToday) redrawToday();
+    else if (key === 'scan') drawRecent(); // หน้าสแกน: ไม่วาดใหม่ทั้งหน้า (กล้องจะดับ)
     else render();
   } catch (e) { if (hud) hud.fail(e.message); else toast(e.message, true); } finally {
     syncing = false;
@@ -1145,7 +1300,7 @@ setInterval(() => {
   const idle = Date.now() - lastActive;
   if (document.visibilityState !== 'visible' || idle > 5 * 60e3 || idle < 2000) return; // ไม่ดึงระหว่างกำลังกดปุ่ม
   // เฉพาะหน้าที่วาดใหม่ได้โดยไม่ทำให้สิ่งที่กำลังพิมพ์หาย
-  if (['home', 'request', 'items', 'dashboard'].includes(currentRoute())) syncFromSheet();
+  if (['home', 'request', 'items', 'dashboard', 'scan'].includes(currentRoute())) syncFromSheet();
 }, 45e3);
 // กลับมาที่แท็บ / แอปบนมือถือ → ดึงยอดล่าสุด
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncFromSheet(); });
@@ -1157,42 +1312,251 @@ function refresh() {
   render();
 }
 
+// ===================== ภาพพัสดุ 3 มิติ (docs/img) =====================
+// เดาภาพจากชื่อ/หมวดพัสดุ ไม่ต้องตั้งในชีต (ไม่ตรงคำไหนใช้ภาพกล่อง)
+const ART = [
+  ['glove', /ถุงมือ|glove/],
+  ['mask', /หน้ากาก|mask|n95/],
+  ['blade', /ใบมีด|blade|เข็ม|needle|syringe|ไซริ|กรรไกร|lancet|scalpel|มีด/],
+  ['tape', /เทป|tape|พลาสเตอร์|plaster|transpore|micropore|tegaderm|opsite|ปิดแผล|dressing|film/],
+  ['gauze', /ก๊อซ|ก็อซ|ก๊อส|gauze|สำลี|cotton|sponge|swab|ผ้า|pad/],
+  ['tube', /สาย|ท่อ|tube|foley|cath|line|airway|suction|cannula|canula|ett|way|connector|set/],
+  ['bottle', /ขวด|น้ำเกลือ|alcohol|แอลกอฮอล์|nss|solution|เจล|gel|สบู่|น้ำยา|ml|humidifier|spray/],
+  ['capsule', /ยา(?!ง)|capsule|tablet|เม็ด/],
+  ['clipboard', /กระดาษ|ปากกา|แฟ้ม|แบบฟอร์ม|ซอง|สมุด|paper|pen|สำนักงาน|เครื่องเขียน/],
+];
+const artCache = new Map();
+function itemArt(i) {
+  const key = `${i.name}|${i.category || ''}`;
+  if (!artCache.has(key)) {
+    const t = key.toLowerCase().replace(/(มิ|ไม่)ใช่ยา/g, ''); // หมวด "เวชภัณฑ์มิใช่ยา" ไม่ใช่ยา
+    artCache.set(key, (ART.find(([, re]) => re.test(t)) || ['box'])[0]);
+  }
+  return `img/${artCache.get(key)}.webp`;
+}
+const artImg = (i, cls = 'art-thumb') => `<span class="${cls}" aria-hidden="true"><img src="${itemArt(i)}" alt="" loading="lazy" decoding="async" width="88" height="88"></span>`;
+
+// ===================== ส่วนประกอบ UI v2 (ตามต้นแบบ) =====================
+// ป้ายแผนกสีเจล: สีตามชื่อแผนก (แผนกที่ไม่รู้จักได้สีจากชุดสีเดิมเสมอ)
+const DEPT_COLORS = { ICU: '#1d66dd', ER: '#c24a20', OR: '#17785f', LR: '#a3407a', IPD5: '#5b4fc4', IPD6: '#356d9e', OPD: '#7a5a17', CSSD: '#3d5577' };
+const DEPT_PALETTE = ['#1d66dd', '#c24a20', '#17785f', '#a3407a', '#5b4fc4', '#356d9e', '#7a5a17', '#3d5577', '#0e7c86', '#9a4d14'];
+function deptColor(d) {
+  const k = String(d || '').trim().toUpperCase();
+  if (DEPT_COLORS[k]) return DEPT_COLORS[k];
+  let h = 0;
+  for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return DEPT_PALETTE[h % DEPT_PALETTE.length];
+}
+const deptBadge = (d) => {
+  const t = String(d || '?').trim();
+  const short = t.length > 5 ? t.slice(0, 4) : t;
+  return `<span class="dept${short.length > 3 ? ' long' : ''}" style="--dc:${deptColor(t)}" aria-hidden="true">${esc(short)}</span>`;
+};
+// ป้ายสถานะมีจุด (good / warn / bad / info)
+const tag = (tone, text) => `<span class="tag ${tone}">${text}</span>`;
+// วันเวลาในข้อมูลเป็น "YYYY-MM-DD HH:MM:SS" (Safari อ่านแบบมีช่องว่างไม่ได้)
+const parseStamp = (s) => new Date(String(s || '').replace(' ', 'T'));
+const TIME_FMT = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit' });
+const fmtTime = (s) => { const d = parseStamp(s); return isNaN(d) ? '' : TIME_FMT.format(d); };
+const IC_DL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4L11 12.2V3ZM5 18h14v2H5v-2Z"/></svg>';
+// เวลาที่รอ (นาที/ชม.) จากเวลาที่เบิก
+function waitText(iso) {
+  const m = Math.max(0, Math.round((Date.now() - parseStamp(iso).getTime()) / 60000));
+  if (m < 60) return `${fmtNum(m)} นาที`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)} ชม.${m % 60 ? ` ${m % 60} นาที` : ''}`;
+  return `${fmtNum(Math.floor(m / 1440))} วัน`;
+}
+// หัววันในรายการ: วันนี้ / เมื่อวาน / วันที่
+function dayLabel(ymd) {
+  const d = new Date(ymd + 'T00:00:00');
+  const wd = d.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' });
+  const t = today();
+  const y = new Date(Date.now() - 864e5);
+  const yd = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+  return ymd === t ? `วันนี้ · ${wd}` : ymd === yd ? `เมื่อวาน · ${wd}` : wd;
+}
+
 // ===================== Home =====================
+// หน้าแรกแบบหน้าโชว์สินค้า: หัวเรื่องใหญ่กลางจอ ภาพ 3 มิติ ตัวเลขสด ขั้นตอน 3 ขั้น หมวดพัสดุ ช่วยเหลือ
+const ART_LABEL = { glove: 'ถุงมือ', mask: 'หน้ากาก', gauze: 'ผ้าก๊อซ / สำลี', tube: 'สาย / ท่อ', tape: 'เทป / ปิดแผล', bottle: 'น้ำยา / ขวด', blade: 'เข็ม / ใบมีด', capsule: 'ยา', clipboard: 'สำนักงาน', box: 'อื่น ๆ' };
+const artKind = (i) => itemArt(i).slice(4, -5);
 function renderHome(page) {
   const items = state.db.items.filter((i) => i.active);
   const ready = items.filter((i) => i.available_qty > 0);
   const low = items.filter(isLow);
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' });
-  const mine = mineList().length;
-  // กดตัวเลขเพื่อดูหน้าพัสดุคงเหลือ
-  const stat = (v, l, q = '', warn = false) =>
-    `<a href="#/items${q}" class="${warn ? 'warn' : ''}"><span class="v">${v}</span><span class="l">${l}</span></a>`;
+  // หมวดพัสดุ (เดาจากชื่อ) เรียงตามจำนวนรายการ ไม่รวม "อื่น ๆ"
+  const kinds = new Map();
+  for (const i of items) { const k = artKind(i); if (k !== 'box') kinds.set(k, (kinds.get(k) || 0) + 1); }
+  const topKinds = [...kinds].sort((x, y) => y[1] - x[1]).slice(0, 5); // ใบใหญ่ 1 + ใบเล็ก 4 เต็มตารางพอดี
+  const tel = CONTACT_PHONE.replace(/[^\d+]/g, '');
+  page.classList.add('home2');
   page.insertAdjacentHTML('beforeend', `
-    <section class="hero">
-      <p class="eyebrow">${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
-      <h1>เบิกพัสดุ<br><span class="gradient-text">ง่าย ๆ ด้วยคลิกเดียว</span></h1>
-      <p class="lead">เลือกพัสดุ กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+    <section class="hx hx2">
+      <p class="hx-pill"><i aria-hidden="true"></i>${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')}<span>· ${esc(todayTh)}</span></p>
+      <h1 class="hx-title"><span id="home-title">เบิกพัสดุ</span><span class="hx-grad">ง่าย ๆ <span class="nw">ในคลิกเดียว</span></span></h1>
+      <p class="hx-lead">เห็นยอดคงเหลือจริงก่อนเบิก กรอกชื่อและแผนก<br class="desk-br"> แล้วรับตั๋ว QR และใบเบิก PDF ได้ทันที</p>
+      <div class="hx-cta">
+        <a class="btn primary lg hx-go" href="#/request">เริ่มเบิกพัสดุ<span class="hx-go-shine" aria-hidden="true"></span></a>
+      </div>
+      <div class="hx-stage" aria-hidden="true">
+        <span class="hx-ring"></span>
+        <span class="hx-glow"></span>
+        <img class="hx-main" src="img/hero.webp" alt="" width="1099" height="878" decoding="async" fetchpriority="high">
+      </div>
     </section>
-    <div class="choice-grid${mine ? '' : ' single'}">
-      <a class="choice withdraw" href="#/request">
-        <span class="choice-icon">${ICON.withdraw}</span>
-        <h2>เบิกพัสดุ</h2>
-        <p>เวชภัณฑ์และวัสดุสิ้นเปลือง เบิกไปใช้ในหน่วยงานได้ทันที</p>
-        <span class="cta">เริ่มเบิกพัสดุ</span>
-      </a>
-      ${mine ? `<a class="choice mine" href="#/mine">
-        <span class="choice-icon">${ICON.doc}</span>
-        <h2>ใบเบิกของฉัน</h2>
-        <p>ดูสถานะใบเบิก ${fmtNum(mine)} ใบที่ส่งจากเครื่องนี้ และเปิดตั๋วรับของ</p>
-        <span class="cta">ดูสถานะ</span>
-      </a>` : ''}
-    </div>
-    ${helpNotice(true)}
-    <div class="stat-strip">
-      ${stat(fmtNum(items.length), 'รายการพัสดุ')}
-      ${stat(fmtNum(ready.length), 'มีของพร้อมเบิก')}
-      ${stat(fmtNum(low.length), 'หมด / ใกล้หมด', '?low=1', low.length > 0)}
-    </div>`);
+
+    <section class="hx-stats stat-strip" data-rv id="hx-next" aria-label="ภาพรวมพัสดุตอนนี้">
+      <a href="#/items"><span class="v">${fmtNum(items.length)}</span><span class="l">รายการพัสดุ</span></a>
+      <a href="#/items" class="ok"><span class="v">${fmtNum(ready.length)}</span><span class="l">มีของพร้อมเบิก</span></a>
+      <a href="#/items?low=1" class="${low.length ? 'warn' : ''}"><span class="v">${fmtNum(low.length)}</span><span class="l">หมด / ใกล้หมด</span></a>
+    </section>
+    <form class="hx-search" id="home-q" role="search" data-rv>
+      <label class="search">${ICON.search}<input type="search" name="q" autocomplete="off" placeholder="ค้นหาพัสดุ เช่น ถุงมือ, airway" aria-label="ค้นหาพัสดุ"></label>
+      <button class="hx-search-go" type="submit" aria-label="ค้นหาแล้วเริ่มเบิก">›</button>
+    </form>
+    <a class="hx-stock-link" data-rv href="#/items">ดูพัสดุคงเหลือทั้งหมด <span aria-hidden="true">›</span></a>
+
+    <section class="hx-sec" aria-labelledby="hx-steps-t">
+      <p class="hx-kicker" data-rv>ใช้งานง่าย</p>
+      <h2 class="hx-h2" id="hx-steps-t" data-rv>3 ขั้นตอน ได้ตั๋วทันที</h2>
+      <ol class="hx-steps" id="hx-steps">
+        <li data-rv><img src="img/box.webp" alt="" width="120" height="120" loading="lazy"><b><i>1</i>เลือกพัสดุ</b><span>ค้นหาหรือไล่ตาม A–Z / ก–ฮ เลือกได้หลายรายการในใบเดียว</span></li>
+        <li data-rv><img src="img/clipboard.webp" alt="" width="120" height="120" loading="lazy"><b><i>2</i>กรอกชื่อและแผนก</b><span>ชื่อหัวหน้าแผนก ระบบใส่ให้อัตโนมัติ ไม่ต้องกรอกกระดาษ</span></li>
+        <li data-rv><img src="img/chart.webp" alt="" width="120" height="120" loading="lazy"><b><i>3</i>รับตั๋ว QR และใบเบิก</b><span>แสดง QR ตอนรับของ บันทึกตั๋วลงแกลเลอรี่ หรือบันทึก PDF ไว้พิมพ์</span></li>
+      </ol>
+    </section>
+
+    <a class="hx-tq" data-rv href="#/tickets">
+      <span class="hx-tq-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3V3Zm2 2v4h4V5H5Zm8-2h8v8h-8V3Zm2 2v4h4V5h-4ZM3 13h8v8H3v-8Zm2 2v4h4v-4H5Zm8-2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm-6 2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h2v2h-2v-2Zm2 2h2v2h-2v-2Z"/></svg></span>
+      <span class="hx-tq-tx"><b>เบิกแล้ว? เช็คตั๋วของคุณ</b><span>กรอกชื่อจริงและแผนก ดู QR และบันทึกตั๋วได้อีกครั้ง</span></span>
+      <span class="hx-tq-go" aria-hidden="true">›</span>
+    </a>
+
+    ${topKinds.length ? `<section class="hx-sec" aria-labelledby="hx-kinds-t">
+      <p class="hx-kicker" data-rv>เลือกตามหมวด</p>
+      <h2 class="hx-h2" id="hx-kinds-t" data-rv>หาของที่ต้องการได้เร็วขึ้น</h2>
+      <div class="hx-bento">
+        ${topKinds.map(([k, n]) => `<a class="hx-tile" data-rv href="#/request?kind=${k}">
+          <img src="img/${k}.webp" alt="" width="120" height="120" loading="lazy">
+          <b>${esc(ART_LABEL[k])}</b><span>${fmtNum(n)} รายการ</span><i aria-hidden="true">›</i></a>`).join('')}
+      </div>
+    </section>` : ''}
+
+    <section class="hx-help" data-rv aria-label="ต้องการความช่วยเหลือ">
+      <img src="img/bell.webp" alt="" width="120" height="120" loading="lazy">
+      <div class="hx-help-tx"><h2>ของหมด หรือไม่แน่ใจ?</h2><p>ของที่หมดหรือคงเหลือ 0 ต้องติดต่อเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p></div>
+      <div class="hx-help-act">
+        ${tel ? `<a class="btn contact-call" href="tel:${esc(tel)}">${ICON.phone}<span>โทร ${esc(CONTACT_PHONE)}</span></a>` : ''}
+        ${CONTACT_LINE ? `<a class="btn contact-line" href="${esc(CONTACT_LINE)}" target="_blank" rel="noopener">${ICON.chat}<span>LINE</span></a>` : ''}
+        <a class="btn" href="#/help">${ICON.book}<span>วิธีใช้งาน</span></a>
+      </div>
+    </section>
+
+    <section class="hx-end" data-rv>
+      <span class="hx-end-glow" aria-hidden="true"></span>
+      <img src="img/cross.webp" alt="" width="120" height="120" loading="lazy" aria-hidden="true">
+      <h2>พร้อมเบิกแล้วใช่ไหม</h2>
+      <p>ใช้เวลาไม่ถึง 1 นาที</p>
+      <a class="btn primary lg" href="#/request">เริ่มเบิกพัสดุ</a>
+    </section>`);
+  homeSky();
+  $('#home-q').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = e.target.q.value.trim();
+    location.hash = q ? `#/request?q=${encodeURIComponent(q)}` : '#/request';
+  });
+  heroParallax($('.hx'));
+  reveal(page);
+}
+// ของ 3D ขยับตามเมาส์เล็กน้อย (เฉพาะคอมที่มีเมาส์ และไม่ได้ตั้งค่าลดการเคลื่อนไหว)
+function heroParallax(hero) {
+  if (!hero || !motionOK() || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  let raf = 0;
+  hero.addEventListener('pointermove', (e) => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const r = hero.getBoundingClientRect();
+      hero.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3));
+      hero.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5).toFixed(3));
+    });
+  });
+  hero.addEventListener('pointerleave', () => { hero.style.setProperty('--px', 0); hero.style.setProperty('--py', 0); });
+}
+// พื้นหลังหน้าแรก: แสงออโรร่าเคลื่อนช้า ๆ + ของ 3D และฟองอากาศไม่กี่ชิ้นลอยขึ้นตามการเลื่อนหน้า (อยู่นอก #page ลบทิ้งใน render())
+// ปุ่ม "เลื่อนลงดูต่อ" จางหายเมื่อเริ่มเลื่อน · เส้นขั้นตอนเติมสีตามการเลื่อน
+function homeSky() {
+  const sky = document.createElement('div');
+  sky.className = 'hx-sky';
+  sky.setAttribute('aria-hidden', 'true');
+  const things = [['capsule', 8, 18, 1.25, 58], ['glove', 84, 34, 0.8, 64], ['mask', 6, 78, 1.05, 52], ['tape', 88, 112, 0.7, 46], ['bottle', 12, 150, 0.95, 56]];
+  // ฉากหลัง: สีไล่เฉดหลอมรวม (mesh) + แสงนวลหลังหัวข้อ + ของ 3D ลอย + เม็ดละเอียด
+  sky.innerHTML = `<i class="sky-base"></i>
+    <div class="sky-mesh"><i class="m1"></i><i class="m2"></i><i class="m3"></i><i class="m4"></i><i class="m5"></i></div><i class="sky-halo"></i>
+    <div class="sk-float">${things.map(([img, x, y, k, w], n) => `<img src="img/${img}.webp" alt="" width="${w}" height="${w}" decoding="async" style="--x:${x}%;--y:${y}vh;--k:${k};--n:${n}">`).join('')}</div>
+    <i class="sky-grain"></i>`;
+  // ปุ่ม "เลื่อนลงดูต่อ" ลอยติดขอบล่างจอ (เห็นเสมอในจอแรก ไม่ว่าจอสูงเท่าไร)
+  const cue = document.createElement('button');
+  cue.type = 'button';
+  cue.className = 'hx-cue';
+  cue.setAttribute('aria-label', 'เลื่อนลงดูต่อ');
+  cue.innerHTML = '<span class="hx-cue-mouse" aria-hidden="true"><i></i></span><span class="hx-cue-tx">เลื่อนลงดูต่อ</span><span class="hx-cue-chev" aria-hidden="true"><i></i><i></i></span>';
+  document.body.append(sky, cue);
+  const steps = $('#hx-steps');
+  cue?.addEventListener('click', () => {
+    const t = $('#hx-next');
+    if (t) window.scrollTo({ top: t.getBoundingClientRect().top + scrollY - $('#nav-bar').offsetHeight - 16, behavior: motionOK() ? 'smooth' : 'auto' });
+  });
+  let raf = 0;
+  const update = () => {
+    raf = 0;
+    if (!sky.isConnected) { cue.remove(); removeEventListener('scroll', onScroll); return; }
+    const y = scrollY;
+    sky.style.setProperty('--sy', y.toFixed(0));
+    // สีพื้นหลังค่อย ๆ เปลี่ยนจากฟ้า → ชมพูพีชตามการเลื่อน (0 → 1 ตลอดหน้า)
+    cue?.classList.toggle('gone', y > 60);
+    if (steps) {
+      const r = steps.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (innerHeight * 0.7 - r.top) / r.height));
+      steps.style.setProperty('--p', p.toFixed(3));
+      [...steps.children].forEach((li, k) => li.classList.toggle('on', p >= (k + 0.2) / steps.children.length));
+    }
+  };
+  const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+  addEventListener('scroll', onScroll, { passive: true });
+  // คอม: ฉากหลังขยับตามเมาส์เล็กน้อย (มีมิติ) · มือถือ / ลดการเคลื่อนไหว = ไม่ขยับ
+  if (motionOK() && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    let praf = 0, mx = 0, my = 0;
+    const onMove = (e) => {
+      if (!sky.isConnected) { removeEventListener('pointermove', onMove); return; }
+      mx = e.clientX / innerWidth * 2 - 1; my = e.clientY / innerHeight * 2 - 1;
+      if (!praf) praf = requestAnimationFrame(() => { praf = 0; sky.style.setProperty('--mx', mx.toFixed(3)); sky.style.setProperty('--my', my.toFixed(3)); });
+    };
+    addEventListener('pointermove', onMove, { passive: true });
+  }
+  update();
+}
+// เนื้อหาค่อย ๆ ปรากฏเมื่อเลื่อนมาถึง (เบลอ → ชัด) · ลดการเคลื่อนไหว / ไม่รองรับ = แสดงทันที
+let revealIO = null;
+function reveal(root) {
+  revealIO?.disconnect();
+  const els = $$('[data-rv]', root);
+  if (!motionOK() || !('IntersectionObserver' in window)) return;
+  const groups = new Map();
+  els.forEach((el) => {
+    const p = el.parentElement;
+    const n = groups.get(p) || 0;
+    groups.set(p, n + 1);
+    el.style.setProperty('--rv-i', n);
+    el.classList.add('rv');
+  });
+  revealIO = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add('rv-in');
+    if (e.target.matches('.stat-strip')) countUp(e.target.parentElement);
+    revealIO.unobserve(e.target);
+  }), { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+  els.forEach((el) => revealIO.observe(el));
 }
 
 // ===================== Request form (เบิก) =====================
@@ -1208,13 +1572,6 @@ function contactButtons() {
   return `<div class="contact-btns">
     ${tel ? `<a class="btn contact-call" href="tel:${esc(tel)}">${ICON.phone}<span>โทร ${esc(CONTACT_PHONE)}</span></a>` : ''}
     ${CONTACT_LINE ? `<a class="btn contact-line" href="${esc(CONTACT_LINE)}" target="_blank" rel="noopener">${ICON.chat}<span>สอบถามทาง LINE</span></a>` : ''}
-  </div>`;
-}
-function stockOutNotice() {
-  if (!CONTACT_PHONE && !CONTACT_LINE) return '';
-  return `<div class="out-notice" role="note">
-    <div class="out-notice-txt"><b>ของหมด หรือคงเหลือ 0</b><span>หากต้องการเบิก ต้องติดต่อสอบถามเจ้าหน้าที่พัสดุก่อนทุกครั้ง</span></div>
-    ${contactButtons()}
   </div>`;
 }
 // แตะ "+ เลือก" ที่พัสดุที่หมด: ป๊อปอัปให้ติดต่อสอบถามก่อน (ถามครั้งเดียวต่อรายการ)
@@ -1244,57 +1601,110 @@ function renderRequestForm(page) {
   if (pre && pre.active && !state.picks[pre.id]) state.picks[pre.id] = 1;
   // มาจาก "เพิ่มประวัติย้อนหลัง → เบิกย้อนหลัง" ของหน้าพัสดุ: เปิดช่องวันที่ไว้ให้
   const backDate = isAdmin() && /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') ? params.get('date') : '';
+  // มาจากช่องค้นหาในหน้าแรก: ใส่คำค้นไว้ให้
+  const q0 = (params.get('q') || '').slice(0, 80);
+  let kind = ART_LABEL[params.get('kind')] ? params.get('kind') : '';
   if (params.toString()) history.replaceState(null, '', '#/request');
   const todayTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   page.insertAdjacentHTML('beforeend', `
     <form id="rf" class="wd" novalidate>
       <div class="page-head wd-head">
-        <p class="eyebrow">${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
-        <h1 id="rf-title">เบิกพัสดุ</h1>
-        <p class="lead" id="rf-lead">เลือกพัสดุ กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
-        ${helpNotice(true)}
+        <span class="wd-aura" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="wd-art" aria-hidden="true">
+          <img class="wd-art-main" src="img/box.webp" alt="" width="120" height="120">
+          <img class="wd-art-f f1" src="img/capsule.webp" alt="" width="120" height="120">
+          <img class="wd-art-f f2" src="img/glove.webp" alt="" width="120" height="120">
+        </span>
+        <div class="wd-head-row">
+          <div class="wd-head-text">
+            <p class="eyebrow">${esc(CONFIG.HOSPITAL_NAME || 'ระบบพัสดุ')} <span class="eyebrow-date">· ${esc(todayTh)}</span></p>
+            <h1 id="rf-title">เบิกพัสดุ</h1>
+            <p class="lead" id="rf-lead">กด + หรือพิมพ์จำนวน กรอกชื่อและแผนก แล้วรับใบเบิกเป็นไฟล์ PDF ได้ทันที</p>
+            <p class="wd-live" id="rf-live"></p>
+          </div>
+          <ol class="steps" id="rf-steps" aria-label="ขั้นตอนการเบิก">
+            <span class="steps-thumb" aria-hidden="true"></span>
+            <li data-step="1"><b>1</b><span>เลือกพัสดุ</span></li>
+            <li data-step="2"><b>2</b><span>กรอกชื่อ</span></li>
+            <li data-step="3"><b>3</b><span>ส่งใบเบิก</span></li>
+          </ol>
+        </div>
       </div>
       <aside class="group slip">
         <div class="slip-head">
           <span class="slip-ic" aria-hidden="true">${ICON.withdraw}</span>
-          <div><h2>ใบเบิกพัสดุ</h2><p class="slip-sub">ข้อมูลผู้เบิก</p></div>
-        </div>
-        <div class="fields">
-          ${nameFields(lsGet('last-first') || splitName(lsGet('last-name'))[0], lsGet('last-first') ? lsGet('last-last') : splitName(lsGet('last-name'))[1],
-            null, lsGet('last-dept'))}
-          <label class="field full" id="rf-note">หมายเหตุ <span class="hint">(ไม่บังคับ)</span>
-            <input name="note" placeholder="เช่น ใช้ทดแทนชั่วคราวระหว่างรอของ"></label>
-          ${isAdmin() ? `<label class="field full rf-date">วันที่เบิก <span class="hint">(เจ้าหน้าที่ · ลงใบเบิกย้อนหลังได้)</span>${dateInput('date', backDate || today())}
-            <span class="hint warn-t" id="rf-back" hidden>ลงย้อนหลัง: ใบนี้นับในรายงาน/งบของวันที่นี้ · เลขที่ใบเบิกตามปีของวันที่นี้ · ไม่แจ้งเตือน LINE</span></label>` : ''}
+          <div><h2>ใบเบิกพัสดุ</h2><p class="slip-sub">ฉบับร่าง · ${esc(new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }))}</p></div>
+          <span class="slip-n" id="rf-slip-n" hidden></span>
+          <button type="button" class="slip-close" data-slip-close aria-label="ปิดใบเบิก">×</button>
         </div>
         <div class="slip-items" id="rf-slip" aria-live="polite"></div>
+        <div class="slip-tear" aria-hidden="true"><i></i></div>
+        <div class="who">
+          <div class="who-card" id="rf-who" aria-hidden="true">
+            <span class="who-av" id="rf-av">${ICON.user}</span>
+            <span class="who-tx"><small>ผู้รับพัสดุ</small><b id="rf-who-n"></b><span id="rf-who-d"></span></span>
+            <span class="who-ok">${TOAST_IC.ok}</span>
+          </div>
+          <div class="fields who-fields">
+            <label class="field">ชื่อจริง <span class="req">*</span>
+              <input name="first_name" required autocomplete="given-name" lang="th" data-thai placeholder="เช่น สมชาย" value="${esc(lsGet('last-first') || splitName(lsGet('last-name'))[0])}"></label>
+            <label class="field">นามสกุล <span class="req">*</span>
+              <input name="last_name" required autocomplete="family-name" lang="th" data-thai placeholder="เช่น ใจดี" value="${esc(lsGet('last-first') ? lsGet('last-last') : splitName(lsGet('last-name'))[1])}"></label>
+            <p class="who-hint full"><span aria-hidden="true">ก</span>ชื่อจริง-นามสกุลจริง <b>ภาษาไทยเท่านั้น</b> · ไม่ใช้ชื่อเล่น</p>
+            <label class="field full">แผนก <span class="req">*</span>
+              <select name="department" required>${deptOptions(lsGet('last-dept'))}</select></label>
+            <p class="head-auto full" id="rf-head">${headNote(lsGet('last-dept'))}</p>
+            <button type="button" class="note-add full" id="rf-note-add">${IC.plus}เพิ่มหมายเหตุ <span>(ไม่บังคับ)</span></button>
+            <label class="field full" id="rf-note" hidden>หมายเหตุ <span class="hint">(ไม่บังคับ)</span>
+              <input name="note" placeholder="เช่น ใช้ทดแทนชั่วคราวระหว่างรอของ"></label>
+            ${isAdmin() ? `<label class="field full rf-date">วันที่เบิก <span class="hint">(เจ้าหน้าที่ · ลงใบเบิกย้อนหลังได้)</span>${dateInput('date', backDate || today())}
+              <span class="hint warn-t" id="rf-back" hidden>ลงย้อนหลัง: ใบนี้นับในรายงาน/งบของวันที่นี้ · เลขที่ใบเบิกตามปีของวันที่นี้ · ไม่แจ้งเตือน LINE</span></label>` : ''}
+          </div>
+        </div>
         <div class="checkout">
+          <span class="sum-thumbs" id="rf-thumbs" aria-hidden="true"></span>
           <div class="sum"><strong id="rf-count"></strong><b class="sum-money" id="rf-money" hidden></b><span id="rf-detail"></span></div>
           <p class="thai-block-note" hidden>⚠️ ชื่อ-นามสกุลมีภาษาอังกฤษ — แก้เป็นภาษาไทยก่อนจึงจะส่งได้</p>
+          <button type="button" class="btn primary lg" id="rf-open">ดูใบเบิก</button>
           <button class="btn primary lg" id="rf-submit"></button>
         </div>
       </aside>
-      <section class="group pick-col">
-        <div class="group-head"><h2>เลือกพัสดุ</h2></div>
-        ${stockOutNotice()}
+      <div class="slip-scrim" data-slip-close hidden></div>
+      <section class="pick-col" aria-labelledby="rf-pick-h">
+        <h2 class="sr-only" id="rf-pick-h">เลือกพัสดุ</h2>
         <div class="pick-tools">
-          <div class="search">${ICON.search}<input type="search" id="rf-q" autocomplete="off" placeholder="ค้นหา เช่น airway, ถุงมือ, NSO-010"></div>
-          <div class="pick-filter">
+          <div class="v2-bar pick-bar">
+            <div class="search">${ICON.search}<input type="search" id="rf-q" autocomplete="off" placeholder="ค้นหาชื่อหรือรหัส เช่น Foley, ถุงมือ, NSO-010"></div>
             <div class="segmented" id="rf-show">
               <button type="button" data-show="all">ทั้งหมด</button>
               <button type="button" data-show="ready">มีของ</button>
-              <button type="button" data-show="picked">ที่เลือก<span class="seg-count" id="rf-picked-n"></span></button>
+              <button type="button" data-show="picked">เลือกแล้ว<span class="seg-count" id="rf-picked-n"></span></button>
             </div>
-            <span class="muted small" id="rf-shown"></span>
           </div>
           <div class="az" id="rf-az"></div>
         </div>
+        <div class="v2-bar chips-bar"><div class="chips scroll" id="rf-kinds" role="group" aria-label="หมวดพัสดุ"></div><span class="muted small" id="rf-shown"></span></div>
+        <div class="v2-bar freq" id="rf-freq" hidden></div>
         <div id="rf-list"></div>
       </section>
     </form>`);
 
   const form = $('#rf');
+  // มือถือ/แท็บเล็ต (ตามต้นแบบ): เลือกพัสดุก่อน แล้วกด "ดูใบเบิก" เปิดใบเบิกขึ้นจากด้านล่างเพื่อกรอกชื่อและยืนยัน
+  const html = document.documentElement;
+  html.classList.remove('sheet-lock');
+  const sheetMq = matchMedia('(max-width: 999px)');
+  const setSheet = (open) => {
+    form.classList.toggle('slip-open', open);
+    html.classList.toggle('sheet-lock', open && sheetMq.matches);
+    $('.slip-scrim', form).hidden = !open;
+    if (open) { $('.slip', form).scrollTop = 0; addEventListener('hashchange', () => html.classList.remove('sheet-lock'), { once: true }); }
+  };
+  $('#rf-open').addEventListener('click', () => setSheet(true));
+  form.addEventListener('click', (e) => { if (e.target.closest('[data-slip-close]')) setSheet(false); });
+  form.addEventListener('keydown', (e) => { if (e.key === 'Escape' && form.classList.contains('slip-open')) setSheet(false); });
+  sheetMq.addEventListener?.('change', () => setSheet(false));
   // วันที่เบิกย้อนหลัง: บอกว่าเป็นใบย้อนหลัง
   const drawBack = () => { const d = form.date && parseThDate(form.date.value); $('#rf-back').hidden = !(d && d < today()); };
   form.date?.addEventListener('input', drawBack);
@@ -1302,6 +1712,28 @@ function renderRequestForm(page) {
   if (backDate) setTimeout(() => form.date?.focus(), 300);
   // เปลี่ยนแผนก → แสดงชื่อหัวหน้าแผนกนั้น (ระบบใส่ให้ตอนบันทึก)
   form.department.addEventListener('change', () => { $('#rf-head').innerHTML = headNote(form.department.value); });
+  // บัตรผู้รับพัสดุ: อักษรแรกของชื่อบนวงกลมสีของแผนก อัปเดตตามที่พิมพ์
+  function drawWho() {
+    const f = form.first_name.value.trim(), l = form.last_name.value.trim(), d = form.department.value;
+    const card = $('#rf-who');
+    const ch = f.replace(/^[เแโใไ]/, '').charAt(0);
+    const av = $('#rf-av');
+    if (av.dataset.ch !== ch) { av.dataset.ch = ch; av.innerHTML = ch ? esc(ch) : ICON.user; bump(av); }
+    av.style.setProperty('--dc', d ? deptColor(d) : '');
+    $('#rf-who-n').textContent = f || l ? `${f} ${l}`.trim() : 'ยังไม่ได้กรอกชื่อ';
+    $('#rf-who-d').textContent = d ? deptFull(d) : 'เลือกแผนกด้านล่าง';
+    const done = !!(f && l && d && !thaiProblem(f) && !thaiProblem(l));
+    if (done && !card.classList.contains('done')) bump($('.who-ok', card));
+    card.classList.toggle('done', done);
+    card.classList.toggle('blank', !f && !l);
+  }
+  form.addEventListener('input', drawWho);
+  form.addEventListener('change', drawWho);
+  drawWho();
+  const noteBox = $('#rf-note'), noteAdd = $('#rf-note-add');
+  const showNote = (on) => { noteBox.hidden = !on; noteAdd.hidden = on; };
+  noteAdd.addEventListener('click', () => { showNote(true); form.note.focus(); });
+  form.note.addEventListener('blur', () => { if (!form.note.value.trim()) showNote(false); });
   const navH = () => $('#nav-bar').offsetHeight;
   const tools = $('.pick-tools');
   let spy = null;
@@ -1320,6 +1752,58 @@ function renderRequestForm(page) {
     if (on) az.scrollTo({ left: on.offsetLeft - (az.clientWidth - on.offsetWidth) / 2, behavior: motionOK() ? 'smooth' : 'auto' });
   }
   const allowed = () => itemsView().filter((i) => i.active);
+  // ขั้นตอน 1 เลือกพัสดุ → 2 กรอกชื่อ → 3 ส่งใบเบิก
+  function drawSteps() {
+    const picked = Object.keys(state.picks).length > 0;
+    const named = !!(form.first_name?.value.trim() && form.last_name?.value.trim() && form.department?.value);
+    const st = [picked ? 'done' : 'on', named ? 'done' : picked ? 'on' : '', picked && named ? 'on' : ''];
+    $$('#rf-steps li').forEach((li, k) => {
+      const was = li.className;
+      li.className = st[k];
+      li.querySelector('b').innerHTML = st[k] === 'done' ? TOAST_IC.ok : String(k + 1);
+      if (st[k] === 'on') li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+      if (st[k] === 'done' && was && was !== 'done' && motionOK()) li.classList.add('just-done');
+    });
+    moveThumb();
+    // ครบทุกขั้น: ปุ่มยืนยันมีแสงวิ่งชวนกด
+    const ready = picked && named;
+    $('#rf-submit').classList.toggle('go', ready);
+    $('#rf-open').classList.toggle('go', picked);
+  }
+  // แถบสีของขั้นตอนปัจจุบันเลื่อนไปมาแบบของเหลว (แทนการสลับสีทันที)
+  function moveThumb() {
+    const box = $('#rf-steps');
+    if (!box) return;
+    const on = $('li.on', box);
+    const th = $('.steps-thumb', box);
+    if (!th) return;
+    box.classList.toggle('has-thumb', !!on);
+    if (!on) return;
+    th.style.width = on.offsetWidth + 'px';
+    th.style.transform = `translateX(${on.offsetLeft}px)`;
+    if (!box.classList.contains('thumb-ready')) requestAnimationFrame(() => box.classList.add('thumb-ready'));
+  }
+  if ('ResizeObserver' in window) {
+    const ro = new ResizeObserver(() => moveThumb());
+    ro.observe($('#rf-steps'));
+    rfObservers.push(ro);
+  }
+  form.addEventListener('input', drawSteps);
+  form.addEventListener('change', drawSteps);
+  // เบิกบ่อยของแผนกนี้ (จำในเครื่องนี้หลังส่งใบเบิกสำเร็จ) · กดเพื่อเพิ่มทีละ 1
+  const freqOf = (d) => { try { return JSON.parse(lsGet('freq') || '{}')[d] || {}; } catch { return {}; } };
+  function drawFreq() {
+    const box = $('#rf-freq');
+    const d = form.department?.value || lsGet('last-dept') || '';
+    const f = freqOf(d);
+    const top = Object.keys(f).sort((a, b) => f[b] - f[a]).map(itemById).filter((i) => i && i.active).slice(0, 4);
+    box.hidden = top.length < 2;
+    if (box.hidden) return;
+    box.innerHTML = `<p class="freq-h"><b>${esc(d)} เบิกบ่อย</b> · กดเพื่อเพิ่มทีละ 1</p><div class="freq-list">${top.map((i) => {
+      const n = state.picks[i.id] || 0;
+      return `<button type="button" class="freq-it${n ? ' on' : ''}" data-inc="${i.id}" aria-label="เพิ่ม ${esc(i.name)}">${artImg(i, 'freq-art')}<span class="freq-n">${esc(i.name)}</span>${n ? `<b class="freq-q">${fmtNum(n)}</b>` : `<i class="freq-add">${IC.plus}</i>`}</button>`;
+    }).join('')}</div>`;
+  }
 
   function drawSummary() {
     const chosen = Object.entries(state.picks).map(([id, q]) => ({ item: itemById(id), q })).filter((x) => x.item);
@@ -1328,22 +1812,33 @@ function renderRequestForm(page) {
     $('#rf-count').textContent = chosen.length ? `${chosen.length} รายการ · ${fmtNum(chosen.reduce((s, x) => s + x.q, 0))} ${units.length === 1 ? units[0] : 'หน่วย'}` : 'ยังไม่ได้เลือกพัสดุ';
     const money = round2(chosen.reduce((s, x) => s + x.q * (x.item.price || 0), 0));
     $('#rf-money').hidden = !money;
-    $('#rf-money').textContent = `ราคารวม ${fmtMoney(money)} บาท`;
+    rollNum($('#rf-money'), lastMoney, money, fmtMoney, (v) => `ราคารวม ${v} บาท`);
     $('#rf-detail').textContent = chosen.length ? chosen.map((x) => `${x.item.name} ${fmtNum(x.q)} ${x.item.unit}${hasPack(x.item) ? ` (${pcsText(x.item, x.q)})` : ''}`).join(', ') : 'เลือกพัสดุที่ต้องการเบิกจากรายการด้านบน';
-    $('#rf-submit').textContent = 'ยืนยันการเบิก';
+    $('#rf-submit').textContent = matchMedia('(max-width: 600px)').matches ? 'ยืนยันใบเบิก' : 'ตรวจและยืนยันใบเบิก';
+    const sn = $('#rf-slip-n');
+    const snt = chosen.length ? `${fmtNum(chosen.length)} รายการ` : '';
+    if (sn.textContent !== snt) { sn.textContent = snt; sn.hidden = !snt; bump(sn); }
+    $('#rf-thumbs').innerHTML = chosen.slice(0, 3).map((x) => `<img src="${itemArt(x.item)}" alt="" width="34" height="34">`).join('');
     form.classList.toggle('has-picks', chosen.length > 0);
+    drawSteps();
     // ใบเบิกด้านขวา (จอกว้าง): รายการที่เลือกพร้อมปุ่มปรับจำนวน
     $('#rf-slip').innerHTML = chosen.length
       ? `<ul class="slip-list">${chosen.map(({ item: i, q }) => `<li>
+          <span class="slip-art" aria-hidden="true"><img src="${itemArt(i)}" alt="" width="36" height="36"></span>
           <div class="slip-name"><span>${esc(i.name)}</span><small>${esc(i.code)} · ${esc(i.unit)}${hasPack(i) ? ` · <b class="pcs">${fmtNum(q)} ${esc(i.unit)} = ${esc(pcsText(i, q))}</b>` : ''}${i.price > 0 ? ` · ${fmtMoney(i.price)} × ${fmtNum(q)} = <b>${fmtMoney(i.price * q)}</b> บาท` : ''}${q > i.available_qty ? ` · ${shortNote(BorrowCore.shortOf(i.available_qty, q), i.unit)}` : ''}</small></div>
           <div class="mini-step">
             <button type="button" data-dec="${i.id}" aria-label="${q === 1 ? 'นำออก' : 'ลด'} ${esc(i.name)}">${q === 1 ? IC.trash : IC.minus}</button>
             <b>${fmtNum(q)}</b>
             <button type="button" data-inc="${i.id}" aria-label="เพิ่ม ${esc(i.name)}" ${q >= MAX_QTY ? 'disabled' : ''}>${IC.plus}</button>
           </div></li>`).join('')}</ul>`
-      : `<div class="slip-empty">${ICON.box}<span>ยังไม่ได้เลือกพัสดุ<br><small>แตะ "+ เลือก" ที่รายการด้านซ้าย</small></span></div>`;
-    if (chosen.length && money) $('#rf-slip').insertAdjacentHTML('beforeend', `<div class="slip-total"><span>ราคารวมทั้งหมด</span><b>${fmtMoney(money)} บาท</b></div>`);
+      : `<div class="slip-empty"><img src="img/box.webp" alt="" width="64" height="64"><span><b>ใบเบิกยังว่างอยู่</b><small>แตะ "+ เพิ่มลงใบเบิก" ที่การ์ดพัสดุ</small></span></div>`;
+    if (chosen.length && money) {
+      $('#rf-slip').insertAdjacentHTML('beforeend', `<div class="slip-total"><span>ราคารวมทั้งหมด</span><b>${fmtMoney(money)} บาท</b></div>`);
+      rollNum($('#rf-slip .slip-total b'), lastMoney, money, fmtMoney, (v) => `${v} บาท`);
+    }
+    lastMoney = money;
   }
+  let lastMoney = 0;
 
   // ค้นหาแบบไม่สนตัวพิมพ์เล็ก/ใหญ่ ช่องว่าง และวงเล็บ: "airway100" เจอ "Airway 100mm"
   const norm = (v) => String(v).toLowerCase().replace(/[\s\-_.,()/*"]/g, '');
@@ -1359,8 +1854,8 @@ function renderRequestForm(page) {
   let tick = null; // การเปลี่ยนจำนวนล่าสุด ใช้เล่นอนิเมชันหลังวาดรายการใหม่
   // เบิกของที่หมดได้ ยอดจะติดลบ (ค้างจ่าย) แล้วหักล้างเมื่อรับเข้าครั้งถัดไป
   const stockBadge = (i) => i.available_qty < 0 ? `<span class="stock out">ติดลบ ${fmtNum(-i.available_qty)} ${esc(i.unit)}</span>`
-    : i.available_qty === 0 ? '<span class="stock out">หมด</span>'
-    : `<span class="stock ${isLow(i) ? 'low' : 'ok'}">${isLow(i) ? 'เหลือน้อย' : 'เหลือ'} ${fmtNum(i.available_qty)} ${esc(i.unit)}</span>`;
+    : `<span class="stock ${i.available_qty === 0 ? 'out' : isLow(i) ? 'low' : 'ok'}">คงเหลือ <b>${fmtNum(i.available_qty)}</b> ${esc(i.unit)}${isLow(i) && i.available_qty > 0 ? ' · เหลือน้อย' : ''}</span>`;
+  const stockTag = (i) => i.available_qty <= 0 ? tag('bad', 'หมด') : isLow(i) ? tag('warn', 'ใกล้หมด') : tag('good', 'พร้อมเบิก');
 
   function drawList() {
     const q = norm($('#rf-q').value.trim());
@@ -1369,11 +1864,20 @@ function renderRequestForm(page) {
     if (show === 'ready') items = items.filter((i) => i.available_qty > 0 || state.picks[i.id]);
     if (show === 'picked') items = items.filter((i) => state.picks[i.id]);
     if (q) items = items.filter((i) => norm(i.name + ' ' + i.code).includes(q));
+    const kn = {};
+    items.forEach((i) => { const k = artKind(i); kn[k] = (kn[k] || 0) + 1; });
+    if (kind) items = items.filter((i) => artKind(i) === kind);
+    $('#rf-kinds').innerHTML = `<button type="button" data-kind="" class="${kind ? '' : 'on'}">ทั้งหมด</button>` +
+      Object.keys(ART_LABEL).filter((k) => kn[k] || k === kind).sort((a, b) => (a === 'box') - (b === 'box') || (kn[b] || 0) - (kn[a] || 0))
+        .map((k) => `<button type="button" data-kind="${k}" class="${k === kind ? 'on' : ''}"><img src="img/${k}.webp" alt="" width="20" height="20">${esc(ART_LABEL[k])}<small>${fmtNum(kn[k] || 0)}</small></button>`).join('');
+    drawFreq();
     const pickedN = Object.keys(state.picks).length;
     $$('#rf-show button').forEach((b) => b.classList.toggle('active', b.dataset.show === show));
     const pn = pickedN ? ` ${pickedN}` : '';
     if ($('#rf-picked-n').textContent !== pn) { $('#rf-picked-n').textContent = pn; bump($('#rf-picked-n')); }
     $('#rf-shown').textContent = `${fmtNum(items.length)} / ${fmtNum(all.length)} รายการ`;
+    const readyN = all.filter((i) => i.available_qty > 0).length;
+    $('#rf-live').innerHTML = `<i aria-hidden="true"></i>มีของพร้อมเบิก <b>${fmtNum(readyN)}</b> จาก ${fmtNum(all.length)} รายการ`;
 
     const groups = new Map();
     for (const i of items) {
@@ -1386,9 +1890,11 @@ function renderRequestForm(page) {
       const n = state.picks[i.id] || 0;
       const out = i.available_qty <= 0;
       return `<li class="pick ${out ? 'out' : ''} ${n ? 'selected' : ''}">
+        <div class="card-top"><span class="code">${esc(i.code)}</span>${stockTag(i)}</div>
+        ${artImg(i, 'pick-art')}${n ? `<b class="pick-q" aria-hidden="true">×${fmtNum(n)}</b>` : ''}
         <div class="pick-body">
           <div class="pick-name">${esc(i.name)}</div>
-          <div class="pick-meta"><span class="code">${esc(i.code)}</span>${stockBadge(i)}${i.price > 0 ? `<span class="price">${fmtMoney(i.price)} บาท / ${esc(i.unit)}</span>` : ''}</div>
+          <div class="pick-meta">${stockBadge(i)}${i.price > 0 ? `<span class="price">${fmtMoney(i.price)} บาท / ${esc(i.unit)}</span>` : ''}</div>
           ${hasPack(i) ? `<div class="pick-pack">${packChip(i)}</div>` : ''}
           ${n && (hasPack(i) || i.price > 0) ? `<div class="pick-sum">เบิก <b>${fmtNum(n)} ${esc(i.unit)}</b>${hasPack(i) ? ` <b class="pcs">= ${esc(pcsText(i, n))}</b>` : ''}${i.price > 0 ? ` · รวม ${fmtMoney(i.price * n)} บาท` : ''}</div>` : ''}
         </div>
@@ -1397,7 +1903,7 @@ function renderRequestForm(page) {
             <input type="number" inputmode="numeric" min="0" max="${MAX_QTY}" value="${n}" data-qty="${i.id}" aria-label="จำนวน">
             <button type="button" data-inc="${i.id}" aria-label="เพิ่ม" ${n >= MAX_QTY ? 'disabled' : ''}>${IC.plus}</button>
           </div><span class="step-unit">${esc(i.unit)}</span></div>`
-          : `<button type="button" class="btn add-btn" data-inc="${i.id}">+ เลือก</button>`}
+          : `<button type="button" class="btn add-btn${out ? ' out-btn' : ''}" data-inc="${i.id}">${out ? `${ICON.phone}หมด · ขอเบิก` : `${IC.plus}เพิ่มลงใบเบิก`}</button>`}
       </li>`;
     };
     // แสดงหัวข้อ A B C … ก ข ค เฉพาะตอนดูรายการยาว ๆ
@@ -1413,7 +1919,7 @@ function renderRequestForm(page) {
             <ul class="list">${groups.get(k).map(row).join('')}</ul></div>`).join('')
         : `<ul class="list">${items.map(row).join('')}</ul>`)
       : (show === 'picked'
-        ? E(ICON.box, 'ยังไม่ได้เลือกพัสดุ', 'แตะ "+ เลือก" ที่รายการพัสดุ', '<button type="button" class="btn sm" data-show-set="ready">ดูรายการที่มีของ</button>')
+        ? E(ICON.box, 'ยังไม่ได้เลือกพัสดุ', 'แตะ "+ เพิ่มลงใบเบิก" ที่การ์ดพัสดุ', '<button type="button" class="btn sm" data-show-set="ready">ดูรายการที่มีของ</button>')
         : q && show === 'ready'
           ? E(ICON.search, `ไม่พบ "${qv}" ในรายการที่มีของ`, '', '<button type="button" class="btn sm" data-show-set="all">ค้นในทั้งหมด</button><button type="button" class="btn sm plain" data-clear-q>ล้างคำค้น</button>')
           : q
@@ -1438,7 +1944,7 @@ function renderRequestForm(page) {
     const from = state.picks[id] || 0;
     qty = Math.max(0, Math.min(MAX_QTY, Math.floor(Number(qty) || 0)));
     if (qty) state.picks[id] = qty; else delete state.picks[id];
-    if (qty) PdfDoc.preload(); // โหลดตัวสร้าง PDF (900 KB) ไว้ก่อน ใบเบิกจะพร้อมเร็วขึ้นหลังกดยืนยัน
+    if (qty) { PdfDoc.preload(); loadQr().catch(() => {}); } // โหลดตัวสร้าง PDF (900 KB) และ QR ไว้ก่อน ใบเบิก/ตั๋วจะพร้อมเร็วขึ้นหลังกดยืนยัน
     const ae = document.activeElement;
     tick = { id: String(id), from, to: qty, rect, zone: ae?.closest?.('#rf-slip') ? '#rf-slip' : '#rf-list',
       focus: ae?.matches?.('[data-dec]') ? 'dec' : ae?.matches?.('[data-inc]') ? 'inc' : ae?.matches?.('[data-qty]') ? 'qty' : null };
@@ -1450,28 +1956,75 @@ function renderRequestForm(page) {
     if (focus) [q(`data-${focus}`, zone), q('data-inc', zone), q('data-dec', zone), q('data-qty', zone)].find((el) => el && !el.disabled)?.focus({ preventScroll: true });
     if (!motionOK() || from === to) return;
     const li = (q('data-inc') || q('data-dec'))?.closest('.pick');
-    if (!from) { li?.classList.add('just-on'); if (!(rect && flyToCheckout(rect))) bump($('#rf-count')); }
+    if (!from) { li?.classList.add('just-on'); if (!(rect && flyToCheckout(rect, id))) bump($('#rf-count')); }
     else if (!to) { li?.classList.add('just-off'); bump($('#rf-count')); }
     else { q('data-qty')?.classList.add(to > from ? 'roll-up' : 'roll-down'); bump($('#rf-count')); }
   }
-  // จุดสีลอยโค้งจากปุ่ม "+ เลือก" เข้าแถบยืนยัน (เฉพาะการเลือกครั้งแรกของรายการนั้น)
-  function flyToCheckout(a) {
-    const to = $('#rf-count');
-    const bar = $('.checkout');
-    if (!to || !bar || !motionOK() || +getComputedStyle(bar).opacity < 0.5) return false;
-    const b = to.getBoundingClientRect();
+  // ภาพพัสดุลอยโค้งจากการ์ดเข้าใบเบิก (จอกว้าง: ลงแถวในใบเบิก · มือถือ: ลงแถบด้านล่าง) แล้วเด้งรับ
+  function flyToCheckout(a, id) {
+    if (!motionOK() || !a.width) return false;
+    const item = itemById(id);
+    const sheet = sheetMq.matches;
+    const inView = (el) => { const r = el?.getBoundingClientRect(); return r && r.width && r.top >= 0 && r.bottom <= innerHeight ? r : null; };
+    let row = sheet ? null : $(`#rf-slip [data-inc="${id}"]`)?.closest('li');
+    let land = row && inView(row);
+    if (!land) {
+      row = null;
+      const bar = $('.checkout');
+      if (sheet && (!bar || +getComputedStyle(bar).opacity < 0.5)) return false;
+      land = inView(sheet ? ($('#rf-thumbs img:last-child') || $('#rf-count')) : $('.slip-head')) || inView($('#rf-count'));
+      if (!land) return false;
+    }
+    const s0 = Math.min(a.width, 96), s1 = row ? 34 : 32;
     const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2;
-    const dx = b.left + 12 - x0, dy = b.top + b.height / 2 - y0;
+    const art = row && $('.slip-art', row)?.getBoundingClientRect();
+    const x1 = art ? art.left + art.width / 2 : land.left + land.width / 2, y1 = art ? art.top + art.height / 2 : land.top + land.height / 2;
     const o = document.createElement('i');
     o.className = 'fly';
-    o.innerHTML = '<i></i>';
+    o.innerHTML = `<i><img src="${item ? itemArt(item) : 'img/box.webp'}" alt="" width="${s0}" height="${s0}"></i>`;
     o.style.left = x0 + 'px';
     o.style.top = y0 + 'px';
+    o.style.setProperty('--s', s0 + 'px');
     document.body.append(o);
-    o.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${dx}px)` }], { duration: 480, easing: 'cubic-bezier(.3,0,.6,1)', fill: 'forwards' });
-    o.firstChild.animate([{ transform: 'translateY(0) scale(1)' }, { transform: `translateY(${dy}px) scale(.5)`, opacity: 0.5 }],
-      { duration: 480, easing: 'cubic-bezier(.5,-0.6,.8,.6)', fill: 'forwards' }).finished.then(() => { o.remove(); bump($('#rf-count')); }, () => o.remove());
+    row?.classList.add('incoming');
+    const dur = 640;
+    o.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${x1 - x0}px)` }], { duration: dur, easing: 'cubic-bezier(.35,0,.55,1)', fill: 'forwards' });
+    o.firstChild.animate([
+      { transform: 'translateY(0) scale(1) rotate(0)', offset: 0 },
+      { transform: `translateY(${(y1 - y0) * 0.15 - 70}px) scale(${(s0 + s1) / 2 / s0}) rotate(-14deg)`, offset: 0.35 },
+      { transform: `translateY(${(y1 - y0) * 0.92}px) scale(${(s1 / s0) * 1.1}) rotate(0)`, opacity: 1, offset: 0.86 },
+      { transform: `translateY(${y1 - y0}px) scale(${s1 / s0}) rotate(0)`, opacity: 0, offset: 1 },
+    ], { duration: dur, easing: 'cubic-bezier(.45,0,.4,1)', fill: 'forwards' }).finished.then(() => {
+      o.remove();
+      if (row) { row.classList.remove('incoming'); row.classList.add('land'); }
+      sparkBurst({ left: x1 - 10, top: y1 - 10, width: 20, height: 20 }, 8);
+      bump($('#rf-count'));
+      bump($('#rf-thumbs'));
+    }, () => { o.remove(); row?.classList.remove('incoming'); });
     return true;
+  }
+  // การ์ดเอียงตามเมาส์ + แสงสะท้อน (เฉพาะเมาส์/ทัชแพด)
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    const list = $('#rf-list');
+    let tilt = null, tf = 0;
+    const reset = (c) => { if (c) { c.classList.remove('tilting'); c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); } };
+    list.addEventListener('pointermove', (e) => {
+      if (!motionOK()) return;
+      const card = e.target.closest('.pick');
+      if (tilt !== card) { reset(tilt); tilt = card; }
+      if (!card) return;
+      cancelAnimationFrame(tf);
+      tf = requestAnimationFrame(() => {
+        const r = card.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+        card.classList.add('tilting');
+        card.style.setProperty('--rx', ((0.5 - py) * 7).toFixed(2) + 'deg');
+        card.style.setProperty('--ry', ((px - 0.5) * 9).toFixed(2) + 'deg');
+        card.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+        card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+      });
+    });
+    list.addEventListener('pointerleave', () => { cancelAnimationFrame(tf); reset(tilt); tilt = null; });
   }
   $('#rf-list').addEventListener('click', (e) => {
     const ss = e.target.closest('[data-show-set]');
@@ -1481,8 +2034,10 @@ function renderRequestForm(page) {
     const dec = e.target.closest('[data-dec]');
     if (inc) {
       const it = itemById(inc.dataset.inc);
-      const rect = inc.classList.contains('add-btn') ? inc.getBoundingClientRect() : null;
-      const add = () => setQty(inc.dataset.inc, (state.picks[inc.dataset.inc] || 0) + 1, rect);
+      const first = inc.classList.contains('add-btn');
+      const btn = first ? inc.getBoundingClientRect() : null;
+      const rect = first ? ($('.pick-art img', inc.closest('.pick')) || inc).getBoundingClientRect() : null;
+      const add = () => { if (btn) sparkBurst(btn, 12); setQty(inc.dataset.inc, (state.picks[inc.dataset.inc] || 0) + 1, rect); };
       if (it && it.available_qty <= 0 && !state.picks[it.id]) askOutOfStock(it, add); else add();
     }
     if (dec) setQty(dec.dataset.dec, (state.picks[dec.dataset.dec] || 0) - 1);
@@ -1493,6 +2048,15 @@ function renderRequestForm(page) {
   });
   // พิมพ์ค้นหาเร็ว ๆ วาดรายการใหม่ครั้งเดียวต่อเฟรม (ไม่วาด 301 แถวทุกตัวอักษร)
   let qFrame = 0;
+  $('#rf-kinds').addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; drawList(); } });
+  $('#rf-freq').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-inc]');
+    if (!b) return;
+    const it = itemById(b.dataset.inc);
+    const add = () => setQty(b.dataset.inc, (state.picks[b.dataset.inc] || 0) + 1);
+    if (it && it.available_qty <= 0 && !state.picks[it.id]) askOutOfStock(it, add); else add();
+  });
+  form.department.addEventListener('change', drawFreq);
   $('#rf-q').addEventListener('input', () => { cancelAnimationFrame(qFrame); qFrame = requestAnimationFrame(drawList); });
   $$('#rf-show button').forEach((b) => b.addEventListener('click', () => { show = b.dataset.show; drawList(); }));
   // กดตัวอักษร → เลื่อนไปที่กลุ่มนั้น (เผื่อความสูงแถบเมนูและแถบค้นหาที่ติดอยู่ด้านบน)
@@ -1552,12 +2116,20 @@ function renderRequestForm(page) {
       lsSet('last-first', data.first_name);
       lsSet('last-last', data.last_name);
       lsSet('last-dept', data.department);
-      // ใบเบิกของฉัน: จำใบนี้ไว้ในเครื่อง (เจ้าหน้าที่ที่เบิกแทนผู้อื่นไม่ต้องจำ)
+      // หน้าเช็คตั๋ว: จำใบนี้ไว้ในเครื่อง (เจ้าหน้าที่ที่เบิกแทนผู้อื่นไม่ต้องจำ)
       const sent = state.db.requests.find((x) => x.id === id);
       if (sent && !isAdmin()) rememberMine({ request_no: sent.request_no, token: sent.token || '' });
+      try {
+        const all = JSON.parse(lsGet('freq') || '{}');
+        const f = all[data.department] || (all[data.department] = {});
+        items.forEach((l) => { f[l.item_id] = (f[l.item_id] || 0) + 1; });
+        lsSet('freq', JSON.stringify(all));
+      } catch { /* เก็บไม่ได้ก็ไม่เป็นไร */ }
       state.picks = {};
+      setSheet(false);
       lastSnapshot = JSON.stringify(state.db);
       form.note.value = '';
+      showNote(false);
       if (form.date) { form.date.value = thDate(today()); drawBack(); }
       $('#rf-q').value = '';
       drawList();
@@ -1570,7 +2142,9 @@ function renderRequestForm(page) {
 
   // ตัดรายการที่ถูกลบ/ปิดใช้งานออกจากที่เลือกไว้
   for (const id of Object.keys(state.picks)) if (!itemById(id)?.active) delete state.picks[id];
+  if (q0) $('#rf-q').value = q0;
   drawList();
+  if (q0 || kind) requestAnimationFrame(() => $('.pick-col')?.scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' }));
 }
 
 // รายการพัสดุในใบเบิก บรรทัดละ 1 รายการ ลงท้ายด้วยจำนวน (ยาวเกิน max แสดง "และอีก n รายการ")
@@ -1584,29 +2158,41 @@ function confirmWithdraw(data, items, onOk) {
   const lines = items.map(({ item_id, qty }) => {
     const i = itemById(item_id);
     const short = BorrowCore.shortOf(i.available_qty, qty);
-    return { name: i.name, code: i.code, unit: i.unit, qty, price: i.price || 0, short, value: round2(qty * (i.price || 0)), neg: qty > i.available_qty, pcs: pcsText(i, qty) };
+    return { name: i.name, code: i.code, unit: i.unit, qty, price: i.price || 0, short, value: round2(qty * (i.price || 0)), neg: qty > i.available_qty, pcs: pcsText(i, qty), art: itemArt(i) };
   });
   const total = round2(lines.reduce((s, l) => s + l.value, 0));
   const qty = lines.reduce((s, l) => s + l.qty, 0);
+  const ch = data.first_name.replace(/^[เแโใไ]/, '').charAt(0);
+  const when = data.date ? thDate(data.date) : new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+  // ป๊อปอัปยืนยันแบบใบเสร็จ: บัตรผู้รับ · รายการพร้อมภาพพัสดุ · รอยปรุ · ยอดรวมนับขึ้น
   confirmBox({
     title: 'ยืนยันการเบิกพัสดุ?',
     tone: 'primary',
-    icon: ICON.withdraw,
-    cls: 'wd-confirm',
+    icon: '<img src="img/clipboard.webp" alt="" width="96" height="96">',
+    cls: 'wd-confirm wdc',
     cancel: 'กลับไปแก้ไข',
     ok: 'ยืนยันเบิก',
-    html: `<p class="wd-who"><b>${esc(data.borrower_name.trim())}</b> · ${esc(deptFull(data.department))}${data.head_name ? `<br><span class="muted small">หัวหน้าแผนก (ผู้เบิกในใบเบิก): ${esc(data.head_name)}</span>` : ''}</p>
-      ${data.date ? `<p class="hint warn-t">${ICON.clock} ลงใบเบิกย้อนหลัง วันที่ <b>${thDate(data.date)}</b> · นับในรายงานของวันที่นี้</p>` : ''}
-      <div class="wd-lines"><table>
-        <thead><tr><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">รวม (บาท)</th></tr></thead>
-        <tbody>${lines.map((l) => `<tr><td>${esc(l.name)}<div class="muted small">${esc(l.code)}${l.price ? ` · ${fmtMoney(l.price)} บาท / ${esc(l.unit)}` : ''}${l.neg ? ` · ${shortNote(l.short, l.unit)}` : ''}</div></td>
-          <td class="num">${fmtNum(l.qty)} ${esc(l.unit)}${l.pcs ? `<div class="pcs-tag">= ${esc(l.pcs)}</div>` : ''}</td><td class="num">${l.price ? fmtMoney(l.value) : '-'}</td></tr>`).join('')}</tbody>
-      </table></div>
-      <div class="wd-total"><span>${fmtNum(lines.length)} รายการ · ${fmtNum(qty)} หน่วย</span><span>ราคารวม <b>${fmtMoney(total)}</b> บาท</span></div>
-      ${data.note ? `<p class="muted small">หมายเหตุ: ${esc(data.note)}</p>` : ''}
+    html: `<p class="wdc-sub">ตรวจรายการอีกครั้งก่อนส่ง · ${esc(when)}</p>
+      <div class="wdc-ticket">
+        <div class="wdc-who"><span class="who-av" style="--dc:${deptColor(data.department)}">${esc(ch)}</span>
+          <span class="who-tx"><small>ผู้รับพัสดุ</small><b>${esc(data.borrower_name.trim())}</b><span>${esc(deptFull(data.department))}</span></span></div>
+        ${data.head_name ? `<p class="wdc-head">ผู้เบิกในใบเบิก (หัวหน้าแผนก) <b>${esc(data.head_name)}</b></p>` : ''}
+        ${data.date ? `<p class="hint warn-t">${ICON.clock} ลงใบเบิกย้อนหลัง วันที่ <b>${thDate(data.date)}</b> · นับในรายงานของวันที่นี้</p>` : ''}
+        <ul class="wdc-lines">${lines.map((l, k) => `<li style="--i:${k}">
+          <span class="slip-art" aria-hidden="true"><img src="${l.art}" alt="" width="36" height="36"></span>
+          <span class="wdc-n"><b>${esc(l.name)}</b><small>${esc(l.code)}${l.price ? ` · ${fmtMoney(l.price)} บาท / ${esc(l.unit)}` : ''}${l.neg ? ` · ${shortNote(l.short, l.unit)}` : ''}</small>${l.pcs ? `<small class="pcs-tag">= ${esc(l.pcs)}</small>` : ''}</span>
+          <span class="wdc-q"><b>×${fmtNum(l.qty)}</b><small>${esc(l.unit)}</small></span>
+          ${total ? `<span class="wdc-v">${l.price ? fmtMoney(l.value) : '-'}</span>` : ''}</li>`).join('')}</ul>
+        <div class="slip-tear" aria-hidden="true"><i></i></div>
+        <div class="wdc-total"><span><b class="wdc-cnt">${fmtNum(lines.length)}</b> รายการ · ${fmtNum(qty)} หน่วย</span>${total ? `<span class="wdc-money">ราคารวม <b id="wdc-money">${fmtMoney(motionOK() ? 0 : total)}</b> บาท</span>` : ''}</div>
+        ${data.note ? `<p class="wdc-note">หมายเหตุ: ${esc(data.note)}</p>` : ''}
+      </div>
       ${lines.some((l) => l.neg) && (CONTACT_PHONE || CONTACT_LINE) ? `<div class="out-notice compact"><div class="out-notice-txt"><b>มีรายการที่ของไม่พอ / หมด</b><span>กรุณาติดต่อสอบถามเจ้าหน้าที่พัสดุก่อนเบิก</span></div>${contactButtons()}</div>` : ''}`,
     onOk,
   });
+  const d = $('dialog.wdc');
+  $('[data-c="ok"]', d)?.classList.add('go');
+  if (total && motionOK()) setTimeout(() => rollNum($('#wdc-money', d), 0, total, fmtMoney, undefined, 800), 380);
 }
 
 // ===================== Google Sheet (เจ้าหน้าที่) =====================
@@ -1705,6 +2291,381 @@ function lineCard() {
   </section>`;
 }
 
+// ===================== ตั๋วเบิก + QR code (บันทึกเป็นรูปลงแกลเลอรี่ได้) =====================
+// QR เปิดหน้าเช็คตั๋ว: เจ้าหน้าที่ (เข้าสู่ระบบแล้ว) ไปที่ใบเบิกในหน้าประวัติทันที แล้วติ๊กรับของได้ · ผู้เบิกกรอกชื่อจริง + แผนกเพื่อดูตั๋ว
+// t = รหัสลับของใบเบิก: เครื่องพิมพ์ใบเบิกที่เคาน์เตอร์ใช้ตรวจตั๋ว · มือถือที่สแกนเปิดลิงก์นี้จำใบเบิกไว้ในหน้าเช็คตั๋ว
+const ticketUrl = (r) => `${location.origin}${location.pathname}#/tickets?doc=${encodeURIComponent(r.request_no)}${r.token ? `&t=${encodeURIComponent(r.token)}` : ''}`;
+let qrLib = null;
+// โหลดตัวสร้าง QR (vendor/qrcode.js, MIT) เมื่อใช้ครั้งแรก
+const loadQr = () => qrLib || (qrLib = new Promise((ok, no) => {
+  if (window.qrcode) { ok(window.qrcode); return; }
+  const sc = document.createElement('script');
+  sc.src = 'vendor/qrcode.js';
+  sc.onload = () => (window.qrcode ? ok(window.qrcode) : no(new Error('โหลดตัวสร้าง QR ไม่สำเร็จ')));
+  sc.onerror = () => { qrLib = null; no(new Error('โหลดตัวสร้าง QR ไม่สำเร็จ')); };
+  document.head.append(sc);
+}));
+async function qrMatrix(text) {
+  const lib = await loadQr();
+  const q = lib(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  return { n, dark: (y, x) => q.isDark(y, x) };
+}
+// QR เป็น SVG (คมทุกขนาดจอ) · ช่องดำต่อกันในแถวรวมเป็นเส้นเดียว ไฟล์เล็ก
+function qrSvg(m) {
+  let d = '';
+  for (let y = 0; y < m.n; y++) {
+    for (let x = 0; x < m.n; x++) {
+      if (!m.dark(y, x)) continue;
+      let w = 1;
+      while (x + w < m.n && m.dark(y, x + w)) w++;
+      d += `M${x} ${y}h${w}v1h-${w}z`;
+      x += w - 1;
+    }
+  }
+  return `<svg viewBox="0 0 ${m.n} ${m.n}" shape-rendering="crispEdges" aria-hidden="true"><path d="${d}"/></svg>`;
+}
+const initialOf = (name) => String(name || '').trim().replace(/^[เแโใไ]/, '').charAt(0);
+const loadImg = (src) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+// วาดตั๋วเป็นรูป PNG กว้าง 1080 px (ขนาดเหมาะกับแกลเลอรี่มือถือ) · art = ใส่ภาพพัสดุ 3 มิติ
+async function drawTicket(r, m, art = true) {
+  const css = getComputedStyle(document.documentElement);
+  const FD = css.getPropertyValue('--font-display').trim() || 'sans-serif';
+  const FB = css.getPropertyValue('--font').trim() || 'sans-serif';
+  if (document.fonts?.load) {
+    await Promise.race([
+      Promise.all([`600 60px ${FD}`, `500 30px ${FB}`, `600 30px ${FB}`, `400 30px ${FB}`].map((f) => document.fonts.load(f, 'ใบเบิกพัสดุ WD'))),
+      new Promise((ok) => setTimeout(ok, 2500)),
+    ]).catch(() => {});
+  }
+  const lines = r.items;
+  const SHOW = lines.length > 7 ? 6 : lines.length;
+  const imgs = art ? await Promise.all([loadImg('img/box.webp'), ...lines.slice(0, SHOW).map((l) => loadImg(itemArt(itemById(l.item_id) || { name: l.name })))]) : [];
+  const W = 1080, M = 56, X = M, CW = W - M * 2, PAD = 56;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = 2400;
+  const g = cv.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, W, cv.height);
+  bg.addColorStop(0, '#e3eefd');
+  bg.addColorStop(0.55, '#eef4fd');
+  bg.addColorStop(1, '#e2f5ee');
+  const font = (w, px, fam = FB) => { g.font = `${w} ${px}px ${fam}`; };
+  const fit = (t, max) => { t = String(t); if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+  const rr = (x, y, w, h, rad) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, rad) : g.rect(x, y, w, h); };
+  // ความสูงของการ์ด: หัว + เลขที่/QR + รอยปรุ + ผู้รับ + รายการ + ยอดรวม + ท้าย
+  const ROW = 96;
+  const headH = 200, mainH = 400, whoH = r.head_name ? 220 : 180;
+  const listH = 56 + SHOW * ROW + (lines.length > SHOW ? 52 : 0);
+  const CH = headH + mainH + 40 + whoH + listH + 130 + 90;
+  const H = CH + M * 2;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+  // แสงนุ่ม ๆ บนพื้น
+  [[160, 140, 380, 'rgba(185,211,251,.55)'], [W - 120, H - 220, 420, 'rgba(195,236,223,.6)']].forEach(([cx, cy, rad, c]) => {
+    const rg = g.createRadialGradient(cx, cy, 0, cx, cy, rad); rg.addColorStop(0, c); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  });
+  // การ์ด
+  g.save();
+  g.shadowColor = 'rgba(14,34,64,.18)'; g.shadowBlur = 60; g.shadowOffsetY = 24;
+  rr(X, M, CW, CH, 48); g.fillStyle = '#fff'; g.fill();
+  g.restore();
+  g.save();
+  rr(X, M, CW, CH, 48); g.clip();
+  const hd = g.createLinearGradient(X, M, X + CW, M + headH);
+  hd.addColorStop(0, '#4d8ff0'); hd.addColorStop(1, '#1d66dd');
+  g.fillStyle = hd; g.fillRect(X, M, CW, headH);
+  g.fillStyle = 'rgba(255,255,255,.12)';
+  g.beginPath(); g.arc(X + CW - 120, M + 10, 190, 0, Math.PI * 2); g.fill();
+  g.restore();
+  let y = M;
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = 'rgba(255,255,255,.86)'; font(500, 30);
+  g.fillText(fit(CONFIG.HOSPITAL_NAME || 'ระบบเบิกพัสดุ', CW - PAD * 2 - 200), X + PAD, y + 78);
+  g.fillStyle = '#fff'; font(600, 66, FD);
+  g.fillText('ใบเบิกพัสดุ', X + PAD, y + 158);
+  if (imgs[0]) g.drawImage(imgs[0], X + CW - PAD - 170, y + 16, 170, 170);
+  // เลขที่เอกสาร + QR
+  y += headH;
+  const QS = 300, qx = X + CW - PAD - QS, qy = y + 44;
+  g.fillStyle = '#7a8aa3'; font(500, 28);
+  g.fillText('เลขที่เอกสาร', X + PAD, y + 90);
+  g.fillStyle = '#0b5cc4'; font(600, 100, FD);
+  g.fillText(fit(r.request_no, qx - X - PAD - 24), X + PAD, y + 200);
+  g.fillStyle = '#4b5b73'; font(400, 30);
+  const when = r.edited_at ? `แก้ไข ${fmtDateTime(r.edited_at)}` : fmtDateTime(r.created_at);
+  g.fillText(fit(when, qx - X - PAD - 24), X + PAD, y + 256);
+  g.fillStyle = '#2a9d6c'; font(600, 28);
+  g.fillText('● e-Ticket ใบเบิกอิเล็กทรอนิกส์', X + PAD, y + 320);
+  rr(qx - 6, qy - 6, QS + 12, QS + 12, 28); g.fillStyle = '#eef4fd'; g.fill();
+  rr(qx, qy, QS, QS, 22); g.fillStyle = '#fff'; g.fill();
+  const cell = Math.floor((QS - 48) / m.n), q0 = (QS - cell * m.n) / 2; // ขอบขาวรอบ QR ≥ 3 ช่อง ให้สแกนติดง่าย
+  g.fillStyle = '#0d2a52';
+  for (let a = 0; a < m.n; a++) for (let b = 0; b < m.n; b++) if (m.dark(a, b)) g.fillRect(qx + q0 + b * cell, qy + q0 + a * cell, cell, cell);
+  g.fillStyle = '#7a8aa3'; font(500, 24); g.textAlign = 'center';
+  g.fillText('สแกนเพื่อเปิดใบเบิก', qx + QS / 2, qy + QS + 44);
+  g.textAlign = 'left';
+  // รอยปรุ
+  y += mainH;
+  g.strokeStyle = 'rgba(14,34,64,.18)'; g.lineWidth = 3; g.setLineDash([16, 14]);
+  g.beginPath(); g.moveTo(X + 40, y + 20); g.lineTo(X + CW - 40, y + 20); g.stroke(); g.setLineDash([]);
+  g.fillStyle = bg;
+  [X, X + CW].forEach((cx) => { g.beginPath(); g.arc(cx, y + 20, 26, 0, Math.PI * 2); g.fill(); });
+  // ผู้รับพัสดุ
+  y += 40;
+  const av = 104, ay = y + 24;
+  g.fillStyle = deptColor(r.department);
+  g.beginPath(); g.arc(X + PAD + av / 2, ay + av / 2, av / 2, 0, Math.PI * 2); g.fill();
+  const gl = g.createLinearGradient(0, ay, 0, ay + av);
+  gl.addColorStop(0, 'rgba(255,255,255,.3)'); gl.addColorStop(0.6, 'rgba(255,255,255,0)');
+  g.fillStyle = gl;
+  g.beginPath(); g.arc(X + PAD + av / 2, ay + av / 2, av / 2, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fff'; font(600, 48, FD); g.textAlign = 'center';
+  g.fillText(initialOf(r.borrower_name), X + PAD + av / 2, ay + av / 2 + 17);
+  g.textAlign = 'left';
+  const tx = X + PAD + av + 28, tw = CW - PAD * 2 - av - 28;
+  g.fillStyle = '#7a8aa3'; font(500, 26); g.fillText('ผู้รับพัสดุ', tx, ay + 26);
+  g.fillStyle = '#0d1b2e'; font(600, 42); g.fillText(fit(r.borrower_name, tw), tx, ay + 74);
+  g.fillStyle = '#4b5b73'; font(400, 28); g.fillText(fit(deptFull(r.department), tw), tx, ay + 114);
+  if (r.head_name) { g.fillStyle = '#7a8aa3'; font(400, 26); g.fillText(fit(`หัวหน้าแผนก (ผู้เบิกในใบเบิก): ${r.head_name}`, CW - PAD * 2), X + PAD, ay + 168); }
+  // รายการ
+  y += whoH;
+  g.fillStyle = '#7a8aa3'; font(500, 26); g.fillText(`รายการพัสดุ (${fmtNum(lines.length)})`, X + PAD, y + 30);
+  y += 56;
+  lines.slice(0, SHOW).forEach((l, k) => {
+    const ry = y + k * ROW;
+    if (k) { g.fillStyle = '#e8eef7'; g.fillRect(X + PAD, ry - 6, CW - PAD * 2, 2); }
+    rr(X + PAD, ry + 8, 72, 72, 20); g.fillStyle = '#eef4fd'; g.fill();
+    if (imgs[k + 1]) g.drawImage(imgs[k + 1], X + PAD + 8, ry + 16, 56, 56);
+    const qt = `×${fmtNum(l.qty)} ${l.unit}`;
+    font(600, 30, FD); const qw = g.measureText(qt).width + 36;
+    rr(X + CW - PAD - qw, ry + 24, qw, 48, 24); g.fillStyle = '#e4effd'; g.fill();
+    g.fillStyle = '#164fae'; g.fillText(qt, X + CW - PAD - qw + 18, ry + 59);
+    const nw = CW - PAD * 2 - 96 - qw - 20;
+    g.fillStyle = '#0d1b2e'; font(600, 32); g.fillText(fit(l.name, nw), X + PAD + 96, ry + 44);
+    g.fillStyle = '#7a8aa3'; font(400, 24); g.fillText(fit(`${l.code}${l.pcs ? ` · = ${l.pcs}` : ''}`, nw), X + PAD + 96, ry + 78);
+  });
+  y += SHOW * ROW;
+  if (lines.length > SHOW) { g.fillStyle = '#4b5b73'; font(500, 28); g.fillText(`และอีก ${fmtNum(lines.length - SHOW)} รายการ (ดูครบในใบเบิก PDF)`, X + PAD, y + 30); y += 52; }
+  // ยอดรวม
+  rr(X + PAD, y + 16, CW - PAD * 2, 96, 28); g.fillStyle = '#f3f7fd'; g.fill();
+  const qty = lines.reduce((t, l) => t + l.qty, 0);
+  g.fillStyle = '#4b5b73'; font(500, 30);
+  g.fillText(`รวม ${fmtNum(lines.length)} รายการ · ${fmtNum(qty)} หน่วย`, X + PAD + 32, y + 76);
+  if (r.total > 0) {
+    g.textAlign = 'right';
+    g.fillStyle = '#0b5cc4'; font(600, 44, FD);
+    g.fillText(`${fmtMoney(r.total)} บาท`, X + CW - PAD - 32, y + 80);
+    g.textAlign = 'left';
+  }
+  y += 130;
+  g.fillStyle = '#8a98ad'; font(400, 25); g.textAlign = 'center';
+  g.fillText('แสดง QR นี้ให้เจ้าหน้าที่พัสดุตอนรับของ · พิมพ์ใบเบิก PDF เพื่อลงลายมือชื่อ', W / 2, y + 40);
+  g.textAlign = 'left';
+  // ตัดส่วนที่เกินออก
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  out.getContext('2d').drawImage(cv, 0, 0);
+  return out;
+}
+// รูปตั๋ว PNG · ภาพพัสดุโหลดจากที่อื่นไม่ได้ (canvas ถูกล็อก) → วาดใหม่แบบไม่มีภาพ
+async function ticketBlob(r, m) {
+  const toBlob = (c) => new Promise((ok, no) => { try { c.toBlob((b) => (b ? ok(b) : no(new Error('สร้างรูปตั๋วไม่สำเร็จ'))), 'image/png'); } catch (e) { no(e); } });
+  try { return await toBlob(await drawTicket(r, m, true)); } catch { return toBlob(await drawTicket(r, m, false)); }
+}
+// บันทึกรูปลงเครื่อง: iPhone/iPad เปิดเมนูแชร์ (เลือก "บันทึกรูปภาพ" → แอปรูปภาพ) · Android/คอม ดาวน์โหลด (แกลเลอรี่เห็นในโฟลเดอร์ Download)
+async function saveImage(blob, name) {
+  const file = new File([blob], name, { type: 'image/png' });
+  if (DEVICE === 'ios' && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
+}
+const IC_IMG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 16H5v-1.6l3.6-3.6 2.6 2.6 4.6-4.6L19 15v4Zm0-6.8-3.2-3.2-4.6 4.6-2.6-2.6L5 14.6V5h14v7.2ZM8.5 10A1.5 1.5 0 1 0 8.5 7a1.5 1.5 0 0 0 0 3Z"/></svg>';
+
+// ตั๋วใบเบิก (หน้าเบิกสำเร็จ + หน้าเช็คตั๋ว): QR · ผู้รับ · ภาพพัสดุ · ปุ่มบันทึกรูปลงแกลเลอรี่ · countUp = ตัวเลขเริ่มที่ 0 แล้วนับขึ้น
+function ticketSection(r, { edited = false, countUp = motionOK() } = {}) {
+  // ภาพพัสดุในใบเบิกเด้งเข้ามาทีละชิ้น (สูงสุด 6 ชิ้น ที่เหลือรวมเป็น +n)
+  const MAXA = 6;
+  const arts = r.items.slice(0, r.items.length > MAXA ? MAXA - 1 : MAXA).map((l, k) =>
+    `<span class="ok-it" style="--i:${k}" title="${esc(l.name)} ×${fmtNum(l.qty)} ${esc(l.unit)}"><img src="${itemArt(itemById(l.item_id) || { name: l.name })}" alt="" width="56" height="56"><b>×${fmtNum(l.qty)}</b></span>`).join('')
+    + (r.items.length > MAXA ? `<span class="ok-it more" style="--i:${MAXA - 1}">+${fmtNum(r.items.length - MAXA + 1)}</span>` : '');
+  const qty = r.items.reduce((t, l) => t + l.qty, 0);
+  const roll = [...r.request_no].map((c, k) => `<span style="--i:${k}">${esc(c)}</span>`).join('');
+  return `<section class="tk" aria-label="ตั๋วใบเบิก ${esc(r.request_no)}">
+    <div class="tk-top">
+      <span class="tk-org">${esc(CONFIG.HOSPITAL_NAME || 'ระบบเบิกพัสดุ')}</span>
+      <b class="tk-title">ใบเบิกพัสดุ</b>
+      <img class="tk-art" src="img/box.webp" alt="" width="84" height="84">
+    </div>
+    <div class="tk-main">
+      <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id"><span class="sr-only">${esc(r.request_no)}</span><span class="doc-roll" aria-hidden="true">${roll}</span></b><span>${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span><em class="tk-e">e-Ticket</em></p>
+      <figure class="tk-qr"><span class="tk-qr-box" id="tk-qr" role="img" aria-label="QR code เปิดใบเบิก ${esc(r.request_no)}"><span class="spinner"></span></span><figcaption>สแกนเปิดใบเบิก</figcaption></figure>
+    </div>
+    <div class="slip-tear" aria-hidden="true"><i></i></div>
+    <div class="wdc-who tk-who"><span class="who-av" style="--dc:${deptColor(r.department)}">${esc(initialOf(r.borrower_name))}</span>
+      <span class="who-tx"><small>ผู้รับพัสดุ</small><b>${esc(r.borrower_name)}</b><span>${esc(deptFull(r.department))}</span></span></div>
+    <div class="ok-items" aria-label="พัสดุในใบเบิก">${arts}</div>
+    <p class="ok-sum"><span>${fmtNum(r.items.length)} รายการ · รวม <b id="ok-qty">${countUp ? 0 : fmtNum(qty)}</b> หน่วย</span>${r.total > 0 ? `<span>ราคารวม <b id="ok-money">${fmtMoney(countUp ? 0 : r.total)}</b> บาท</span>` : ''}</p>
+    <p class="tk-foot">แสดง QR นี้ให้เจ้าหน้าที่พัสดุตอนรับของ</p>
+  </section>
+  <button type="button" class="btn lg tk-save" id="tk-save" disabled>${IC_IMG}<span>บันทึกตั๋วลงแกลเลอรี่</span></button>`;
+}
+// สร้าง QR แล้วเตรียมรูป PNG ไว้ก่อน (กดบันทึกต้องเปิดเมนูแชร์ได้ทันทีจากการแตะ)
+function wireTicket(body, r) {
+  let tkBlob = null;
+  const tkName = `${r.request_no}-ticket.png`;
+  const tkBtn = $('#tk-save', body);
+  qrMatrix(ticketUrl(r)).then((m) => {
+    const box = $('#tk-qr', body);
+    if (box) { box.innerHTML = qrSvg(m); box.classList.add('ready'); }
+    return ticketBlob(r, m);
+  }).then((b) => { tkBlob = b; tkBtn.disabled = false; }).catch((e) => {
+    $('#tk-qr', body)?.replaceChildren(document.createTextNode('สร้าง QR ไม่สำเร็จ'));
+    tkBtn.querySelector('span').textContent = 'บันทึกตั๋วไม่ได้';
+    console.warn(e);
+  });
+  tkBtn.addEventListener('click', safe(async () => {
+    if (!tkBlob) return;
+    if (await saveImage(tkBlob, tkName)) {
+      tkBtn.classList.add('done');
+      tkBtn.innerHTML = `${TOAST_IC.ok}<span>${DEVICE === 'ios' ? 'บันทึกแล้ว · ดูได้ในแอปรูปภาพ' : 'บันทึกแล้ว · อยู่ในโฟลเดอร์ดาวน์โหลด'}</span>`;
+      bump(tkBtn);
+      if (motionOK()) navigator.vibrate?.(14);
+    }
+  }));
+}
+
+// ===================== เช็คตั๋ว (ผู้ใช้ทั่วไป): กรอกชื่อจริง + แผนก แล้วเปิดตั๋ว QR ของใบเบิกย้อนหลัง =====================
+function renderTickets(page) {
+  const doc = (hashParams().get('doc') || '').trim();
+  // เจ้าหน้าที่สแกน QR → เปิดใบเบิกในหน้าประวัติทันที (ติ๊กรับของได้)
+  if (doc && isAdmin()) { location.replace(`#/requests?doc=${encodeURIComponent(doc)}`); return; }
+  // ผู้เบิกสแกน QR ของตั๋วด้วยมือถือ: เครื่องนี้จำใบนั้นไว้ (ดูสถานะการจัดของได้ในหน้านี้)
+  const tok = (hashParams().get('t') || '').trim().toLowerCase();
+  if (doc && /^[a-z0-9]{6,40}$/.test(tok)) rememberMine({ request_no: doc.toUpperCase(), token: tok });
+  const first = lsGet('last-first') || splitName(lsGet('last-name'))[0];
+  page.insertAdjacentHTML('beforeend', `
+    <div class="page-head"><h1>เช็คตั๋ว</h1><p class="lead">สถานะการจัดของ และตั๋ว QR ของใบเบิกย้อนหลัง ${BorrowCore.TICKET_DAYS} วัน</p></div>
+    ${mineBlock()}
+    <section class="card tq">
+      <span class="tq-aura" aria-hidden="true"><i></i><i></i></span>
+      <img class="tq-art" src="img/clipboard.webp" alt="" width="120" height="120">
+      <form class="fields tq-form" id="tq-form" novalidate>
+        ${doc ? `<p class="tq-doc full">${ICON.doc}<span>สแกนตั๋วเลขที่ <b>${esc(doc)}</b> · กรอกชื่อจริงและแผนกของผู้เบิกเพื่อเปิดตั๋ว</span></p>` : ''}
+        <label class="field">ชื่อจริง <span class="req">*</span>
+          <input name="first_name" required autocomplete="given-name" lang="th" data-thai placeholder="เช่น สมชาย" value="${esc(first)}"></label>
+        <label class="field">แผนก <span class="req">*</span>
+          <select name="department" required>${deptOptions(lsGet('last-dept'))}</select></label>
+        <p class="who-hint full"><span aria-hidden="true">ก</span>ชื่อจริงภาษาไทยตามที่กรอกตอนเบิก · <b>ไม่ต้องใส่นามสกุล</b></p>
+        <button class="btn primary lg full tq-go" type="submit" id="tq-go">${ICON.search}<span>ค้นหาตั๋ว</span></button>
+      </form>
+    </section>
+    <section class="tq-out" id="tq-out" aria-live="polite"></section>`);
+  wireMine();
+  const form = $('#tq-form');
+  const out = $('#tq-out');
+  const go = $('#tq-go');
+  let views = [];
+  const flag = (el, on) => el.closest('.field').classList.toggle('invalid', on);
+  form.addEventListener('input', (e) => e.target.closest('.field')?.classList.remove('invalid'));
+  form.addEventListener('change', (e) => e.target.closest('.field')?.classList.remove('invalid'));
+  const search = safe(async (auto) => {
+    const f = form.first_name, d = form.department;
+    const name = f.value.trim().replace(/\s+/g, ' ');
+    const problem = thaiProblem(name);
+    flag(f, !name || !!problem);
+    flag(d, !d.value);
+    if (!name || problem || !d.value) {
+      if (!auto) { (!name || problem ? f : d).focus(); toast(problem || (!name ? 'กรุณากรอกชื่อจริง' : 'กรุณาเลือกแผนก'), true); }
+      return;
+    }
+    go.disabled = true;
+    go.classList.add('busy');
+    out.innerHTML = `<div class="tq-wait"><span class="spinner"></span> กำลังค้นหาตั๋ว…</div>`;
+    try {
+      const res = await store.tickets({ first_name: name, department: d.value });
+      lsSet('last-first', name.split(' ')[0]);
+      lsSet('last-dept', d.value);
+      views = res.requests.map((r) => requestView(r, res.request_items.filter((l) => l.request_id === r.id)));
+      drawList(name, d.value);
+      const hit = doc && views.find((v) => v.request_no === doc);
+      if (hit) setTimeout(() => showTicket(hit), motionOK() ? 380 : 0);
+    } catch (e) {
+      out.innerHTML = `<div class="empty enter"><span class="empty-ic">${ICON.warn}</span><p class="empty-t">ค้นหาไม่สำเร็จ</p><p class="empty-h">${esc(e.message)}</p></div>`;
+      e.shown = true;
+    } finally {
+      go.disabled = false;
+      go.classList.remove('busy');
+    }
+  });
+  function drawList(name, dept) {
+    if (!views.length) {
+      out.innerHTML = `<div class="empty enter tq-none">
+        <img src="img/box.webp" alt="" width="96" height="96">
+        <p class="empty-t">ไม่พบตั๋วของ ${esc(name)} · ${esc(dept)}</p>
+        <p class="empty-h">ตรวจชื่อจริงและแผนกให้ตรงกับตอนเบิก · ค้นได้ย้อนหลัง ${BorrowCore.TICKET_DAYS} วัน</p>
+        <div class="empty-act"><a class="btn primary" href="#/request">เริ่มเบิกพัสดุ</a></div></div>`;
+      return;
+    }
+    const missing = doc && !views.some((v) => v.request_no === doc);
+    out.innerHTML = `
+      <p class="tq-sum"><b>พบ ${fmtNum(views.length)} ตั๋ว</b> ของ ${esc(name)} · ${esc(deptFull(dept))}</p>
+      ${missing ? `<p class="tq-miss">${ICON.warn}<span>ไม่พบเลขที่ ${esc(doc)} ในชื่อและแผนกนี้</span></p>` : ''}
+      <ul class="tq-list">${views.map((v, k) => {
+        const art = v.items[0] ? itemArt(itemById(v.items[0].item_id) || { name: v.items[0].name }) : 'img/box.webp';
+        return `<li style="--i:${Math.min(k, 8)}"><button type="button" class="tq-row${v.request_no === doc ? ' hit' : ''}" data-id="${v.id}">
+          <span class="tq-ic"><img src="${art}" alt="" width="44" height="44">${v.items.length > 1 ? `<i>+${fmtNum(v.items.length - 1)}</i>` : ''}</span>
+          <span class="tq-tx"><b>${esc(v.request_no)}</b><span>${esc(fmtDateTime(v.created_at))} · ${fmtNum(v.items.length)} รายการ${v.total > 0 ? ` · ${fmtMoney(v.total)} บาท` : ''}</span></span>
+          <span class="pill ${v.received_at ? 'in' : v.stage === 'ready' ? 'in ready' : 'wait'}">${esc(v.received_at ? 'รับของแล้ว' : v.stage_label || 'รอรับของ')}</span>
+          <span class="tq-go-ic" aria-hidden="true">${ICON.chev}</span></button></li>`;
+      }).join('')}</ul>`;
+  }
+  out.addEventListener('click', (e) => {
+    const b = e.target.closest('.tq-row');
+    if (b) showTicket(views.find((v) => v.id === Number(b.dataset.id)));
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); search(false); });
+  // เคยกรอกไว้ในเครื่องนี้ / สแกน QR มา: ค้นให้ทันที
+  if (form.first_name.value.trim() && form.department.value) search(true);
+  else (form.first_name.value.trim() ? form.department : form.first_name).focus({ preventScroll: true });
+}
+// เปิดตั๋วจากหน้าเช็คตั๋ว: QR · บันทึกรูปลงแกลเลอรี่ · ดาวน์โหลดใบเบิก PDF
+function showTicket(r) {
+  if (!r) return;
+  const qty = r.items.reduce((t, l) => t + l.qty, 0);
+  const body = openModal('', `
+    <div class="success fx tq-view">
+      <h2>ตั๋วใบเบิกพัสดุ</h2>
+      <p class="tq-state ${r.received_at || r.stage === 'ready' ? 'in' : ''}">${r.received_at ? `${TOAST_IC.ok}รับของแล้ว · ${esc(fmtDateTime(r.received_at))}` : `${ICON.clock}${esc(r.stage_label && r.stage !== 'sent' ? r.stage_label : 'รอรับของ')} · แสดง QR นี้ให้เจ้าหน้าที่พัสดุ`}</p>
+      ${ticketSection(r, { edited: !!r.edited_at })}
+      <button type="button" class="btn primary lg tq-pdf" id="tq-pdf" disabled><span class="file-icon">PDF</span><span>${PdfDoc.isIOS ? 'บันทึกใบเบิก PDF' : 'ดาวน์โหลดใบเบิก PDF'}</span></button>
+    </div>`);
+  wireTicket(body, r);
+  if (motionOK()) {
+    setTimeout(() => {
+      rollNum($('#ok-qty', body), 0, qty, (v) => fmtNum(Math.round(v)), undefined, 800);
+      if (r.total > 0) rollNum($('#ok-money', body), 0, r.total, fmtMoney, undefined, 1000);
+    }, 450);
+  }
+  let blob = null;
+  const btn = $('#tq-pdf', body);
+  const fileName = PdfDoc.fileName(r);
+  PdfDoc.build(r, CONFIG.HOSPITAL_NAME, CONFIG.STAFF_NAME).then((b) => { blob = b; btn.disabled = false; })
+    .catch((e) => { btn.lastElementChild.textContent = 'สร้าง PDF ไม่สำเร็จ'; console.warn(e); });
+  btn.addEventListener('click', safe(async () => {
+    if (blob && await PdfDoc.save(blob, fileName)) { closeModal(); savedPopup(fileName); }
+  }));
+}
+
 // ===================== Success + PDF =====================
 // สร้าง PDF รอไว้ก่อน กดบันทึกแล้วถามว่าต้องการคำแนะนำไหม → (ภาพสาธิต) → บันทึก → ป๊อปอัปกลางจอเมื่อบันทึกแล้ว
 function showSuccess(id, { edited = false, merged = false } = {}) {
@@ -1714,11 +2675,12 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
   const mine = !edited && r.token ? mineList().find((m) => m.request_no === r.request_no && m.token === r.token) : null;
   // มีเครื่องพิมพ์ใบเบิกที่ห้องพัสดุแล้ว (CONFIG.PRINT_STATION): ผู้เบิกไม่ต้องบันทึก PDF ใช้ตั๋ว QR แทน
   const station = !!(CONFIG.PRINT_STATION && mine);
+  const qty = r.items.reduce((t, l) => t + l.qty, 0);
   const body = openModal('', `
-    <div class="success">
-      <span class="done" aria-hidden="true"><svg class="check-anim" viewBox="0 0 76 76"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></span>
+    <div class="success fx">
+      <button type="button" class="done" id="ok-burst" aria-label="ฉลองอีกครั้ง"><span class="ok-rays" aria-hidden="true"></span><svg class="check-anim" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></button>
       <h2>${merged ? 'รวมใบเบิกเรียบร้อย' : edited ? 'แก้ไขใบเบิกเรียบร้อย' : 'เบิกพัสดุเรียบร้อย'}</h2>
-      <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id">${esc(r.request_no)}</b><span>${r.items.length} รายการ · ${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span></p>
+      ${ticketSection(r, { edited })}
       <div class="permission">
         <span class="file-icon">PDF</span>
         <div>
@@ -1726,7 +2688,6 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
           <p class="muted" id="pdf-sub"><span class="spinner" style="width:12px;height:12px"></span> กรุณารอสักครู่</p>
         </div>
       </div>
-      ${mine ? `<button type="button" class="btn lg ticket-btn" id="show-ticket">แสดงตั๋วรับของ (QR) <span>ยื่นให้เครื่องสแกนตอนมารับของ</span></button>` : ''}
       <div class="actions">
         <button class="btn lg" id="pdf-skip">ไม่ใช่ตอนนี้</button>
         ${canPrintDirect ? `<button class="btn lg" id="pdf-print">พิมพ์</button>` : ''}
@@ -1738,10 +2699,30 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
         <span class="save-alert-go">ดูวิธี ›</span>
       </button>
       <a class="help-link" href="#/help?s=save" data-close-help>${ICON.book} อ่านวิธีบันทึกและพิมพ์แบบละเอียด</a>`}
-      ${mine ? `<a class="help-link" href="#/mine" data-go-mine>${ICON.clock} ดูสถานะใบเบิก (จัดของเสร็จหรือยัง)</a>` : ''}
+      ${mine ? `<a class="help-link" href="#/tickets" data-go-mine>${ICON.clock} ดูสถานะใบเบิก (จัดของเสร็จหรือยัง)</a>` : ''}
     </div>`);
-  $('#show-ticket', body)?.addEventListener('click', safe(() => showTicket(mine)));
-  $('[data-go-mine]', body)?.addEventListener('click', (e) => { e.preventDefault(); closeModal(); setTimeout(() => { location.hash = '#/mine'; }, 240); });
+  // ฉลอง: พลุกระดาษจากเครื่องหมายถูกและสองมุมล่าง + สั่นเบา ๆ · ตัวเลขนับขึ้น · แตะเครื่องหมายถูกเพื่อฉลองอีกครั้ง
+  const party = (big) => {
+    const c = $('#ok-burst', body)?.getBoundingClientRect();
+    if (!c) return;
+    const x = c.left + c.width / 2, y = c.top + c.height / 2, H = innerHeight, W = innerWidth;
+    confetti(big ? [
+      { x, y, n: 70, angle: -90, spread: 360, v: 11 },
+      { x: 0, y: H * 0.85, n: 70, angle: -62, spread: 34, v: 26, delay: 140 },
+      { x: W, y: H * 0.85, n: 70, angle: -118, spread: 34, v: 26, delay: 140 },
+    ] : [{ x, y, n: 60, angle: -90, spread: 360, v: 12 }]);
+    if (motionOK()) navigator.vibrate?.(big ? [16, 50, 24] : 14);
+  };
+  setTimeout(() => party(true), 320);
+  if (motionOK()) {
+    setTimeout(() => {
+      rollNum($('#ok-qty', body), 0, qty, (v) => fmtNum(Math.round(v)), undefined, 900);
+      if (r.total > 0) rollNum($('#ok-money', body), 0, r.total, fmtMoney, undefined, 1100);
+    }, 650);
+  }
+  $('#ok-burst', body).addEventListener('click', (e) => { bump(e.currentTarget); party(false); });
+  wireTicket(body, r);
+  $('[data-go-mine]', body)?.addEventListener('click', (e) => { e.preventDefault(); closeModal(); setTimeout(() => { location.hash = '#/tickets'; }, 240); });
   let blob = null;
   const fileName = PdfDoc.fileName(r);
   // ต้องเรียกตรงจากการแตะของผู้ใช้ (ส่วนก่อน await แรก) เบราว์เซอร์จึงยอมเปิดหน้าต่างบันทึก/แชร์
@@ -1829,14 +2810,13 @@ function donePopup({ title, tag, name, text = '', cls = '' }) {
   if (motionOK()) navigator.vibrate?.(30);
 }
 
-// ===================== ตั๋ว QR (ผู้เบิก): ยื่นให้เครื่องสแกนที่เคาน์เตอร์ห้องพัสดุ =====================
-// ใน QR มีแค่ เลขที่ใบเบิก.รหัสลับ (BorrowCore.ticketCode) · ไลบรารีสร้าง QR โหลดเมื่อเปิดตั๋วครั้งแรกเท่านั้น
-async function showTicket({ request_no, token }) {
-  const code = BorrowCore.ticketCode({ request_no, token });
-  if (!code) { toast('ใบเบิกนี้ไม่มีตั๋ว บอกเลขที่ใบเบิกกับเจ้าหน้าที่แทน', true); return; }
-  if (typeof qrcode === 'undefined') await loadScript('vendor/qrcode.js');
-  const q = qrcode(0, 'M');
-  q.addData(code);
+// ===================== ตั๋ว QR แบบย่อ (ผู้เบิก): ยื่นให้เครื่องสแกนที่เคาน์เตอร์ห้องพัสดุ =====================
+// เปิดจากรายการใบเบิกในเครื่องนี้ (มีแค่เลขที่ + รหัสลับ) · QR เป็นลิงก์เดียวกับ e-Ticket (ticketUrl)
+async function showQrTicket({ request_no, token }) {
+  if (!token) { toast('ใบเบิกนี้ไม่มีตั๋ว บอกเลขที่ใบเบิกกับเจ้าหน้าที่แทน', true); return; }
+  const lib = await loadQr();
+  const q = lib(0, 'M');
+  q.addData(ticketUrl({ request_no, token }));
   q.make();
   const d = document.createElement('dialog');
   d.className = 'ticket';
@@ -1857,7 +2837,7 @@ async function showTicket({ request_no, token }) {
   d.showModal();
 }
 
-// ===================== ใบเบิกของฉัน (ผู้เบิก): สถานะใบเบิกที่ส่งจากเครื่องนี้ =====================
+// ===================== ใบเบิกจากเครื่องนี้ (ผู้เบิก): สถานะใบเบิกที่ส่งจากเครื่องนี้ แสดงบนหน้าเช็คตั๋ว =====================
 // เครื่องจำ [{ request_no, token, at }] ไว้ 30 ใบล่าสุด · ใบเก่าที่ไม่มีรหัสลับจำนามสกุลแทน (last) แล้วถามด้วยเลขที่ + นามสกุล
 const MINE_KEY = 'my-requests';
 function mineList() { try { return JSON.parse(lsGet(MINE_KEY) || '[]').filter((m) => m && m.request_no); } catch { return []; } }
@@ -1901,32 +2881,23 @@ function mineCard(x, token = '') {
     <div class="mine-act">${token && x.stage !== 'received' ? `<button type="button" class="btn${x.stage === 'ready' ? ' primary' : ''}" data-ticket="${esc(x.request_no)}">แสดงตั๋วรับของ (QR)</button>` : ''}</div>
   </article>`;
 }
-function renderMine(page) {
-  page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ใบเบิกของฉัน</h1><p class="lead">สถานะใบเบิกที่ส่งจากเครื่องนี้ (30 วันล่าสุด) · อัปเดตเองทุก 1 นาที</p></div>
-    <div class="mine-bar"><span class="muted small" id="mine-at"></span><button type="button" class="btn sm" id="mine-refresh">รีเฟรช</button></div>
+// หน้าเดิม #/mine รวมเข้าหน้าเช็คตั๋วแล้ว (ลิงก์เก่ายังใช้ได้)
+function renderMine() { location.replace('#/tickets'); }
+// ส่วน "ใบเบิกจากเครื่องนี้" บนหน้าเช็คตั๋ว: สถานะการจัดของของใบที่เครื่องนี้จำไว้ อัปเดตเองทุก 1 นาที
+function mineBlock() {
+  return mineList().length ? `<section class="mine-sec" id="mine-sec" aria-labelledby="mine-h">
+    <div class="mine-bar"><h2 class="mine-h" id="mine-h">ใบเบิกจากเครื่องนี้</h2><span class="muted small" id="mine-at"></span><button type="button" class="btn sm" id="mine-refresh">รีเฟรช</button></div>
     <div class="mine-list" id="mine-list"><p class="muted"><span class="spinner"></span> กำลังโหลดสถานะ…</p></div>
-    <section class="card mine-find">
-      <h2>เปลี่ยนเครื่อง หรือไม่เห็นใบเบิก?</h2>
-      <p class="muted small">ค้นด้วยเลขที่ใบเบิก (เช่น WD69-012) และนามสกุลของผู้เบิก แล้วเครื่องนี้จะจำใบนั้นไว้</p>
-      <form id="mine-form" class="mine-form" autocomplete="off">
-        <label>เลขที่ใบเบิก<input name="no" required placeholder="WD69-012" autocapitalize="characters"></label>
-        <label>นามสกุล<input name="last" required placeholder="เช่น ใจดี"></label>
-        <button class="btn primary">ค้นหา</button>
-      </form>
-    </section>`);
+  </section>` : '';
+}
+function wireMine() {
   const listEl = $('#mine-list');
+  if (!listEl) return;
   let busy = false;
   const draw = async ({ quiet = false } = {}) => {
     if (busy) return;
     const list = mineList();
-    if (!list.length) {
-      listEl.innerHTML = `<div class="empty"><span class="empty-ic">${ICON.doc}</span><p class="empty-t">ยังไม่มีใบเบิกในเครื่องนี้</p>
-        <p class="empty-h">ส่งใบเบิกจากเครื่องนี้ แล้วสถานะจะขึ้นที่นี่ หรือค้นด้วยเลขที่ใบเบิกด้านล่าง</p>
-        <div class="empty-act"><a class="btn primary" href="#/request">เบิกพัสดุ</a></div></div>`;
-      $('#mine-at').textContent = '';
-      return;
-    }
+    if (!list.length) { $('#mine-sec')?.remove(); return; }
     busy = true;
     try {
       const rows = await fetchMine(list);
@@ -1945,28 +2916,13 @@ function renderMine(page) {
   };
   listEl.addEventListener('click', (e) => {
     const t = e.target.closest('[data-ticket]');
-    if (t) { const m = mineList().find((x) => x.request_no === t.dataset.ticket); if (m) safe(showTicket)(m); return; }
+    if (t) { const m = mineList().find((x) => x.request_no === t.dataset.ticket); if (m) safe(showQrTicket)(m); return; }
     const b = e.target.closest('[data-forget]');
     if (!b) return;
     forgetMine(b.dataset.forget);
     draw();
   });
   $('#mine-refresh').addEventListener('click', () => draw());
-  $('#mine-form').addEventListener('submit', safe(async (e) => {
-    e.preventDefault();
-    const f = e.target;
-    const no = f.no.value.replace(/\s+/g, '').toUpperCase();
-    const last = f.last.value.trim().replace(/\s+/g, ' ');
-    const [x] = await store.query('myRequests', { lookup: { request_no: no, last_name: last } });
-    if (!x || x.stage === 'missing' || x.stage === 'merged') {
-      toast(x?.stage === 'merged' ? `ใบเบิกนี้ถูกรวมเข้าใบ ${x.merged_into} แล้ว` : 'ไม่พบใบเบิกนี้ ตรวจเลขที่และนามสกุลอีกครั้ง (เฉพาะใบใน 30 วันล่าสุด)', true);
-      return;
-    }
-    rememberMine(x.token ? { request_no: x.request_no, token: x.token } : { request_no: x.request_no, token: '', last });
-    f.reset();
-    toast(`เพิ่มใบเบิก ${x.request_no} แล้ว`);
-    draw();
-  }));
   draw();
   pageTimer = setInterval(() => { if (document.visibilityState === 'visible') draw({ quiet: true }); }, 60e3);
 }
@@ -2085,7 +3041,7 @@ async function handleScan(raw, { manual = false } = {}) {
   try {
     t = BorrowCore.findTicket(state.db, key, { manual });
   } catch (e) {
-    if (!/ไม่พบใบเบิก/.test(e.message)) { stationTone('err'); stationShow('err', `<b>${esc(e.message)}</b><span>ให้ผู้เบิกเปิดตั๋วจากหน้า "ใบเบิกของฉัน" แล้วสแกนใหม่ หรือพิมพ์เลขที่ใบเบิกในช่องด้านล่าง</span>`); return; }
+    if (!/ไม่พบใบเบิก/.test(e.message)) { stationTone('err'); stationShow('err', `<b>${esc(e.message)}</b><span>ให้ผู้เบิกเปิดตั๋วจากหน้า "เช็คตั๋ว" แล้วสแกนใหม่ หรือพิมพ์เลขที่ใบเบิกในช่องด้านล่าง</span>`); return; }
     // ใบที่เพิ่งส่งอาจยังไม่อยู่ในข้อมูลที่โหลดไว้ ดึงจากชีตใหม่แล้วหาอีกครั้ง
     stationShow('idle', '<span class="spinner"></span><b>กำลังหาใบเบิก…</b>');
     await stationSync();
@@ -2284,79 +3240,122 @@ async function downloadPdf(r, btn) {
 }
 
 // ===================== Items / Stock =====================
+// การ์ดสรุป 3 ใบ (ตามต้นแบบ): มูลค่าคลัง (เจ้าหน้าที่) / พร้อมเบิก (ผู้ใช้ทั่วไป) · ใกล้หมด · หมด
+function stockStats() {
+  const items = itemsView().filter((i) => i.active);
+  const low = items.filter((i) => i.available_qty > 0 && isLow(i)).length;
+  const out = items.filter((i) => i.available_qty <= 0).length;
+  const card = (img, value, label, sub, tone, show) => `<button type="button" class="stat3 ${tone}" ${show ? `data-show-set="${show}"` : 'data-stop'}>
+      <img src="img/${img}.webp" alt="" width="64" height="64"><span><b>${value}</b><small>${label}</small>${sub ? `<em>${sub}</em>` : ''}</span></button>`;
+  let first;
+  if (isAdmin()) {
+    const v = stockValueView();
+    first = card('chart', `฿${fmtMoney(v.value).replace(/\.00$/, '')}`, 'มูลค่าพัสดุในคลังตอนนี้',
+      `${fmtNum(v.count)} รายการ · ${fmtNum(v.qty)} หน่วย${v.noPrice ? ` · <span class="warn-t">${fmtNum(v.noPrice)} รายการยังไม่ใส่ราคา</span>` : ''}`, 'value', '');
+  } else first = card('box', fmtNum(items.length - out), 'รายการพร้อมเบิก', `จากทั้งหมด ${fmtNum(items.length)} รายการ`, 'value', 'ready');
+  return `<div class="stat3-row" aria-live="polite">${first}${card('bottle', fmtNum(low), 'ใกล้หมด (ถึงจุดสั่งซื้อ)', '', 'warn', 'low')}${card('tape', fmtNum(out), 'หมด / คงเหลือ 0', '', 'bad', 'out')}</div>`;
+}
+
 function renderItems(page) {
   const params = hashParams();
+  let show = ['low', 'out', 'ready'].includes(params.get('show')) ? params.get('show') : params.get('low') === '1' ? 'low' : '';
+  const cats = state.db.categories || [];
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
-      <div class="page-head"><h1>พัสดุคงเหลือ</h1><p class="lead">ยอดคงเหลือจาก Google Sheet อัปเดตให้อัตโนมัติ</p></div>
-      ${isAdmin() ? `<div class="head-actions"><button class="btn" id="btn-pack">${ICON.box} ขนาดบรรจุ${(() => { const n = state.db.items.filter(needsPack).length; return n ? ` <span class="seg-count warn">ยังขาด ${fmtNum(n)}</span>` : ''; })()}</button><button class="btn" id="btn-bulk">แก้ยอดคงเหลือ</button><button class="btn" id="btn-add">+ เพิ่มพัสดุ</button><button class="btn primary" id="btn-recv">${ICON.truck} รับพัสดุเข้า</button></div>` : ''}
+      <div class="page-head"><h1>พัสดุคงเหลือ</h1><p class="lead">ยอดล่าสุดจาก Google Sheet อัปเดตให้อัตโนมัติ</p></div>
+      ${isAdmin() ? `<div class="head-actions">
+        <button class="btn" id="btn-pack">${ICON.box} ขนาดบรรจุ${(() => { const n = state.db.items.filter(needsPack).length; return n ? ` <span class="seg-count warn">ยังขาด ${fmtNum(n)}</span>` : ''; })()}</button>
+        <button class="btn" id="btn-bulk">แก้ยอดคงเหลือ</button>
+        <button class="btn" id="btn-export">${IC_DL}ส่งออก CSV</button>
+        <button class="btn" id="btn-add">${IC.plus} เพิ่มพัสดุ</button>
+        <button class="btn primary" id="btn-recv">${ICON.truck} รับพัสดุเข้า</button>
+      </div>` : ''}
     </div>
-    ${isAdmin() ? `<div id="items-value">${stockValueCard()}</div>` : stockOutNotice()}
+    <div id="items-value">${stockStats()}</div>
     ${DEMO ? '' : `<div class="live" id="live"><span class="live-dot" aria-hidden="true"></span>
       <span id="live-text">${liveText()}</span>
       <button type="button" class="btn sm" id="live-refresh">รีเฟรช</button></div>`}
-    <div class="toolbar">
+    <div class="v2-bar">
       <div class="search">${ICON.search}<input type="search" id="f-q" placeholder="ค้นหาชื่อ รหัส หรือสถานที่เก็บ" value="${esc(params.get('q') || '')}"></div>
-      <select id="f-cat" style="width:auto">${options(state.db.categories, params.get('cat'), 'ทุกหมวดหมู่')}</select>
-      <label class="check"><input type="checkbox" id="f-low" ${params.get('low') === '1' ? 'checked' : ''}> ใกล้หมด</label>
+      ${cats.length > 1 ? `<select id="f-cat" class="chip-sel" style="width:auto">${options(cats, params.get('cat'), 'ทุกหมวดหมู่')}</select>` : ''}
       ${isAdmin() ? `<label class="check"><input type="checkbox" id="f-hidden" ${params.get('hidden') === '1' ? 'checked' : ''}> แสดงที่ซ่อน</label>` : ''}
-      <span class="spacer"></span>
-      ${isAdmin() ? `<button class="btn" id="btn-export">ส่งออก CSV</button><a class="btn" href="#/reports">${ICON.doc} รายงาน</a>` : ''}
+      <div class="segmented" id="f-show" role="group" aria-label="สถานะสต็อก">
+        <button type="button" data-v="">ทั้งหมด</button><button type="button" data-v="low">ใกล้หมด</button><button type="button" data-v="out">หมด</button><button type="button" data-v="ready">พร้อมเบิก</button>
+      </div>
     </div>
-    <div class="item-grid" id="items-grid"></div>`);
+    <p class="muted small" id="items-sum"></p>
+    <section class="card stock-list"><ul class="rows" id="items-grid"></ul></section>`);
 
   const filtered = () => {
     const q = $('#f-q').value.trim().toLowerCase();
-    const cat = $('#f-cat').value;
-    const low = $('#f-low').checked;
+    const cat = $('#f-cat')?.value || '';
     const hidden = !!$('#f-hidden')?.checked;
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (cat) qs.set('cat', cat);
-    if (low) qs.set('low', '1');
+    if (show) qs.set('show', show);
     if (hidden) qs.set('hidden', '1');
     history.replaceState(null, '', `#/items${qs.toString() ? '?' + qs : ''}`);
     return itemsView().filter((i) => (i.active || (isAdmin() && hidden)) &&
       (!q || [i.name, i.code, i.location].some((s) => s.toLowerCase().includes(q))) &&
-      (!cat || i.category === cat) && (!low || isLow(i)));
+      (!cat || i.category === cat) &&
+      (!show || (show === 'out' ? i.available_qty <= 0 : show === 'low' ? i.available_qty > 0 && isLow(i) : i.available_qty > 0)));
   };
 
-  const actionBtns = (i) => `<a class="btn sm primary" href="#/request?item=${i.id}" ${i.active ? '' : 'hidden'}>เบิก</a>${isAdmin() ? delItemBtn(i) : ''}`;
+  const statusTag = (i) => i.available_qty < 0 ? tag('bad', `ติดลบ ${fmtNum(-i.available_qty)}`) : i.available_qty === 0 ? tag('bad', 'หมด') : isLow(i) ? tag('warn', 'ใกล้หมด') : tag('good', 'พร้อมเบิก');
+  const actionBtns = (i) => isAdmin()
+    ? `<button type="button" class="btn sm" data-stock="receive" data-id="${i.id}">${IC.plus} รับเข้า</button><button type="button" class="btn sm plain" data-stock="adjust" data-id="${i.id}">นับ</button>${delItemBtn(i)}`
+    : `<a class="btn sm primary" href="#/request?item=${i.id}" ${i.active ? '' : 'hidden'}>เบิก</a>`;
 
-  // จำยอดที่แสดงอยู่ เมื่อดึงจาก Google Sheet แล้วยอดเปลี่ยน การ์ดนั้นจะกะพริบให้เห็น
+  // จำยอดที่แสดงอยู่ เมื่อดึงจาก Google Sheet แล้วยอดเปลี่ยน แถวนั้นจะกะพริบให้เห็น
   let shown = null;
+  let limit = 120;
   const draw = () => {
     const prev = shown;
     shown = {};
-    $('#items-grid').innerHTML = filtered().map((i) => {
+    $$('#f-show button').forEach((b) => b.classList.toggle('active', b.dataset.v === show));
+    const list = filtered();
+    $('#items-sum').textContent = `${fmtNum(list.length)} รายการ${show || $('#f-q').value.trim() ? ` จากทั้งหมด ${fmtNum(itemsView().filter((i) => i.active).length)}` : ''} · แตะแถวเพื่อดูรายละเอียดและประวัติ`;
+    $('#items-grid').innerHTML = list.slice(0, limit).map((i) => {
       shown[i.id] = i.available_qty;
       const changed = prev && i.id in prev && prev[i.id] !== i.available_qty;
       return `
-      <div class="item-card${i.available_qty <= 0 ? ' out' : ''}${changed ? ' changed' : ''}" data-item="${i.id}">
-        <div class="top">
-          <span class="pick-icon">${ICON.box}</span>
-          <div style="flex:1;min-width:0"><div class="name">${esc(i.name)}</div><div class="code">${esc(i.code)} · ${esc(i.category || 'ไม่ระบุหมวด')}</div>${packChip(i)}</div>
+      <li class="row v2-row stock-row${i.available_qty <= 0 ? ' out' : ''}${changed ? ' changed' : ''}" data-item="${i.id}">
+        ${artImg(i, 'item-art')}
+        <div class="row-body">
+          <div class="row-title">${esc(i.name)}${i.active ? '' : ' <span class="pill">ปิดใช้งาน</span>'}</div>
+          <div class="row-sub">${[esc(i.code), i.min_qty ? `จุดสั่งซื้อ ${fmtNum(i.min_qty)}` : '', i.price > 0 ? `฿${fmtMoney(i.price).replace(/\.00$/, '')}/${esc(i.unit)}` : '', esc(i.location || '')].filter(Boolean).join(' · ')}</div>
+          ${hasPack(i) ? `<div class="row-pack">${packChip(i)}</div>` : ''}
+          ${stockBar(i)}
         </div>
-        ${(() => {
-          const p = (i.available_qty < 0 ? `<span class="pill out">ติดลบ ${fmtNum(-i.available_qty)}</span>` : i.available_qty === 0 ? '<span class="pill out">หมด</span>' : isLow(i) ? '<span class="pill low">ใกล้หมด</span>' : '') +
-            (i.active ? '' : '<span class="pill">ปิดใช้งาน</span>');
-          return p ? `<div class="item-pills">${p}</div>` : '';
-        })()}
-        <div class="qty"><b>${fmtNum(i.available_qty)}</b><span>${esc(i.unit)} คงเหลือ</span><span class="spacer"></span>
-          <span class="actions">${actionBtns(i)}</span></div>
-        ${stockBar(i)}
-      </div>`;
-    }).join('') || '<div class="card empty" style="grid-column:1/-1">ไม่พบรายการ</div>';
+        <div class="row-acts" data-stop>${actionBtns(i)}</div>
+        <div class="row-qty">${statusTag(i)}<b>${fmtNum(i.available_qty)}</b><span>${esc(i.unit)}</span></div>
+      </li>`;
+    }).join('') || `<li class="v2-empty"><img src="img/box.webp" alt="" width="96" height="96"><b>ไม่พบรายการ</b><span class="muted small">ลองเปลี่ยนคำค้นหรือตัวกรอง</span></li>`;
+    if (list.length > limit) $('#items-grid').insertAdjacentHTML('beforeend', `<li class="more-row"><button type="button" class="btn" id="items-more">แสดงเพิ่ม (อีก ${fmtNum(list.length - limit)} รายการ)</button></li>`);
     bindRowClicks($('#items-grid'));
-    $$('#items-grid a.btn').forEach((a) => a.addEventListener('click', (e) => e.stopPropagation()));
   };
 
-  $('#f-q').addEventListener('input', draw);
-  $('#f-cat').addEventListener('change', draw);
-  $('#f-low').addEventListener('change', draw);
+  $('#f-q').addEventListener('input', () => { limit = 120; draw(); });
+  $('#f-cat')?.addEventListener('change', draw);
   $('#f-hidden')?.addEventListener('change', draw);
-  // ปุ่มถังขยะบนการ์ด: ไม่เปิดรายละเอียดพัสดุ
-  $('#items-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-del-item]'); if (b) { e.stopPropagation(); deleteItemAsk(Number(b.dataset.delItem)); } }, true);
+  $('#f-show').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { show = b.dataset.v; limit = 120; draw(); } });
+  $('#items-value').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-show-set]');
+    if (!b) return;
+    show = show === b.dataset.showSet ? '' : b.dataset.showSet;
+    limit = 120;
+    draw();
+    $('#f-show').scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'center' });
+  });
+  $('#items-grid').addEventListener('click', (e) => {
+    if (e.target.closest('#items-more')) { limit += 200; draw(); return; }
+    const del = e.target.closest('[data-del-item]');
+    if (del) { e.stopPropagation(); deleteItemAsk(Number(del.dataset.delItem)); return; }
+    const st = e.target.closest('[data-stock]');
+    if (st) { e.stopPropagation(); const it = itemById(st.dataset.id); if (it) stockForm(it, st.dataset.stock); return; }
+    if (e.target.closest('a.btn')) e.stopPropagation();
+  }, true);
   $('#btn-export')?.addEventListener('click', () => downloadCsv('stock',
     ['รหัส', 'ชื่อ', 'หมวดหมู่', 'หน่วย', 'คงเหลือ', 'จุดสั่งซื้อขั้นต่ำ', 'สถานที่เก็บ', 'ราคาต่อหน่วย (บาท)', 'ขนาดบรรจุ'],
     filtered().map((i) => [i.code, i.name, i.category, i.unit, i.available_qty, i.min_qty, i.location, i.price || 0, packText(i)])));
@@ -2367,7 +3366,7 @@ function renderItems(page) {
     $('#btn-pack').addEventListener('click', () => packListForm());
   }
   $('#live-refresh')?.addEventListener('click', () => syncFromSheet({ manual: true }));
-  redrawItems = () => { draw(); if ($('#items-value')) $('#items-value').innerHTML = stockValueCard(); };
+  redrawItems = () => { draw(); if ($('#items-value')) $('#items-value').innerHTML = stockStats(); };
   draw();
 }
 
@@ -3036,7 +4035,7 @@ function rcvDetail(r) {
     <div><b>${r.received_at ? 'รับของ/เซ็นเอกสารแล้ว' : 'ยังไม่ได้ทำเครื่องหมายว่ารับของ'}</b>
       <span class="muted small">${r.received_at ? fmtDateTime(r.received_at) + (r.received_by ? ` · ${byTag(r.received_by, 'ติ๊กโดย')}` : '') + ' · กดอีกครั้งเพื่อยกเลิก' : 'กดเมื่อผู้เบิกรับของและเซ็นใบเบิกแล้ว'}</span></div></div>`;
 }
-// ===================== ขั้นการจัดของ (เจ้าหน้าที่): เริ่มจัด → พร้อมรับ · ผู้เบิกเห็นในหน้าใบเบิกของฉัน =====================
+// ===================== ขั้นการจัดของ (เจ้าหน้าที่): เริ่มจัด → พร้อมรับ · ผู้เบิกเห็นในหน้าเช็คตั๋ว =====================
 const stageOf = (r) => BorrowCore.requestStage(r).stage;
 const TO_PREP = ['sent', 'printed', 'preparing'];
 function stagePill(r) {
@@ -3059,7 +4058,7 @@ function stageDetail(r) {
   const note = { sent: 'ยังไม่เริ่มจัดของ', printed: 'พิมพ์ใบเบิกแล้ว ยังไม่เริ่มจัดของ', preparing: 'กำลังจัดของ', ready: 'จัดของเสร็จ พร้อมให้ผู้เบิกมารับ', arrived: 'ผู้เบิกมาถึงห้องพัสดุแล้ว' }[st];
   const when = st === 'arrived' ? r.arrived_at : r.prep ? r.prep_at : r.printed_at;
   return `<div class="stage-detail" data-stage-box="${r.id}">
-    <div><b>${esc(note)}</b><span class="muted small">${when ? fmtDateTime(when) + (r.prep && r.prep_by ? ` · ${esc(r.prep_by)}` : '') : 'ผู้เบิกเห็นขั้นนี้ในหน้า "ใบเบิกของฉัน"'}</span></div>
+    <div><b>${esc(note)}</b><span class="muted small">${when ? fmtDateTime(when) + (r.prep && r.prep_by ? ` · ${esc(r.prep_by)}` : '') : 'ผู้เบิกเห็นขั้นนี้ในหน้า "เช็คตั๋ว"'}</span></div>
     <div class="stage-btns">${stageButtons(r, '')}</div></div>`;
 }
 const stg = { chain: Promise.resolve() };
@@ -3114,42 +4113,87 @@ function renderRequests(page) {
   const params = hashParams();
   const thisMonth = today().slice(0, 7);
   let when = params.get('m') || (params.get('tab') === 'today' ? 'today' : params.get('tab') === 'month' ? thisMonth : '');
+  let dept = params.get('dept') || '';
   const counts = {};
   state.db.requests.forEach((r) => { const m = r.created_at.slice(0, 7); counts[m] = (counts[m] || 0) + 1; });
   const months = [...new Set([thisMonth, ...Object.keys(counts), ...(/^\d{4}-\d{2}$/.test(when) ? [when] : [])])].sort().reverse();
+  const dn = {};
+  state.db.requests.forEach((r) => { dn[r.department] = (dn[r.department] || 0) + 1; });
+  const depts = [...new Set([...state.db.departments.map((d) => d.name), ...Object.keys(dn)].filter(Boolean))]
+    .map((d, i) => [d, i]).sort((a, b) => (dn[b[0]] || 0) - (dn[a[0]] || 0) || a[1] - b[1]).map((x) => x[0]);
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ประวัติเบิก</h1><p class="lead">ดูใบเบิกย้อนหลัง เลือกเดือน ดาวน์โหลดใบเบิกเป็น PDF หรือลบใบที่บันทึกผิด</p></div>
-    <div class="toolbar">
-      <label class="month-pick">${ICON.cal}<select id="r-month" aria-label="เลือกเดือน">
-        <option value="">ทุกเดือน</option><option value="today">วันนี้</option>
-        ${months.map((m) => `<option value="${m}">${esc(PdfDoc.monthName(m))} (${fmtNum(counts[m] || 0)} ใบ)</option>`).join('')}
-      </select></label>
-      <div class="search">${ICON.search}<input type="search" id="r-q" placeholder="ค้นหาเลขที่ ชื่อ แผนก หรือพัสดุ"></div>
+    <div class="page-head-row">
+      <div class="page-head"><h1>ใบเบิก</h1><p class="lead">ดูใบเบิกย้อนหลัง ติ๊กรับของ/เซ็นแล้ว ดาวน์โหลดใบเบิกเป็น PDF หรือลบใบที่บันทึกผิด</p></div>
+      <div class="head-actions">
+        <button class="btn" id="r-export">${IC_DL}ส่งออก CSV</button>
+        <button class="btn primary" data-monthly id="r-monthly">${ICON.doc} สรุปรายงาน (PDF)</button>
+      </div>
+    </div>
+    <div class="v2-bar">
+      <div class="search">${ICON.search}<input type="search" id="r-q" placeholder="ค้นหาเลขที่ ชื่อผู้เบิก แผนก หรือพัสดุ"></div>
       <div class="segmented" id="r-rcv" role="group" aria-label="สถานะรับของ">
         <button type="button" data-v="">ทั้งหมด</button><button type="button" data-v="prep">ต้องจัด<span class="seg-count" id="r-rcv-prep"></span></button><button type="button" data-v="no">ยังไม่รับ<span class="seg-count" id="r-rcv-no"></span></button><button type="button" data-v="yes">รับแล้ว</button>
       </div>
-      <button class="btn" id="r-export">ส่งออก CSV</button>
-      <button class="btn primary" data-monthly id="r-monthly">${ICON.doc} สรุปรายงาน (PDF)</button>
+    </div>
+    <div class="v2-bar chips-bar">
+      <div class="chips" id="r-when" role="group" aria-label="ช่วงเวลา">
+        <button type="button" data-w="">ทุกวัน</button><button type="button" data-w="today">วันนี้</button>
+        <label class="chip-select">${ICON.cal}<select id="r-month" aria-label="เลือกเดือน">
+          <option value="">เลือกเดือน</option>
+          ${months.map((m) => `<option value="${m}">${esc(PdfDoc.monthName(m))} (${fmtNum(counts[m] || 0)} ใบ)</option>`).join('')}
+        </select></label>
+      </div>
+      <div class="chips scroll" id="r-dept" role="group" aria-label="หน่วยงาน">
+        <button type="button" data-d="">ทุกหน่วยงาน</button>
+        ${depts.map((d) => `<button type="button" data-d="${esc(d)}">${esc(d)}</button>`).join('')}
+      </div>
     </div>
     <p class="muted small" id="r-sum"></p>
-    <section class="card"><ul class="rows" id="req-body"></ul></section>`);
-  $('#r-month').value = when;
+    <div id="req-body"></div>`);
   if (params.get('q')) $('#r-q').value = params.get('q');
+  // มาจากการสแกน QR บนตั๋วเบิก: กรองใบนั้นแล้วเปิดรายละเอียด (ติ๊กรับของได้ทันที)
+  const docNo = params.get('doc');
+  if (docNo) {
+    $('#r-q').value = docNo;
+    const hit = state.db.requests.find((x) => x.request_no === docNo);
+    if (hit) setTimeout(() => showRequest(hit.id), 350);
+  }
 
   let rcvf = ['no', 'yes', 'prep'].includes(params.get('rcv')) ? params.get('rcv') : '';
   const rcvOk = (r) => (rcvf === 'prep' ? TO_PREP.includes(stageOf(r)) : (rcvf === 'yes') === !!r.received_at);
-  const match = (r) => !when || r.created_at.startsWith(when === 'today' ? today() : when);
+  const match = (r) => (!when || r.created_at.startsWith(when === 'today' ? today() : when)) && (!dept || r.department === dept);
   const filtered = (useRcv = true) => {
     const q = $('#r-q').value.trim().toLowerCase();
     return requestsView().filter((r) => match(r) && (!useRcv || !rcvf || rcvOk(r)) &&
       (!q || [r.request_no, r.borrower_name, r.department, r.item_summary].some((s) => s.toLowerCase().includes(q))));
   };
+  const row = (r) => {
+    const n = r.items.length;
+    const status = r.received_at ? tag('good', 'รับแล้ว')
+      : r.created_at.startsWith(today()) ? tag(Date.now() - parseStamp(r.created_at).getTime() > 30 * 60e3 ? 'warn' : 'info', `รอ ${waitText(r.created_at)}`)
+      : tag('warn', 'ยังไม่รับ');
+    return `<li><div class="row v2-row${r.received_at ? ' rcv-on' : ''}" data-request="${r.id}">
+      ${rcvButton(r)}
+      ${deptBadge(r.department)}
+      <div class="row-body">
+        <div class="row-title">${esc(r.borrower_name)}</div>
+        <div class="row-sub">${esc(r.request_no)} · ${fmtTime(r.created_at)} · ${fmtNum(n)} รายการ${r.total ? ` · ฿${fmtMoney(r.total)}` : ''} ${stagePill(r)}</div>
+        <div class="row-items">${esc(r.item_summary)}</div>
+      </div>
+      <div class="row-end">${status}</div>
+    </div></li>`;
+  };
   const draw = () => {
     const qs = new URLSearchParams();
     if (when === 'today') qs.set('tab', 'today'); else if (when) qs.set('m', when);
     if (rcvf) qs.set('rcv', rcvf);
+    if (dept) qs.set('dept', dept);
     history.replaceState(null, '', `#/requests${qs.toString() ? '?' + qs : ''}`);
     $$('#r-rcv button').forEach((b) => b.classList.toggle('active', b.dataset.v === rcvf));
+    $$('#r-when button').forEach((b) => b.classList.toggle('on', b.dataset.w === when));
+    $('#r-month').value = /^\d{4}-\d{2}$/.test(when) ? when : '';
+    $('#r-month').closest('.chip-select').classList.toggle('on', /^\d{4}-\d{2}$/.test(when));
+    $$('#r-dept button').forEach((b) => b.classList.toggle('on', b.dataset.d === dept));
     const waiting = filtered(false).filter((r) => !r.received_at).length;
     $('#r-rcv-no').textContent = waiting ? ` ${fmtNum(waiting)}` : '';
     const toPrep = filtered(false).filter((r) => TO_PREP.includes(stageOf(r))).length;
@@ -3159,27 +4203,24 @@ function renderRequests(page) {
     const rows = filtered();
     const qty = rows.reduce((s, r) => s + r.items.reduce((n, l) => n + l.qty, 0), 0);
     const money = rows.reduce((s, r) => s + r.total, 0);
-    $('#r-sum').textContent = `${fmtNum(rows.length)} ใบ · ${fmtNum(qty)} หน่วย${money ? ` · รวม ${fmtMoney(money)} บาท` : ''}`;
+    $('#r-sum').textContent = `${fmtNum(rows.length)} ใบ · ${fmtNum(qty)} หน่วย${money ? ` · รวม ${fmtMoney(money)} บาท` : ''} · ติ๊กวงกลมหน้าใบเบิกเมื่อรับของ/เซ็นแล้ว`;
     const shown = rows.slice(0, limit);
-    $('#req-body').innerHTML = shown.map((r) => `
-      <li><div class="row${r.received_at ? ' rcv-on' : ''}" data-request="${r.id}">
-        ${rcvButton(r)}
-        <div class="row-body">
-          <div class="row-title">${esc(r.borrower_name)} <span class="muted small" style="font-weight:400">· ${esc(r.department)}</span></div>
-          <div class="row-sub">${esc(r.request_no)}<span class="when-m"> · ${fmtDateTime(r.created_at)}</span> ${stagePill(r)}</div>
-          ${r.received_at ? `<div class="rcv-note">✓ รับของ/เซ็นแล้ว ${fmtDateTime(r.received_at)}</div>` : ''}
-          ${itemLines(r.items)}
-        </div>
-        <div class="row-end"><span class="when">${fmtDateTime(r.created_at)}</span>${r.total ? `<span class="row-money">${fmtMoney(r.total)} บาท</span>` : ''}</div>
-        <span class="chev">${ICON.chev}</span>
-      </div></li>`).join('') || `<li class="empty">${when ? 'ไม่มีใบเบิกในช่วงเวลานี้' : 'ไม่พบรายการ'}</li>`;
+    // แยกตามวัน
+    const days = new Map();
+    shown.forEach((r) => { const d = r.created_at.slice(0, 10); if (!days.has(d)) days.set(d, []); days.get(d).push(r); });
+    $('#req-body').innerHTML = shown.length
+      ? [...days].map(([d, list]) => `<section class="day-group"><h3 class="day-h">${esc(dayLabel(d))} <span>${fmtNum(list.length)} ใบ</span></h3>
+          <div class="card"><ul class="rows">${list.map(row).join('')}</ul></div></section>`).join('')
+      : `<div class="card empty v2-empty"><img src="img/clipboard.webp" alt="" width="96" height="96"><p class="empty-t">${when || dept ? 'ไม่มีใบเบิกในช่วงที่เลือก' : 'ไม่พบรายการ'}</p></div>`;
     // แสดงทีละ 200 ใบ หน้าเว็บไม่หน่วงเมื่อมีใบเบิกหลายพันใบ
-    if (rows.length > limit) $('#req-body').insertAdjacentHTML('beforeend', `<li class="more-row"><button type="button" class="btn" id="r-more">แสดงเพิ่ม (อีก ${fmtNum(rows.length - limit)} ใบ)</button></li>`);
+    if (rows.length > limit) $('#req-body').insertAdjacentHTML('beforeend', `<div class="more-row"><button type="button" class="btn" id="r-more">แสดงเพิ่ม (อีก ${fmtNum(rows.length - limit)} ใบ)</button></div>`);
     $('#r-more')?.addEventListener('click', () => { limit += PAGE; draw(); });
     bindRowClicks($('#req-body'));
   };
   redrawRequests = draw;
   $('#r-rcv').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { rcvf = b.dataset.v; limit = PAGE; draw(); } });
+  $('#r-when').addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (b) { when = b.dataset.w; limit = PAGE; draw(); } });
+  $('#r-dept').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) { dept = b.dataset.d; limit = PAGE; draw(); } });
   const PAGE = 200;
   let limit = PAGE;
   $('#r-month').addEventListener('change', (e) => { when = e.target.value; limit = PAGE; draw(); });
@@ -3573,29 +4614,24 @@ function showMonthlyReport(pick) {
 }
 // ===================== รายงาน (เจ้าหน้าที่): รวมรายงานทั้งหมดไว้ที่เดียว =====================
 function renderReports(page) {
-  const card = (icon, title, desc, btn) => `<section class="card report-card"><span class="sc-ic">${icon}</span>
-      <div class="report-body"><h3>${title}</h3><p class="muted">${desc}</p></div>${btn}</section>`;
+  const card = (img, title, desc, attr) => `<button type="button" class="rp-card" ${attr}>
+      <img src="img/${img}.webp" alt="" width="72" height="72"><h3>${title}</h3><p>${desc}</p><span class="rp-go">สร้างรายงาน <span aria-hidden="true">›</span></span></button>`;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>รายงาน</h1><p class="lead">สร้างรายงาน PDF พร้อมช่องลงชื่อ หรือส่งออกข้อมูลเป็น CSV (เปิดใน Excel ได้)</p></div>
-    <section class="card report-card report-main">
-      <span class="sc-ic">${ICON.doc}</span>
-      <div class="report-body"><h3>สรุปรายปี — รายงานบัญชีวัสดุประจำปี</h3>
-        <p class="muted">แบบฟอร์มรายงานผลการตรวจสอบพัสดุประจำปี (A4 แนวนอน): ยอดยกมา · รับ · จ่าย · ยอดคงเหลือ พร้อมราคาต่อหน่วยและราคารวม
-          กรอกชื่อหน่วยงาน รหัสหน่วยเบิกจ่าย และชื่อประธานกรรมการ + กรรมการ 6 คน (ช่องลงชื่อพิมพ์ท้ายทุกหน้า)</p></div>
-      <button class="btn primary" data-ledger>${ICON.doc} ขอรายงาน</button>
-    </section>
-    <div class="report-grid">
-      ${card(ICON.withdraw, 'สรุปการเบิก', 'รายเดือน / รายปี · ทุกแผนกหรือเฉพาะแผนก · พัสดุที่ถูกเบิก มูลค่า และรายการใบเบิกทั้งหมด', `<button class="btn primary" data-monthly>${ICON.doc} สร้าง PDF</button>`)}
-      ${card(ICON.box, 'พัสดุคงเหลือ', 'รายเดือน / รายปี · จ่ายออก และยอดคงเหลือ ณ สิ้นงวด พร้อมมูลค่า ทุกรายการ', `<button class="btn primary" data-stockreport>${ICON.doc} สร้าง PDF</button>`)}
-      ${card(ICON.truck, 'มูลค่ารับเข้า–จ่ายออก', 'รายเดือน / รายปี · เลือกรับเข้า จ่ายออก หรือทั้งสองอย่าง · รายการรับเข้าพร้อมบริษัทและเลขใบส่งของ', `<button class="btn primary" data-flowreport>${ICON.doc} สร้าง PDF</button>`)}
+    <div class="page-head"><h1>รายงาน</h1><p class="lead">สร้าง PDF พร้อมช่องลงชื่อ และ CSV สำหรับผู้บริหารและกรรมการตรวจรับ</p></div>
+    <div class="rp-grid">
+      ${card('chart', 'สรุปรายปี', 'รายงานบัญชีวัสดุประจำปี PDF แนวนอน ยอดยกมา · รับ · จ่าย · คงเหลือ พร้อมช่องลงนามกรรมการ 7 ท่าน', 'data-ledger')}
+      ${card('clipboard', 'สรุปการเบิก', 'รายเดือน / รายปี ทุกแผนกหรือเฉพาะแผนก พัสดุที่ถูกเบิก มูลค่า และรายการใบเบิก', 'data-monthly')}
+      ${card('box', 'พัสดุคงเหลือ', 'จ่ายออกและยอดคงเหลือ ณ สิ้นงวด พร้อมมูลค่าทุกรายการ', 'data-stockreport')}
+      ${card('capsule', 'มูลค่ารับเข้า–จ่ายออก', 'เลือกรับเข้า / จ่ายออก / ทั้งสองอย่าง พร้อมบริษัทและเลขใบส่งของ', 'data-flowreport')}
     </div>
     <section class="card card-pad csv-card">
       <h3>ส่งออกข้อมูล (CSV)</h3>
+      <p class="muted small">เปิดต่อใน Excel หรือ Google Sheets</p>
       <div class="csv-actions">
-        <button class="btn" data-csv="stock">พัสดุคงเหลือ</button>
-        <button class="btn" data-csv="requests">ใบเบิกทั้งหมด</button>
-        <button class="btn" data-csv="movements">ประวัติสต็อก</button>
-        <button class="btn" data-csv="suppliers">บริษัทผู้จำหน่าย</button>
+        <button class="btn" data-csv="stock">${IC_DL}พัสดุคงเหลือ</button>
+        <button class="btn" data-csv="requests">${IC_DL}ใบเบิกทั้งหมด</button>
+        <button class="btn" data-csv="movements">${IC_DL}ประวัติสต็อก</button>
+        <button class="btn" data-csv="suppliers">${IC_DL}บริษัทผู้จำหน่าย</button>
       </div>
     </section>`);
   const CSV = {
@@ -4002,7 +5038,7 @@ function renderToday(page) {
         <button type="button" class="card stat" data-scroll="td-ready"><span class="label">พร้อมรับ</span><span class="value">${fmtNum(w.ready.length)}</span><span class="sub">ใบ รอผู้เบิกมารับ</span></button>
       </div>
       ${w.arrived.length ? sec('td-arrived', 'มารอที่เคาน์เตอร์', 'ผู้เบิกสแกนตั๋วแล้ว', w.arrived.map((r) => todayRow(r, minutesAgo(r.arrived_at))), '') : ''}
-      ${sec('td-prep', 'ต้องจัด', 'กด "เริ่มจัด" แล้ว "พร้อมรับ" ผู้เบิกเห็นในหน้าใบเบิกของฉัน', w.toPrep.map((r) => todayRow(r)), 'ไม่มีใบเบิกที่ต้องจัด')}
+      ${sec('td-prep', 'ต้องจัด', 'กด "เริ่มจัด" แล้ว "พร้อมรับ" ผู้เบิกเห็นในหน้าเช็คตั๋ว', w.toPrep.map((r) => todayRow(r)), 'ไม่มีใบเบิกที่ต้องจัด')}
       ${sec('td-ready', 'รอผู้เบิกมารับ', '', w.ready.map((r) => todayRow(r)), 'ไม่มีใบที่จัดเสร็จค้างอยู่')}
       <section class="card today-sec today-urgent">
         <div class="card-head"><h3>เรื่องด่วน</h3></div>
@@ -4013,7 +5049,8 @@ function renderToday(page) {
         </ul>
       </section>
       <div class="shortcuts">
-        <a class="card shortcut" href="#/print"><span class="sc-ic">${ICON.doc}</span><span><b>เครื่องพิมพ์ใบเบิก</b><small>สแกนตั๋ว QR แล้วพิมพ์ใบเบิก</small></span></a>
+        <a class="card shortcut" href="#/scan"><span class="sc-ic">${SCAN_ICON.qr}</span><span><b>สแกนตั๋ว (กล้อง)</b><small>ดูรายการแล้วกดจ่ายของ</small></span></a>
+        <a class="card shortcut" href="#/print"><span class="sc-ic">${ICON.doc}</span><span><b>เครื่องพิมพ์ใบเบิก</b><small>เครื่องสแกนที่เคาน์เตอร์ · พิมพ์ใบเบิกทันที</small></span></a>
         <a class="card shortcut" href="#/board"><span class="sc-ic tv">${ICON.tv}</span><span><b>Live board</b><small>เปิดบนจอทีวีห้องพัสดุ</small></span></a>
         <a class="card shortcut" href="#/dashboard"><span class="sc-ic">${ICON.withdraw}</span><span><b>ภาพรวม</b><small>สต็อก มูลค่า และกราฟ</small></span></a>
       </div>`;
@@ -4030,66 +5067,98 @@ function renderToday(page) {
 function renderDashboard(page) {
   const items = itemsView().filter((i) => i.active);
   const reqs = requestsView();
-  const low = items.filter(isLow);
-  const month = today().slice(0, 7);
-  const thisMonth = reqs.filter((r) => r.created_at.startsWith(month)).length;
-  const todayN = reqs.filter((r) => r.created_at.startsWith(today())).length;
-  const negative = items.filter((i) => i.available_qty < 0).length;
-  const recentReqs = reqs.slice(0, 8);
-  const recent = state.db.movements.slice().sort((a, b) => b.id - a.id).slice(0, 10);
-  page.insertAdjacentHTML('beforeend', `
-    <div class="page-head-row">
-      <div class="page-head"><h1>ภาพรวม</h1><p class="lead">สรุปสต็อกและการเบิกพัสดุ</p></div>
-
-    </div>
-    ${tempDeliveryBanner()}
-    ${stockValueCard()}
-    <div class="shortcuts">
-      <a class="card shortcut" href="#/board"><span class="sc-ic tv">${ICON.tv}</span><span><b>Live board</b><small>เปิดบนจอทีวีห้องพัสดุ</small></span></a>
-      <a class="card shortcut" href="#/reports"><span class="sc-ic">${ICON.doc}</span><span><b>รายงาน</b><small>สรุปการเบิก · คงเหลือ · รับเข้า–จ่ายออก</small></span></a>
-      <a class="card shortcut" href="#/users"><span class="sc-ic">${ICON.withdraw}</span><span><b>สถิติผู้ใช้งาน</b><small>ใครเบิกบ่อย · แผนก · ช่วงเวลา</small></span></a>
-      <button type="button" class="card shortcut" id="dash-alerts"><span class="sc-ic bell">${ICON.bell}</span><span><b>การแจ้งเตือน</b><small id="dash-alerts-sub"></small></span></button>
-    </div>
-    <div class="stats">
-      <a class="card stat" href="#/items"><span class="label">พัสดุในระบบ</span><span class="value">${fmtNum(items.length)}</span><span class="sub">รายการ</span></a>
-      <a class="card stat" href="#/requests?tab=today"><span class="label">เบิกวันนี้</span><span class="value">${fmtNum(todayN)}</span><span class="sub">ใบเบิก</span></a>
-      <a class="card stat" href="#/requests?tab=month"><span class="label">เบิกเดือนนี้</span><span class="value">${fmtNum(thisMonth)}</span><span class="sub">ใบเบิก</span></a>
-      <a class="card stat warn" href="#/items?low=1"><span class="label">ใกล้หมด</span><span class="value">${fmtNum(low.length)}</span><span class="sub">รายการ</span></a>
-      <a class="card stat danger" href="#/items?low=1"><span class="label">ยอดติดลบ (ค้างจ่าย)</span><span class="value">${fmtNum(negative)}</span><span class="sub">รายการ</span></a>
-    </div>
-    <div class="grid-2">
-      <section class="card">
-        <div class="card-head"><h3>ใกล้หมด</h3><a href="#/items?low=1" class="link">ดูทั้งหมด</a></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>พัสดุ</th><th class="num">คงเหลือ</th><th class="num">ขั้นต่ำ</th></tr></thead>
-          <tbody>${low.map((i) => `<tr class="clickable" data-item="${i.id}"><td>${esc(i.name)}<div class="muted small">${esc(i.code)}</div></td>
-            <td class="num"><span class="pill ${i.available_qty < 0 ? 'out' : 'low'}">${fmtNum(i.available_qty)} ${esc(i.unit)}</span></td><td class="num">${fmtNum(i.min_qty)}</td></tr>`).join('') ||
-            '<tr><td colspan="3" class="empty">สต็อกทุกรายการอยู่ในระดับปกติ</td></tr>'}</tbody>
-        </table></div>
-      </section>
-      <section class="card">
-        <div class="card-head"><h3>ใบเบิกล่าสุด</h3><a href="#/requests" class="link">ดูทั้งหมด</a></div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>เลขที่ / ผู้เบิก</th><th>วันเวลา</th><th class="num">รายการ</th></tr></thead>
-          <tbody>${recentReqs.map((r) => `<tr class="clickable" data-request="${r.id}"><td>${esc(r.request_no)}<div class="muted small">${esc(r.borrower_name)} · ${esc(r.department)}</div></td>
-            <td>${fmtDateTime(r.created_at)}</td><td class="num">${fmtNum(r.items.length)}</td></tr>`).join('') ||
-            '<tr><td colspan="3" class="empty">ยังไม่มีใบเบิก</td></tr>'}</tbody>
-        </table></div>
-      </section>
-    </div>
-    <section class="card">
-      <div class="card-head"><h3>ความเคลื่อนไหวล่าสุด</h3><a href="#/movements" class="link">ดูทั้งหมด</a></div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>วันเวลา</th><th>พัสดุ</th><th>ประเภท</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th><th>อ้างอิง</th></tr></thead>
-        <tbody>${recent.map((m) => `<tr><td>${fmtDateTime(m.created_at)}</td><td>${esc(itemById(m.item_id)?.name)}</td><td>${movePill(m)}</td>
-          <td class="num">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td><td class="num">${fmtNum(m.available_after)}</td><td>${esc(m.request_no)}</td></tr>`).join('') ||
-          '<tr><td colspan="6" class="empty">ยังไม่มีข้อมูล</td></tr>'}</tbody>
-      </table></div>
-    </section>`);
+  const day = today();
+  const month = day.slice(0, 7);
+  const todayReqs = reqs.filter((r) => r.created_at.startsWith(day));
+  const waiting = reqs.filter((r) => !r.received_at);
+  const waitToday = todayReqs.filter((r) => !r.received_at).sort((x, y) => x.created_at.localeCompare(y.created_at));
+  const oldest = waiting.slice().sort((x, y) => x.created_at.localeCompare(y.created_at))[0];
+  const gotToday = todayReqs.length - waitToday.length;
+  const out = items.filter((i) => i.available_qty <= 0);
   const al = alertsView();
-  $('#dash-alerts-sub').textContent = `ใกล้หมดอายุ ${fmtNum(al.exp.length)} · ใกล้หมดสต็อก ${fmtNum(al.low.length)}${al.temp.length ? ` · ใบชั่วคราว ${fmtNum(al.temp.length)}` : ''}`;
-  bindTempBanner(page);
-  $('#dash-alerts').addEventListener('click', () => showAlerts());
+  const fy = BorrowCore.fiscalYear(day);
+  const risk = budgetView(fy).departments.filter((d) => ['warn', 'over'].includes(budgetTone(d)));
+  const tasks = [
+    ['clipboard', waiting.length, 'ใบเบิกยังไม่รับของ', oldest ? `เก่าสุดรอ ${waitText(oldest.created_at)}` : 'รับครบทุกใบแล้ว', '#/requests?rcv=no'],
+    ['bottle', out.length, 'ของหมด ต้องสั่ง', out.slice(0, 2).map((i) => i.name).join(', ') || 'ไม่มีรายการที่หมด', '#/items?show=out'],
+    ['box', al.temp.length, 'ใบส่งของรอเลขจริง', al.temp.slice(0, 2).map((t) => t.ref || t.delivery_no || '').filter(Boolean).join(', ') || 'ไม่มีใบชั่วคราวค้าง', '#/tempdn'],
+    ['capsule', al.exp.length, 'ล็อตใกล้หมดอายุ', `ภายใน ${fmtNum(EXPIRY_MONTHS)} เดือน`, 'alerts'],
+    ['chart', risk.length, 'แผนกเสี่ยงใช้เกินงบ', risk.slice(0, 3).map((d) => d.name).join(', ') || `ปีงบ ${fy} อยู่ในงบทุกแผนก`, '#/budget'],
+  ];
+  const pending = tasks.filter((t) => t[1] > 0).length;
+  // ใบเบิกรายเดือน 6 เดือนล่าสุด
+  const months = [];
+  for (let k = 5; k >= 0; k--) { const d = new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 - k, 1); months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); }
+  const perMonth = months.map((m) => reqs.filter((r) => r.created_at.startsWith(m)).length);
+  const maxM = Math.max(1, ...perMonth);
+  const mShort = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('th-TH', { month: 'short' });
+  // สัดส่วนใบเบิกตามหน่วยงาน (เดือนนี้)
+  const monthReqs = reqs.filter((r) => r.created_at.startsWith(month));
+  const dc = {};
+  monthReqs.forEach((r) => { dc[r.department] = (dc[r.department] || 0) + 1; });
+  const share = Object.entries(dc).sort((x, y) => y[1] - x[1]);
+  const shareRows = share.length > 4 ? [...share.slice(0, 3), ['อื่น ๆ', share.slice(3).reduce((t, x) => t + x[1], 0)]] : share;
+  const lowList = al.low.slice(0, 7);
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? 'สวัสดีตอนเช้า' : hour < 17 ? 'สวัสดี' : 'สวัสดีตอนเย็น';
+  const nowTh = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const pct = todayReqs.length ? gotToday / todayReqs.length : 0;
+  const reqRow = (r) => `<li class="row v2-row" data-request="${r.id}">
+      ${deptBadge(r.department)}
+      <div class="row-body"><div class="row-title">${esc(r.borrower_name)}</div>
+        <div class="row-sub">${esc(r.request_no)} · ${fmtTime(r.created_at)} · ${fmtNum(r.items.length)} รายการ${r.total ? ` · ฿${fmtMoney(r.total)}` : ''}</div></div>
+      <div class="row-end">${r.received_at ? tag('good', 'รับแล้ว') : tag(Date.now() - parseStamp(r.created_at).getTime() > 30 * 60e3 ? 'warn' : 'info', `รอ ${waitText(r.created_at)}`)}</div>
+    </li>`;
+  page.insertAdjacentHTML('beforeend', `
+    <p class="dash-date muted">${esc(nowTh)} · ${new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.</p>
+    <section class="dash-hero">
+      <div class="dh-text">
+        <p class="eyebrow">ภาพรวมวันนี้</p>
+        <h1>${hello} <span class="dh-name">${esc(state.me?.name || 'เจ้าหน้าที่พัสดุ')}</span></h1>
+        <p class="lead">มีใบเบิกยังไม่รับของ <b>${fmtNum(waiting.length)} ใบ</b> · งานค้างทั้งหมด ${fmtNum(pending)} เรื่อง</p>
+        <div class="dh-acts">
+          <a class="btn primary" href="#/requests?rcv=no">ดูใบเบิกที่ยังไม่รับ</a>
+          <button type="button" class="btn" id="dash-recv">${ICON.truck} รับพัสดุเข้า</button>
+          <a class="btn" href="#/scan">${SCAN_ICON.qr} สแกนตั๋ว</a>
+        </div>
+      </div>
+      <img class="dh-art" src="img/hero.webp" alt="" width="1099" height="878">
+      <div class="dh-ring">
+        <div class="ring" style="--p:${pct}" role="img" aria-label="รับของแล้ว ${gotToday} จาก ${todayReqs.length} ใบวันนี้"><b>${fmtNum(gotToday)}<small>/${fmtNum(todayReqs.length)}</small></b><span>รับแล้ววันนี้</span></div>
+        <div class="dh-old">${waitToday[0]
+          ? `<small>เก่าสุดรอ</small><b>${esc(waitText(waitToday[0].created_at))}</b><span>${esc(waitToday[0].department)} · ${esc(waitToday[0].borrower_name)}</span>`
+          : `<small>ใบเบิกวันนี้</small><b>${todayReqs.length ? 'รับครบแล้ว' : 'ยังไม่มี'}</b><span>${fmtNum(todayReqs.length)} ใบ</span>`}</div>
+      </div>
+    </section>
+    <div class="dash-sec-h"><h2>งานวันนี้</h2>${pending ? tag('warn', `ค้าง ${fmtNum(pending)} เรื่อง`) : tag('good', 'ไม่มีงานค้าง')}</div>
+    <div class="task-row">${tasks.map(([img, n, t, sub, href]) => `<${href === 'alerts' ? 'button type="button" data-alerts' : `a href="${href}"`} class="task${n ? '' : ' zero'}">
+        <img src="img/${img}.webp" alt="" width="56" height="56"><b class="task-n">${fmtNum(n)}</b>
+        <span class="task-t">${esc(t)}</span><span class="task-s">${esc(sub)}</span></${href === 'alerts' ? 'button' : 'a'}>`).join('')}</div>
+    <div class="dash-grid">
+      <section class="card dash-card">
+        <div class="card-head"><h3>ใบเบิกรายเดือน</h3><span class="muted small">6 เดือนล่าสุด · หน่วย: ใบ</span></div>
+        <div class="mbars" role="img" aria-label="${esc(months.map((m, k) => `${mShort(m)} ${perMonth[k]} ใบ`).join(', '))}">${months.map((m, k) => `<a class="mbar${k === 5 ? ' now' : ''}" href="#/requests?m=${m}"><b>${fmtNum(perMonth[k])}</b><span style="--h:${perMonth[k] / maxM}"></span><small>${esc(mShort(m))}</small></a>`).join('')}</div>
+      </section>
+      <section class="card dash-card">
+        <div class="card-head"><h3>เบิกตามหน่วยงาน</h3><span class="muted small">${esc(PdfDoc.monthName(month))}</span></div>
+        <div class="share">${shareRows.map(([d, n]) => `<div class="share-row"><span>${esc(d)}</span><i><em style="width:${Math.round((n / monthReqs.length) * 100)}%;--dc:${d === 'อื่น ๆ' ? '#9fb7da' : deptColor(d)}"></em></i><b>${Math.round((n / monthReqs.length) * 100)}%</b></div>`).join('') || '<p class="muted small">ยังไม่มีใบเบิกเดือนนี้</p>'}</div>
+      </section>
+    </div>
+    <div class="dash-grid even">
+      <section class="card">
+        <div class="card-head"><h3>ใบเบิกวันนี้</h3><a href="#/requests?tab=today" class="link">ทั้งหมด ›</a></div>
+        <ul class="rows">${todayReqs.slice(0, 6).map(reqRow).join('') || (reqs.length ? `<li class="v2-empty small-empty"><span class="muted">ยังไม่มีใบเบิกวันนี้ · ล่าสุด</span></li>${reqs.slice(0, 3).map(reqRow).join('')}` : '<li class="v2-empty small-empty"><img src="img/clipboard.webp" alt="" width="72" height="72"><span class="muted">ยังไม่มีใบเบิก</span></li>')}</ul>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>ใกล้หมด · ต้องสั่ง</h3><a href="#/reports" class="link">รายงานคงเหลือ ›</a></div>
+        <ul class="rows">${lowList.map((i) => `<li class="row v2-row" data-item="${i.id}">${artImg(i, 'item-art')}
+          <div class="row-body"><div class="row-title">${esc(i.name)}</div><div class="row-sub">${esc(i.code)} · จุดสั่งซื้อ ${fmtNum(i.min_qty)}</div></div>
+          <div class="row-end">${tag(i.available_qty <= 0 ? 'bad' : 'warn', `${fmtNum(i.available_qty)} / ${fmtNum(i.min_qty)}`)}</div></li>`).join('') ||
+          '<li class="v2-empty small-empty"><img src="img/box.webp" alt="" width="72" height="72"><span class="muted">สต็อกทุกรายการอยู่ในระดับปกติ</span></li>'}</ul>
+      </section>
+    </div>`);
+  $('#dash-recv').addEventListener('click', () => receiveBatchForm(''));
+  $('[data-alerts]', page)?.addEventListener('click', () => showAlerts());
   bindRowClicks(page);
 }
 
@@ -4281,43 +5350,69 @@ function bindChartTips(root) {
 window.addEventListener('scroll', () => { document.querySelectorAll('.chart-tip').forEach((t) => { t.hidden = true; }); }, { passive: true });
 
 // ===================== Movements =====================
+const MOVE_TONE = { receive: 'good', withdraw: 'info', adjust: 'warn', lost: 'bad', cancel: 'plain' };
+const moveTag = (m) => tag(MOVE_TONE[m.type] || 'plain', esc(MOVE[m.type] || m.type));
 function renderMovements(page) {
-  const items = itemsView();
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ประวัติสต็อก</h1><p class="lead">ทุกการเคลื่อนไหว พร้อมยอดคงเหลือหลังทำรายการ</p></div>
-    <div class="toolbar">
-      <select id="m-item" style="width:auto;max-width:100%"><option value="">ทุกพัสดุ</option>${items.map((i) => `<option value="${i.id}">${esc(i.code)} ${esc(i.name)}</option>`).join('')}</select>
-      <select id="m-type" style="width:auto"><option value="">ทุกประเภท</option>${Object.entries(MOVE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <div class="page-head-row">
+      <div class="page-head"><h1>ความเคลื่อนไหวสต็อก</h1><p class="lead">ทุกการรับเข้า จ่ายออก ตรวจนับ และตัดชำรุด พร้อมยอดคงเหลือหลังทำรายการ</p></div>
+      <div class="head-actions"><button class="btn" id="m-export">${IC_DL}ส่งออก CSV</button></div>
+    </div>
+    <div class="v2-bar">
+      <div class="search">${ICON.search}<input type="search" id="m-q" placeholder="ค้นหาพัสดุ รหัส เลขที่เอกสาร หรือบริษัท"></div>
+      <div class="segmented" id="m-type" role="group" aria-label="ประเภท">
+        <button type="button" data-v="">ทั้งหมด</button>${['receive', 'withdraw', 'adjust', 'lost'].map((k) => `<button type="button" data-v="${k}">${k === 'adjust' ? 'ปรับยอด' : k === 'lost' ? 'ชำรุด/สูญหาย' : MOVE[k]}</button>`).join('')}
+      </div>
+    </div>
+    <div class="v2-bar chips-bar m-dates">
       <label class="check">ตั้งแต่ ${dateInput('', '', { id: 'm-from', cls: 'date-sm' })}</label>
       <label class="check">ถึง ${dateInput('', '', { id: 'm-to', cls: 'date-sm' })}</label>
-      <span class="spacer"></span>
-      <button class="btn" id="m-export">ส่งออก CSV</button>
+      <span class="muted small" id="m-sum"></span>
     </div>
-    <section class="card"><div class="table-wrap"><table>
-      <thead><tr><th>วันเวลา</th><th>พัสดุ</th><th>ประเภท</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th><th>อ้างอิง / หมายเหตุ</th></tr></thead>
+    <div class="m-stats" id="m-stats"></div>
+    <section class="card"><div class="table-wrap"><table class="m-table">
+      <thead><tr><th>เวลา</th><th>ประเภท</th><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th><th>อ้างอิง / หมายเหตุ</th></tr></thead>
       <tbody id="m-body"></tbody>
     </table></div></section>`);
+  let type = '';
   const filtered = () => {
-    const item = Number($('#m-item').value), type = $('#m-type').value, from = parseThDate($('#m-from').value) || '', to = parseThDate($('#m-to').value) || '';
-    return state.db.movements.filter((m) => (!item || m.item_id === item) && (!type || m.type === type) &&
-      (!from || m.created_at.slice(0, 10) >= from) && (!to || m.created_at.slice(0, 10) <= to)).sort((a, b) => b.id - a.id);
+    const q = $('#m-q').value.trim().toLowerCase(), from = parseThDate($('#m-from').value) || '', to = parseThDate($('#m-to').value) || '';
+    return state.db.movements.filter((m) => {
+      if ((type && m.type !== type) || (from && m.created_at.slice(0, 10) < from) || (to && m.created_at.slice(0, 10) > to)) return false;
+      if (!q) return true;
+      const i = itemById(m.item_id);
+      return [i?.name, i?.code, m.request_no, m.supplier, m.delivery_no, m.note].some((v) => String(v || '').toLowerCase().includes(q));
+    }).sort((a, b) => b.id - a.id);
   };
   const PAGE = 300;
   let limit = PAGE;
   const draw = () => {
+    $$('#m-type button').forEach((b) => b.classList.toggle('active', b.dataset.v === type));
     const all = filtered();
+    const sum = {};
+    all.forEach((m) => { const x = sum[m.type] || (sum[m.type] = { qty: 0, n: 0 }); x.qty += m.qty; x.n++; });
+    $('#m-stats').innerHTML = ['receive', 'withdraw', 'adjust', 'lost'].map((k) => `<button type="button" class="m-stat${type === k ? ' on' : ''}" data-v="${k}">
+      ${tag(MOVE_TONE[k], esc(MOVE[k]))}<b>${(sum[k]?.qty || 0) > 0 ? '+' : ''}${fmtNum(sum[k]?.qty || 0)}</b><small>${fmtNum(sum[k]?.n || 0)} รายการ</small></button>`).join('');
+    $('#m-sum').textContent = `${fmtNum(all.length)} รายการ`;
+    let day = '';
     $('#m-body').innerHTML = all.slice(0, limit).map((m) => {
       const i = itemById(m.item_id);
-      return `<tr><td>${fmtDateTime(m.created_at)}</td><td>${esc(i?.name)}<div class="muted small">${esc(i?.code)}</div></td>
-        <td>${movePill(m)}</td><td class="num">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td>
+      const d = m.created_at.slice(0, 10);
+      const h = d !== day ? `<tr class="day-row"><td colspan="6">${esc(dayLabel(d))}</td></tr>` : '';
+      day = d;
+      return `${h}<tr><td class="m-time">${fmtTime(m.created_at)}</td><td>${moveTag(m)}</td><td>${esc(i?.name)}<div class="muted small">${esc(i?.code)}</div></td>
+        <td class="num m-qty ${m.qty > 0 ? 'pos' : 'neg'}">${m.qty > 0 ? '+' : ''}${fmtNum(m.qty)}</td>
         <td class="num">${fmtNum(m.available_after)}</td>
         <td>${esc(m.request_no)} ${m.note ? `<div class="muted small">${esc(m.note)}</div>` : ''}${lotInfo(m)}${byLine(m)}${receiptEdit(m)}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="empty">ไม่พบรายการ</td></tr>';
     if (all.length > limit) $('#m-body').insertAdjacentHTML('beforeend', `<tr class="more-row"><td colspan="6"><button type="button" class="btn" id="m-more">แสดงเพิ่ม (อีก ${fmtNum(all.length - limit)} รายการ)</button></td></tr>`);
     $('#m-more')?.addEventListener('click', () => { limit += PAGE; draw(); });
   };
-  ['#m-item', '#m-type', '#m-from', '#m-to'].forEach((s) => $(s).addEventListener('change', () => { limit = PAGE; draw(); }));
-  // ช่องวันที่: กรองทันทีเมื่อพิมพ์ครบหรือลบจนว่าง
+  const setType = (e) => { const b = e.target.closest('[data-v]'); if (b) { type = type === b.dataset.v && b.classList.contains('m-stat') ? '' : b.dataset.v; limit = PAGE; draw(); } };
+  $('#m-type').addEventListener('click', setType);
+  $('#m-stats').addEventListener('click', setType);
+  $('#m-q').addEventListener('input', () => { limit = PAGE; draw(); });
+  ['#m-from', '#m-to'].forEach((s) => $(s).addEventListener('change', () => { limit = PAGE; draw(); }));
   ['#m-from', '#m-to'].forEach((s) => $(s).addEventListener('input', (e) => { if (e.target.value.length === 10 || !e.target.value) { limit = PAGE; draw(); } }));
   $('#m-body').addEventListener('click', (e) => { const b = e.target.closest('[data-receipt]'); if (b) receiptForm(Number(b.dataset.receipt)); });
   $('#m-export').addEventListener('click', () => downloadCsv('stock-movements',
@@ -4455,18 +5550,22 @@ function renderSuppliers(page) {
   let year = years.includes(params.get('y')) ? params.get('y') : thisYear;
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
-      <div class="page-head"><h1>บริษัทผู้จำหน่าย</h1><p class="lead">ข้อมูลติดต่อ ประวัติการส่งของ และยอดซื้อรวมของแต่ละบริษัท</p></div>
-      <div class="head-actions"><button class="btn" id="sup-add">+ เพิ่มบริษัท</button><button class="btn" id="sup-recv-temp">${ICON.truck} รับเข้าแบบใบชั่วคราว</button><button class="btn primary" id="sup-recv">${ICON.truck} รับพัสดุเข้า (ตามใบส่งของ)</button></div>
+      <div class="page-head"><h1>บริษัทผู้จำหน่าย</h1><p class="lead">รับพัสดุเข้าตามใบส่งของ ดูยอดซื้อ และข้อมูลติดต่อ</p></div>
+      <div class="head-actions">
+        <button class="btn" id="sup-csv">${IC_DL}ส่งออก CSV</button>
+        <button class="btn" id="sup-add">${IC.plus} เพิ่มบริษัท</button>
+        <button class="btn" id="sup-recv-temp">${ICON.truck} รับเข้าแบบใบชั่วคราว</button>
+        <button class="btn primary" id="sup-recv">${ICON.truck} รับพัสดุเข้า</button>
+      </div>
     </div>
     ${oldServerNote()}
     ${tempDeliveryBanner()}
-    <div class="toolbar">
+    <div class="v2-bar">
       <div class="search">${ICON.search}<input type="search" id="sup-q" placeholder="ค้นหาชื่อบริษัท ผู้ติดต่อ หรือเบอร์โทร" value="${esc(params.get('q') || '')}"></div>
-      <label class="month-pick">${ICON.cal}<select id="sup-year" aria-label="ยอดซื้อของปี">${years.map((y) => `<option value="${y}">ยอดซื้อปี พ.ศ. ${Number(y) + 543}</option>`).join('')}</select></label>
-      <button class="btn" id="sup-csv">ส่งออก CSV</button>
+      <label class="chip-select bg-year">${ICON.cal}<select id="sup-year" aria-label="ยอดซื้อของปี">${years.map((y) => `<option value="${y}">ยอดซื้อปี ${Number(y) + 543}</option>`).join('')}</select></label>
       <label class="check" id="sup-hidden-w"><input type="checkbox" id="sup-hidden"> แสดงที่ซ่อน</label>
     </div>
-    <div class="stats sup-stats" id="sup-stats"></div>
+    <p class="muted small" id="sup-stats"></p>
     <div class="sup-grid" id="sup-list"></div>`);
   $('#sup-year').value = year;
   const draw = () => {
@@ -4480,23 +5579,28 @@ function renderSuppliers(page) {
     const list = all.filter((s) => !q || [s.name, s.contact, s.phone, s.email].some((v) => (v || '').toLowerCase().includes(q)));
     const yv = all.reduce((t, s) => t + s.year_value, 0);
     const yd = all.reduce((t, s) => t + s.docs.filter((d) => d.date.startsWith(year)).length, 0);
-    $('#sup-stats').innerHTML = `
-      <div class="card stat"><span class="label">บริษัท</span><span class="value">${fmtNum(all.length)}</span><span class="sub">ราย</span></div>
-      <div class="card stat"><span class="label">ส่งของปี ${Number(year) + 543}</span><span class="value">${fmtNum(yd)}</span><span class="sub">ครั้ง (ใบส่งของ)</span></div>
-      <div class="card stat"><span class="label">ยอดซื้อปี ${Number(year) + 543}</span><span class="value money">${fmtMoney(yv)}</span><span class="sub">บาท</span></div>`;
-    $('#sup-list').innerHTML = list.map((s) => `
-      <button type="button" class="card sup-card" data-sup="${esc(s.name)}">
-        <span class="sup-ic">${ICON.truck}</span>
-        <span class="sup-body">
-          <b class="sup-name">${esc(s.name)}${!s.active ? ' <span class="pill low">ซ่อนอยู่</span>' : s.listed ? '' : ' <span class="pill">ไม่อยู่ในรายชื่อ</span>'}</b>
-          <span class="sup-contact">${[s.contact && esc(s.contact), s.phone && esc(s.phone)].filter(Boolean).join(' · ') || '<span class="muted">ยังไม่มีข้อมูลติดต่อ</span>'}</span>
-          <span class="sup-meta">${s.deliveries ? `<span>ส่งของ <b>${fmtNum(s.deliveries)}</b> ครั้ง</span><span>ปี ${Number(year) + 543} <b>${fmtMoney(s.year_value)}</b> บาท</span>
-            <span>รวม <b>${fmtMoney(s.value)}</b> บาท</span>${s.last_date ? `<span>ล่าสุด ${fmtDate(s.last_date)}</span>` : ''}` : '<span>ยังไม่มีการส่งของ</span>'}</span>
-        </span>
-        <span class="chev">${ICON.chev}</span>
-      </button>`).join('') || `<div class="card empty">${q ? 'ไม่พบบริษัทที่ค้นหา' : 'ยังไม่มีบริษัท · กด "+ เพิ่มบริษัท" หรือเลือกบริษัทตอนรับเข้าพัสดุ'}</div>`;
-    $$('#sup-list [data-sup]').forEach((b) => b.addEventListener('click', () => showSupplier(b.dataset.sup, year)));
+    const by = Number(year) + 543;
+    $('#sup-stats').textContent = `${fmtNum(all.length)} บริษัท · ส่งของปี ${by} ${fmtNum(yd)} ครั้ง · ยอดซื้อปี ${by} ${fmtMoney(yv)} บาท`;
+    const temps = new Set(tempDeliveriesView().map((t) => t.supplier));
+    $('#sup-list').innerHTML = list.map((s) => {
+      const yDocs = s.docs.filter((d) => d.date.startsWith(year)).length;
+      return `
+      <div class="sup-card2" data-sup="${esc(s.name)}">
+        <div class="sup-top"><img src="img/box.webp" alt="" width="52" height="52">
+          <div class="sup-body"><b class="sup-name">${esc(s.name)}${!s.active ? ' <span class="pill low">ซ่อนอยู่</span>' : s.listed ? '' : ' <span class="pill">ไม่อยู่ในรายชื่อ</span>'}</b>
+          <span class="sup-contact">${[s.contact && esc(s.contact), s.phone && esc(s.phone)].filter(Boolean).join(' · ') || 'ยังไม่มีข้อมูลติดต่อ'}</span></div></div>
+        <div class="sup-nums"><span><small>ส่งของปี ${by}</small><b>${fmtNum(yDocs)} ครั้ง</b></span><span><small>ยอดซื้อปี ${by}</small><b>฿${fmtMoney(s.year_value).replace(/\.00$/, '')}</b></span></div>
+        <p class="sup-foot">${s.last_date ? `ส่งล่าสุด ${fmtDate(s.last_date)}` : 'ยังไม่มีการส่งของ'}${temps.has(s.name) ? ' · <b class="warn-t">มีใบชั่วคราวรอเลขจริง</b>' : s.deliveries ? ` · รวมทั้งหมด ฿${fmtMoney(s.value).replace(/\.00$/, '')}` : ''}</p>
+        <div class="sup-acts"><button type="button" class="btn sm primary" data-sup-recv="${esc(s.name)}">รับพัสดุเข้า</button><button type="button" class="btn sm" data-sup-open="${esc(s.name)}">รายละเอียด</button></div>
+      </div>`;
+    }).join('') || `<div class="card v2-empty"><img src="img/box.webp" alt="" width="96" height="96"><b>${q ? 'ไม่พบบริษัทที่ค้นหา' : 'ยังไม่มีบริษัท'}</b><span class="muted small">${q ? 'ลองค้นด้วยชื่ออื่น' : 'กด "เพิ่มบริษัท" หรือเลือกบริษัทตอนรับเข้าพัสดุ'}</span></div>`;
   };
+  $('#sup-list').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-sup-recv]');
+    if (r) { receiveBatchForm(r.dataset.supRecv); return; }
+    const c = e.target.closest('[data-sup]');
+    if (c) showSupplier(c.dataset.sup, year);
+  });
   $('#sup-q').addEventListener('input', draw);
   $('#sup-hidden').addEventListener('change', draw);
   $('#sup-year').addEventListener('change', (e) => { year = e.target.value; draw(); });
@@ -4802,7 +5906,7 @@ function tempDeliveryBanner() {
   if (!list.length) return '';
   return `<section class="card temp-dn-banner" role="alert">
     <div class="temp-dn-head">${ICON.bell}<span><b>มีใบส่งของชั่วคราว ${fmtNum(list.length)} ใบ ที่ยังไม่ได้ใส่เลขใบส่งของจริง</b>
-      <span class="muted small">ได้ใบส่งของจากบริษัทแล้ว กด "ใส่เลขจริง" ใบจะกลายเป็นใบจริงทันที</span></span></div>
+      <span class="muted small">ได้ใบส่งของจากบริษัทแล้ว กด "ใส่เลขจริง" ใบจะกลายเป็นใบจริงทันที · <a href="#/tempdn">ดูทะเบียนใบชั่วคราวทั้งหมด</a></span></span></div>
     <ul class="temp-dn-list">${list.map((d) => `<li><span><b>${esc(d.delivery_no)}</b><span class="muted small"> · ${esc(d.supplier || 'ไม่ระบุบริษัท')} · รับ ${fmtDate(d.date)}${tempAge(d) ? ` (${fmtNum(tempAge(d))} วันแล้ว)` : ''} · ${fmtNum(d.lines.length)} รายการ · ${fmtMoney(d.value)} บาท</span></span>
       <button type="button" class="btn primary sm" data-finalize="${esc(d.delivery_no)}">ใส่เลขจริง</button></li>`).join('')}</ul>
   </section>`;
@@ -4810,6 +5914,84 @@ function tempDeliveryBanner() {
 function bindTempBanner(root) {
   $('.temp-dn-banner', root)?.addEventListener('click', (e) => { const b = e.target.closest('[data-finalize]'); if (b) finalizeDeliveryForm(b.dataset.finalize); });
 }
+// ===================== ทะเบียนใบส่งของชั่วคราว: ทุกใบที่เคยลงแบบชั่วคราว + สถานะว่ากรอกเลขจริงแล้วหรือยัง =====================
+const TEMP_STATUS = {
+  pending: { label: 'ยังไม่ได้กรอก', icon: '!', hint: 'ยังไม่ได้ใส่เลขใบส่งของจริง' },
+  partial: { label: 'กรอกบางรายการ', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15Z" fill="#fff"/></svg>', hint: 'ใส่เลขจริงแล้วบางรายการ' },
+  done: { label: 'กรอกแล้ว', icon: '✓', hint: 'ใส่เลขใบส่งของจริงครบแล้ว' },
+};
+let tempLogCache = { db: null };
+function tempLogView() {
+  if (tempLogCache.db !== state.db) tempLogCache = { db: state.db, list: BorrowCore.tempDeliveryLog(state.db) };
+  return tempLogCache.list;
+}
+const tempMark = (st) => `<span class="tdn-mark ${st}" title="${esc(TEMP_STATUS[st].hint)}" aria-label="${esc(TEMP_STATUS[st].hint)}">${TEMP_STATUS[st].icon}</span>`;
+function renderTempNotes(page) {
+  const params = hashParams();
+  let show = ['open', 'done', 'all'].includes(params.get('show')) ? params.get('show') : 'open';
+  page.insertAdjacentHTML('beforeend', `
+    <div class="page-head-row">
+      <div class="page-head"><h1>ใบส่งของชั่วคราว</h1><p class="lead">ทุกใบที่รับของเข้ามาก่อนได้ใบส่งของ · ดูได้ว่าใบไหนยังไม่ได้กรอกเลขใบส่งของจริง</p></div>
+      <div class="head-actions"><button class="btn primary" id="tdn-new">${ICON.truck} รับเข้าแบบใบชั่วคราว</button></div>
+    </div>
+    <div class="stats tdn-stats" id="tdn-stats"></div>
+    <div class="toolbar">
+      <div class="segmented" id="tdn-show" role="group" aria-label="สถานะ">
+        <button type="button" data-s="open">ยังไม่ได้กรอก</button><button type="button" data-s="done">กรอกแล้ว</button><button type="button" data-s="all">ทั้งหมด</button>
+      </div>
+      <div class="search">${ICON.search}<input type="search" id="tdn-q" placeholder="ค้นหาเลขใบ บริษัท หรือชื่อพัสดุ" value="${esc(params.get('q') || '')}"></div>
+    </div>
+    <p class="tdn-legend muted small">${['pending', 'partial', 'done'].map((st) => `${tempMark(st)} ${TEMP_STATUS[st].label}`).join('<span class="sep">·</span>')}</p>
+    <div class="tdn-list" id="tdn-list"></div>`);
+  const draw = () => {
+    const all = tempLogView();
+    const q = $('#tdn-q').value.trim().toLowerCase();
+    history.replaceState(null, '', `#/tempdn?show=${show}${q ? '&q=' + encodeURIComponent(q) : ''}`);
+    $$('#tdn-show button').forEach((b) => b.classList.toggle('active', b.dataset.s === show));
+    const n = (st) => all.filter((d) => d.status === st);
+    const pendVal = round2(all.filter((d) => d.status !== 'done').reduce((t, d) => t + d.lines.filter((l) => !l.filled).reduce((x, l) => x + l.value, 0), 0));
+    $('#tdn-stats').innerHTML = `
+      <div class="card stat tdn-st pending"><span class="label">${tempMark('pending')} ยังไม่ได้กรอก</span><span class="value">${fmtNum(n('pending').length)}</span><span class="sub">ใบ</span></div>
+      <div class="card stat tdn-st partial"><span class="label">${tempMark('partial')} กรอกบางรายการ</span><span class="value">${fmtNum(n('partial').length)}</span><span class="sub">ใบ</span></div>
+      <div class="card stat tdn-st done"><span class="label">${tempMark('done')} กรอกแล้ว</span><span class="value">${fmtNum(n('done').length)}</span><span class="sub">ใบ</span></div>
+      <div class="card stat"><span class="label">มูลค่าที่ยังไม่มีเลขจริง</span><span class="value money">${fmtMoney(pendVal)}</span><span class="sub">บาท</span></div>`;
+    const list = all.filter((d) => (show === 'all' || (show === 'done') === (d.status === 'done')) &&
+      (!q || [d.temp_no, d.supplier, ...d.real_nos, ...d.lines.map((l) => l.name + ' ' + l.code)].some((v) => String(v || '').toLowerCase().includes(q))));
+    $('#tdn-list').innerHTML = list.map((d) => {
+      const age = tempAge(d);
+      return `<details class="card tdn-doc ${d.status}"${d.status !== 'done' && list.length <= 6 ? ' open' : ''}>
+        <summary>
+          ${tempMark(d.status)}
+          <span class="tdn-main">
+            <b>${esc(d.temp_no)}</b>${d.real_nos.length ? ` <span class="tdn-arrow">→</span> <b class="tdn-real">${d.real_nos.map(esc).join(', ')}</b>` : ''}
+            <span class="pill ${d.status === 'done' ? 'ok' : 'low'}">${TEMP_STATUS[d.status].label}${d.status === 'partial' ? ` ${fmtNum(d.filled)}/${fmtNum(d.lines.length)}` : ''}</span>
+            <span class="muted small tdn-meta">${esc(d.supplier || 'ไม่ระบุบริษัท')} · รับ ${fmtDate(d.date)}${d.status !== 'done' && age ? ` <em class="${age > 14 ? 'neg' : ''}">(ค้าง ${fmtNum(age)} วัน)</em>` : ''} · ${fmtNum(d.lines.length)} รายการ · ${fmtMoney(d.value)} บาท
+              ${d.by ? ` · ${byTag(d.by, 'รับเข้าโดย')}` : ''}${d.status === 'done' && d.filled_at ? ` · กรอกเลขจริง ${fmtDate(d.filled_at)}${d.filled_by ? ` ${byTag(d.filled_by, 'โดย')}` : ''}` : ''}</span>
+          </span>
+          ${d.open_no ? `<button type="button" class="btn primary sm" data-finalize="${esc(d.open_no)}">ใส่เลขจริง</button>` : ''}
+        </summary>
+        <ul class="tdn-lines">${d.lines.map((l) => `<li class="${l.filled ? 'filled' : 'open'}">
+          <span class="tdn-lmark" aria-label="${l.filled ? 'กรอกแล้ว' : 'ยังไม่ได้กรอก'}">${l.filled ? '✓' : '●'}</span>
+          <span class="tdn-lname">${esc(l.name)}<span class="muted small"> ${esc(l.code)} · ${fmtMoney(l.price)} บาท/${esc(l.unit)}</span></span>
+          <span class="tdn-lno">${l.filled ? `เลขจริง <b>${esc(l.delivery_no)}</b>` : '<span class="warn-t">ยังไม่มีเลขจริง</span>'}</span>
+          <b class="num">×${fmtNum(l.qty)} ${esc(l.unit)}</b>
+          <button type="button" class="link small" data-receipt="${l.id}">แก้ไข</button></li>`).join('')}</ul>
+      </details>`;
+    }).join('') || `<div class="card empty">${!all.length ? 'ยังไม่มีใบส่งของชั่วคราว · กด "รับเข้าแบบใบชั่วคราว" เมื่อของมาถึงแต่ยังไม่ได้ใบส่งของ'
+      : show === 'open' ? '✓ ไม่มีใบที่ค้างกรอก — ใส่เลขใบส่งของจริงครบทุกใบแล้ว' : 'ไม่พบใบที่ค้นหา'}</div>`;
+  };
+  $('#tdn-show').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (b) { show = b.dataset.s; draw(); } });
+  $('#tdn-q').addEventListener('input', draw);
+  $('#tdn-new').addEventListener('click', () => receiveBatchForm('', { temp: true }));
+  $('#tdn-list').addEventListener('click', (e) => {
+    const f = e.target.closest('[data-finalize]');
+    if (f) { e.preventDefault(); finalizeDeliveryForm(f.dataset.finalize); return; }
+    const r = e.target.closest('[data-receipt]');
+    if (r) receiptForm(Number(r.dataset.receipt));
+  });
+  draw();
+}
+
 // ใส่เลขใบส่งของจริงให้ใบชั่วคราวทั้งใบ · back = เปิดหน้าต่างเดิมกลับหลังบันทึก
 function finalizeDeliveryForm(from, back) {
   const d = tempDeliveriesView().find((x) => x.delivery_no === from);
@@ -4896,17 +6078,15 @@ function renderBudget(page) {
   let dept = params.get('d') || '';
   page.insertAdjacentHTML('beforeend', `
     <div class="page-head-row">
-      <div class="page-head"><h1>งบประมาณแผนก</h1><p class="lead">ตั้งงบให้แต่ละแผนกต่อปีงบประมาณ (1 ต.ค. – 30 ก.ย.) ทุกใบเบิกตัดจากงบของแผนกนั้นอัตโนมัติ ตามมูลค่า ณ วันที่เบิก</p></div>
-      <button class="btn primary" id="bg-set">ตั้งงบประมาณ</button>
+      <div class="page-head"><h1>งบประมาณแผนก</h1><p class="lead" id="bg-range"></p></div>
+      <div class="head-actions">
+        <label class="chip-select bg-year">${ICON.cal}<select id="bg-year" aria-label="ปีงบประมาณ">${years.map((y) => `<option value="${y}">ปีงบ ${y}</option>`).join('')}</select></label>
+        <button class="btn" id="bg-csv">${IC_DL}ส่งออก CSV</button>
+        <button class="btn primary" id="bg-set">${IC.plus} ตั้งงบ</button>
+      </div>
     </div>
     ${state.noBudget ? `<p class="banner full">${NO_BUDGET_MSG}</p>` : ''}
-    <div class="toolbar">
-      <label class="month-pick">${ICON.cal}<select id="bg-year" aria-label="ปีงบประมาณ">${years.map((y) => `<option value="${y}">ปีงบประมาณ ${y}</option>`).join('')}</select></label>
-      <span class="muted small" id="bg-range"></span>
-      <span class="spacer"></span>
-      <button class="btn" id="bg-csv">ส่งออก CSV</button>
-    </div>
-    <div class="stats bg-stats" id="bg-stats"></div>
+    <section class="card bg-sum" id="bg-stats"></section>
     <div class="bg-grid" id="bg-list"></div>
     <section class="card bg-log">
       <div class="card-head"><h3>ประวัติการตัดงบ <span class="muted small">(ทุกรอบ ล่าสุดอยู่บน)</span></h3>
@@ -4918,28 +6098,40 @@ function renderBudget(page) {
     history.replaceState(null, '', `#/budget?fy=${fy}${dept ? '&d=' + encodeURIComponent(dept) : ''}`);
     const B = budgetView(fy);
     const t = B.totals;
-    $('#bg-range').textContent = `${fmtDate(B.start)} – ${fmtDate(B.end)}`;
+    // ผ่านปีงบไปแล้วกี่ส่วน (เส้นตั้งบนแถบ) · คาดการณ์ = ยอดตัดงบ ÷ ส่วนที่ผ่านไป
+    const t0 = new Date(B.start + 'T00:00:00').getTime(), t1 = new Date(B.end + 'T23:59:59').getTime();
+    const elapsed = Math.min(1, Math.max(0, (Date.now() - t0) / (t1 - t0)));
+    const project = (used) => (elapsed > 0.02 ? used / elapsed : used);
+    const months = Math.round(elapsed * 120) / 10;
+    const baht = (v) => `${v < 0 ? '−' : ''}฿${fmtMoney(Math.abs(v)).replace(/\.00$/, '')}`;
+    const risky = B.departments.filter((d) => d.budget && (d.remaining < 0 || project(d.used) > d.budget));
+    $('#bg-range').textContent = `ปีงบ ${fy} (${fmtDate(B.start)} – ${fmtDate(B.end)})${elapsed > 0 && elapsed < 1 ? ` · ผ่านมา ${fmtNum(months)} จาก 12 เดือน` : ''} · ตัดงบอัตโนมัติเมื่อเบิกของ ตามมูลค่า ณ วันที่เบิก`;
+    const usedPct = t.budget ? (t.used / t.budget) * 100 : 0;
     $('#bg-stats').innerHTML = `
-      <div class="card stat"><span class="label">งบรวมทุกแผนก</span><span class="value money">${fmtMoney(t.budget)}</span><span class="sub">บาท · ${fmtNum(t.departments)} แผนกที่ตั้งงบ</span></div>
-      <div class="card stat"><span class="label">ตัดงบไปแล้ว</span><span class="value money">${fmtMoney(t.used)}</span><span class="sub">บาท${t.budget ? ` · ${fmtNum(Math.round((t.used / t.budget) * 1000) / 10)}%` : ''}</span></div>
-      <div class="card stat"><span class="label">งบคงเหลือ</span><span class="value money ${t.remaining < 0 ? 'neg' : ''}">${fmtMoney(t.remaining)}</span><span class="sub">บาท</span></div>
-      <div class="card stat ${t.over ? 'warn' : ''}"><span class="label">แผนกที่เกินงบ</span><span class="value">${fmtNum(t.over)}</span><span class="sub">แผนก</span></div>`;
+      <div class="bg-sum-nums">
+        <div><small>งบรวม</small><b>${baht(t.budget)}</b><span>${fmtNum(t.departments)} แผนกที่ตั้งงบ</span></div>
+        <div><small>ตัดไปแล้ว</small><b>${baht(t.used)}${t.budget ? ` <em>${fmtNum(Math.round(usedPct))}%</em>` : ''}</b><span>คงเหลือ ${baht(t.remaining)}</span></div>
+        <div><small>คาดว่าใช้ทั้งปี</small><b>${baht(Math.round(project(t.used)))}</b><span>${elapsed >= 1 ? 'ปีงบนี้สิ้นสุดแล้ว' : 'จากอัตราการใช้ถึงวันนี้'}</span></div>
+        <div class="${risky.length ? 'warn' : ''}"><small>แผนกเสี่ยงเกินงบ</small><b>${fmtNum(risky.length)} แผนก</b><span>${esc(risky.slice(0, 3).map((d) => d.name).join(', ')) || 'อยู่ในงบทุกแผนก'}</span></div>
+      </div>
+      <div class="bg-meter" style="--u:${Math.min(100, usedPct)}%;--t:${elapsed * 100}%"><i></i><b></b></div>
+      <p class="muted small">เส้นตั้ง = ช่วงเวลาที่ผ่านไปของปีงบ · ถ้าแถบยาวกว่าเส้น แปลว่าใช้เร็วกว่ากำหนด</p>`;
     const shown = B.departments.filter((d) => d.budget || d.used);
     $('#bg-list').innerHTML = shown.map((d) => {
       const tone = budgetTone(d);
-      const pct = d.budget ? Math.min(100, (d.used / d.budget) * 100) : 0;
-      return `<button type="button" class="card bg-card ${tone}" data-dept="${esc(d.name)}">
-        <span class="bg-top"><b>${esc(d.name)}</b>${d.full_name ? `<span class="muted small">${esc(d.full_name)}</span>` : ''}
-          <span class="pill ${tone === 'over' ? 'out' : tone === 'warn' ? 'low' : tone === 'none' ? '' : 'ok'}">${tone === 'none' ? 'ยังไม่ตั้งงบ' : tone === 'over' ? 'เกินงบ' : `ใช้ ${fmtNum(d.percent)}%`}</span></span>
-        ${d.budget ? `<span class="bg-bar"><span style="width:${pct}%"></span></span>` : ''}
-        <span class="bg-nums">
-          <span><small>งบ</small><b>${d.budget ? fmtMoney(d.budget) : '-'}</b></span>
-          <span><small>ตัดไป</small><b>${fmtMoney(d.used)}</b></span>
-          <span><small>คงเหลือ</small><b class="${d.remaining < 0 ? 'neg' : ''}">${d.budget ? fmtMoney(d.remaining) : '-'}</b></span>
-        </span>
-        <span class="muted small">${fmtNum(d.docs)} ใบเบิก${d.categories[0] ? ` · ตัดมากสุด: ${esc(d.categories[0].name)}` : ''}</span>
+      const pct = d.budget ? (d.used / d.budget) * 100 : 0;
+      const proj = project(d.used);
+      const foot = !d.budget ? `<span class="bg-foot">ยังไม่ตั้งงบ · ${fmtNum(d.docs)} ใบเบิก</span>`
+        : d.remaining < 0 ? `<span class="bg-foot bad">เกินงบ ${baht(-d.remaining)}</span>`
+        : proj > d.budget ? `<span class="bg-foot warn">คาดว่าเกินงบ ${baht(Math.round(proj - d.budget))}</span>`
+        : `<span class="bg-foot good">คงเหลือ ${baht(d.remaining)}</span>`;
+      return `<button type="button" class="bg-card2 ${tone}" data-dept="${esc(d.name)}" title="${esc(d.full_name || d.name)}">
+        <span class="bg-top2">${deptBadge(d.name)}<b class="bg-pct">${d.budget ? `${fmtNum(Math.round(pct))}%` : '–'}</b></span>
+        <span class="bg-meter sm${pct > elapsed * 100 + 5 ? ' fast' : ''}${d.remaining < 0 ? ' over' : ''}" style="--u:${Math.min(100, pct)}%;--t:${elapsed * 100}%"><i></i><b></b></span>
+        <span class="bg-line"><span>ตัดไป ${baht(d.used)}</span><span>งบ ${d.budget ? baht(d.budget) : '-'}</span></span>
+        ${foot}
       </button>`;
-    }).join('') || `<div class="card empty">ยังไม่ได้ตั้งงบประมาณปีงบ ${fy} · กด "ตั้งงบประมาณ" เพื่อกำหนดงบให้แต่ละแผนก</div>`;
+    }).join('') || `<div class="card v2-empty"><img src="img/chart.webp" alt="" width="96" height="96"><b>ยังไม่ได้ตั้งงบประมาณปีงบ ${fy}</b><span class="muted small">กด "ตั้งงบ" เพื่อกำหนดงบให้แต่ละแผนก</span></div>`;
     const names = B.departments.filter((d) => d.history.length).map((d) => d.name);
     if (dept && !names.includes(dept)) dept = '';
     $('#bg-dept').innerHTML = `<option value="">ทุกแผนก</option>${names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}`;
@@ -5095,31 +6287,54 @@ function budgetAdjustForm(name, fy) {
 // ===================== Settings =====================
 function renderSettings(page) {
   const isDept = (table) => table === 'departments';
-  const card = (table, title) => `
-    <section class="card">
-      <div class="card-head"><h3>${title}</h3></div>
-      <form class="toolbar" data-add="${table}" style="padding:4px 24px 12px">
-        <input name="name" placeholder="${isDept(table) ? 'ชื่อย่อ เช่น ICU' : MASTER_UI[table]?.placeholder || 'เพิ่มใหม่...'}" required style="flex:1;min-width:120px">
-        ${isDept(table) ? '<input name="full_name" placeholder="ชื่อเต็ม (ถ้ามี)" style="flex:2;min-width:160px"><input name="head_name" placeholder="ชื่อหัวหน้าแผนก (ถ้ามี)" lang="th" data-thai style="flex:2;min-width:160px">' : ''}
-        <button class="btn primary">เพิ่ม</button></form>
-      <div class="table-wrap"><table><tbody>${(state.db[table] || []).map((x) => `<tr><td>${esc(x.name)}${x.full_name ? `<div class="muted small">${esc(x.full_name)}</div>` : ''}
-          ${isDept(table) ? `<div class="dept-head${x.head_name ? '' : ' none'}">หัวหน้า: ${x.head_name ? esc(x.head_name) : 'ยังไม่ได้ตั้ง'}</div>
-            <div class="dept-head${x.head_position ? '' : ' none'}">ตำแหน่ง: ${x.head_position ? esc(x.head_position) : 'ยังไม่ได้ตั้ง'}</div>` : ''}</td>
-        <td class="num">${isDept(table) ? `<button class="link" data-edit-dept="${esc(x.name)}">แก้ไข</button> · ` : ''}<button class="link" data-remove-${table}="${esc(x.name)}">ลบ</button></td></tr>`).join('') ||
-        '<tr><td class="empty">ยังไม่มีข้อมูล</td></tr>'}</tbody></table></div>
+  const addForm = (table) => `<form class="set-add" data-add="${table}" hidden>
+        <input name="name" placeholder="${isDept(table) ? 'ชื่อย่อ เช่น ICU' : MASTER_UI[table]?.placeholder || 'เพิ่มใหม่...'}" required>
+        ${isDept(table) ? '<input name="full_name" placeholder="ชื่อเต็ม (ถ้ามี)"><input name="head_name" placeholder="ชื่อหัวหน้าแผนก (ถ้ามี)" lang="th" data-thai>' : ''}
+        <button class="btn primary sm">บันทึก</button><button type="button" class="btn sm plain" data-add-cancel>ยกเลิก</button></form>`;
+  const head = (table, title) => `<div class="card-head"><h3>${title}</h3><button type="button" class="btn sm" data-add-open="${table}">${IC.plus} เพิ่ม</button></div>`;
+  const deptCard = `
+    <section class="card set-card">
+      ${head('departments', 'หน่วยงาน')}
+      ${addForm('departments')}
+      <ul class="rows">${(state.db.departments || []).map((x) => `<li class="row v2-row set-dept">
+          ${deptBadge(x.name)}
+          <div class="row-body"><div class="row-title">${esc(x.full_name || x.name)}</div>
+            <div class="row-sub">${x.full_name ? `${esc(x.name)} · ` : ''}ผู้อนุมัติ: <span class="${x.head_name ? '' : 'warn-t'}">${x.head_name ? esc(x.head_name) : 'ยังไม่ได้ตั้ง'}</span>${x.head_position ? ` · ${esc(x.head_position)}` : ''}</div></div>
+          <div class="row-end set-acts"><button class="link" data-edit-dept="${esc(x.name)}">แก้ไข</button><button class="link danger-t" data-remove-departments="${esc(x.name)}">ลบ</button></div>
+        </li>`).join('') || '<li class="v2-empty"><span class="muted">ยังไม่มีหน่วยงาน</span></li>'}</ul>
+    </section>`;
+  const chipCard = (table, title) => `
+    <section class="card set-card">
+      ${head(table, title)}
+      ${addForm(table)}
+      <div class="set-chips">${(state.db[table] || []).map((x) => `<span class="set-chip">${esc(x.name)}<button type="button" data-remove-${table}="${esc(x.name)}" aria-label="ลบ ${esc(x.name)}">×</button></span>`).join('') || '<span class="muted small">ยังไม่มีข้อมูล</span>'}</div>
     </section>`;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>ตั้งค่า</h1><p class="lead">บัญชีเจ้าหน้าที่ และรายการตัวเลือกในฟอร์ม (บันทึกลงแท็บใน Google Sheet และเพิ่มในชีตเองได้)</p></div>
-    <section class="card staff-card" id="staff-card"><div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">กำลังโหลด…</p></section>
-    <div class="grid-2">${card('departments', 'แผนก')}${card('categories', 'หมวดหมู่พัสดุ')}</div>
+    <div class="page-head"><h1>รายการตัวเลือก</h1><p class="lead">หน่วยงาน หัวหน้าหน่วยงาน ตัวเลือกในฟอร์ม และบัญชีเจ้าหน้าที่ (บันทึกลงแท็บใน Google Sheet)</p></div>
     ${oldServerNote()}
-    <div class="grid-2">${card('units', 'หน่วยนับ')}${card('locations', 'สถานที่เก็บ')}</div>
-    <p class="muted small">บริษัทผู้จำหน่าย (เพิ่ม แก้ไข ลบ ข้อมูลติดต่อ) อยู่ที่เมนู <a href="#/suppliers">บริษัท</a> ด้านบน</p>
-    ${DEMO ? `<section class="card card-pad" style="display:flex;flex-direction:column;gap:12px;align-items:flex-start"><h3>โหมดทดลอง</h3>
-      <p class="muted">ล้างข้อมูลที่ทดลองไว้ในเบราว์เซอร์นี้ แล้วกลับไปใช้ข้อมูลตัวอย่าง</p>
-      <button class="btn danger" id="reset-demo">ล้างข้อมูลทดลอง</button></section>`
-      : `<section class="card card-pad" style="display:flex;flex-direction:column;gap:8px"><h3>Google Sheets</h3><p class="muted">ข้อมูลทั้งหมดอยู่ใน Google Sheet ที่เชื่อมไว้
-        แก้ชื่อ/สถานที่เก็บใน Sheet ได้โดยตรง แต่ควรปรับ <strong>จำนวน</strong> ผ่านเว็บนี้เพื่อให้มีประวัติสต็อกครบ</p></section>`}`);
+    <div class="set-grid">
+      <div class="set-col">
+        ${deptCard}
+        <section class="card staff-card set-card" id="staff-card"><div class="card-head"><h3>บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">กำลังโหลด…</p></section>
+      </div>
+      <div class="set-col">
+        ${chipCard('categories', 'หมวดหมู่')}
+        ${chipCard('units', 'หน่วยนับ')}
+        ${chipCard('locations', 'สถานที่เก็บ')}
+        ${DEMO ? `<section class="card set-card"><div class="card-head"><h3>โหมดทดลอง</h3></div>
+          <p class="muted small set-pad">ใช้ฝึกเบิกและจ่ายของ ข้อมูลเก็บในเบราว์เซอร์นี้เท่านั้น ไม่เข้า Google Sheet จริง</p>
+          <div class="set-line"><span><b>ล้างข้อมูลทดลองทั้งหมด</b><small>ใบเบิกและความเคลื่อนไหวที่ทดลองจะหายไป</small></span><button class="btn sm danger" id="reset-demo">ล้างข้อมูล</button></div></section>`
+          : `<section class="card set-card"><div class="card-head"><h3>Google Sheets</h3></div><p class="muted small set-pad">ข้อมูลทั้งหมดอยู่ใน Google Sheet ที่เชื่อมไว้
+            แก้ชื่อ/สถานที่เก็บใน Sheet ได้โดยตรง แต่ควรปรับ <strong>จำนวน</strong> ผ่านเว็บนี้เพื่อให้มีประวัติสต็อกครบ</p></section>`}
+        <p class="muted small">บริษัทผู้จำหน่าย (เพิ่ม แก้ไข ลบ ข้อมูลติดต่อ) อยู่ที่เมนู <a href="#/suppliers">บริษัท</a></p>
+      </div>
+    </div>`);
+  $$('[data-add-open]', page).forEach((b) => b.addEventListener('click', () => {
+    const f = $(`[data-add="${b.dataset.addOpen}"]`, page);
+    f.hidden = !f.hidden;
+    if (!f.hidden) f.name.focus();
+  }));
+  $$('[data-add-cancel]', page).forEach((b) => b.addEventListener('click', () => { b.closest('form').hidden = true; }));
 
   $$('[data-add]').forEach((f) => f.addEventListener('submit', safe(async (e) => {
     e.preventDefault();
@@ -5165,20 +6380,21 @@ async function drawStaffCard(box, fresh = false) {
     list = !fresh && staffCache ? staffCache : await store.run('listStaff');
     staffCache = list;
   } catch (e) {
-    box.innerHTML = `<div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">${esc(/ไม่รู้จักคำสั่ง/.test(e.message) ? 'Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version ก่อน จึงจะมีบัญชีเจ้าหน้าที่แยกรายคน' : e.message)}</p>`;
+    box.innerHTML = `<div class="card-head"><h3>บัญชีเจ้าหน้าที่</h3></div><p class="muted card-pad">${esc(/ไม่รู้จักคำสั่ง/.test(e.message) ? 'Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version ก่อน จึงจะมีบัญชีเจ้าหน้าที่แยกรายคน' : e.message)}</p>`;
     return;
   }
   if (!box.isConnected) return;
   const me = state.me || {};
   const master = !!me.master;
-  box.innerHTML = `<div class="card-head"><h3>${ICON.user} บัญชีเจ้าหน้าที่</h3>${master ? '<button type="button" class="btn primary sm" data-staff-add>+ เพิ่มบัญชี</button>' : ''}</div>
+  box.innerHTML = `<div class="card-head"><h3>บัญชีเจ้าหน้าที่</h3>${master ? `<button type="button" class="btn primary sm" data-staff-add>${IC.plus} เพิ่มบัญชี</button>` : ''}</div>
     <p class="muted small staff-note">เข้าสู่ระบบด้วย <b>ชื่อผู้ใช้ + รหัส PIN ${PIN_LENGTH} หลัก</b> · ชื่อที่แสดงจะบันทึกในประวัติว่าใครรับเข้า ใครติ๊กรับของ/เซ็น ใครแก้ใบเบิก
       ${master ? '· บัญชี admin ใช้รหัส ADMIN_PIN ใน Apps Script (หลังเพิ่มบัญชีให้ทุกคนแล้ว ควรเปลี่ยน ADMIN_PIN ไม่ให้ใช้รหัสร่วมกัน)' : ''}</p>
-    <div class="table-wrap"><table><tbody>${list.map((a) => `<tr class="${a.active ? '' : 'off'}">
-      <td><b>${esc(a.name)}</b>${a.username === me.username ? ' <span class="pill ok">คุณ</span>' : ''}${a.master ? ' <span class="pill">ผู้ดูแลระบบ</span>' : ''}${a.active ? '' : ' <span class="pill low">ปิดใช้งาน</span>'}
-        <div class="muted small">ชื่อผู้ใช้: <code>${esc(a.username)}</code>${a.created_at ? ` · สร้างเมื่อ ${fmtDate(a.created_at)}` : ''}</div></td>
-      <td class="num">${master || a.username === me.username ? `<button type="button" class="link" data-staff-edit="${esc(a.username)}">${a.username === me.username && !master ? 'เปลี่ยนชื่อ/รหัสของฉัน' : 'แก้ไข'}</button>` : ''}
-        ${master && !a.master ? ` · <button type="button" class="link danger-t" data-staff-del="${esc(a.username)}">ลบ</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    <ul class="rows">${list.map((a) => `<li class="row v2-row staff-row${a.active ? '' : ' off'}">
+      <span class="avatar" aria-hidden="true">${esc([...String(a.name || a.username).replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '')][0] || '?')}</span>
+      <div class="row-body"><div class="row-title">${esc(a.name)}${a.username === me.username ? ' <span class="pill ok">คุณ</span>' : ''}${a.active ? '' : ' <span class="pill low">ปิดใช้งาน</span>'}</div>
+        <div class="row-sub"><code>${esc(a.username)}</code> · ${a.master ? 'ผู้ดูแลหลัก' : 'เจ้าหน้าที่พัสดุ'}${a.created_at ? ` · สร้างเมื่อ ${fmtDate(a.created_at)}` : ''}</div></div>
+      <div class="row-end set-acts">${master || a.username === me.username ? `<button type="button" class="link" data-staff-edit="${esc(a.username)}">${a.username === me.username && !master ? 'เปลี่ยนชื่อ/รหัส' : 'แก้ไข'}</button>` : ''}
+        ${master && !a.master ? `<button type="button" class="link danger-t" data-staff-del="${esc(a.username)}">ลบ</button>` : ''}</div></li>`).join('')}</ul>`;
   $('[data-staff-add]', box)?.addEventListener('click', () => staffForm(null, box));
   $$('[data-staff-edit]', box).forEach((b) => b.addEventListener('click', () => staffForm(list.find((a) => a.username === b.dataset.staffEdit), box)));
   $$('[data-staff-del]', box).forEach((b) => b.addEventListener('click', () => {
@@ -5264,18 +6480,6 @@ function editDepartment(name) {
 }
 
 // ===================== หน้าวิธีใช้งาน =====================
-// แถบแจ้งเตือนให้อ่านวิธีใช้งาน (หน้าแรกเป็นการ์ดใหญ่ หน้าเบิกเป็นแถบเล็ก)
-function helpNotice(slim = false) {
-  return slim
-    ? `<a class="help-notice slim" href="#/help">${ICON.book}<span><b>ใช้งานครั้งแรก?</b> อ่านวิธีเบิก เลือกหลายรายการ และบันทึก/พิมพ์ PDF</span><span class="help-go">อ่านเลย ›</span></a>`
-    : `<a class="help-notice" href="#/help">
-        <span class="help-ic" aria-hidden="true">${ICON.book}</span>
-        <span class="help-txt"><b>โปรดอ่านวิธีใช้งานก่อนเบิกพัสดุ</b>
-          <span>ขั้นตอนการเบิก · เบิกหลายรายการในใบเดียว · วิธีบันทึกและพิมพ์ใบเบิกบน iPhone และ Android</span></span>
-        <span class="btn help-btn">อ่านวิธีใช้งาน</span>
-      </a>`;
-}
-
 const DEVICE = PdfDoc.isIOS ? 'ios' : /Android/i.test(navigator.userAgent) ? 'android' : 'pc';
 // ชื่ออุปกรณ์และเคล็ดลับในหน้าวิธีใช้งาน (ขั้นตอนเป็นภาพใน SAVE_DEMO)
 const SAVE_GUIDE = {
@@ -5299,72 +6503,120 @@ const SAVE_GUIDE = {
   },
 };
 
-// ขั้นตอนการเบิก (ภาพหน้าจอมือถือจริง กรอบสีส้ม = ปุ่ม/ช่องที่ต้องกด) · ภาพอยู่ใน docs/tour/
-const HELP_STEPS = [
-  { img: '2-start', t: 'กด "เบิกพัสดุ"', d: ['ที่หน้าแรกกดการ์ด <b>เบิกพัสดุ</b>', 'หรือกดเมนู <b>เบิกพัสดุ</b> ด้านบน'] },
-  { img: '3-form', t: 'กรอกชื่อ และเลือกแผนก', d: ['ใส่ <b>ชื่อ-นามสกุล</b> ของผู้เบิก', 'เลือก <b>แผนก</b> จากรายการ', 'ครั้งต่อไประบบจำชื่อและแผนกไว้ให้'] },
-  { img: '4-pick', t: 'ค้นหาพัสดุ แล้วกด "+ เลือก"', d: ['พิมพ์ค้นหา เช่น <b>airway</b>, <b>ถุงมือ</b> หรือรหัส <b>NSO-010</b>', 'กด <b>+ เลือก</b> แล้วปรับจำนวนด้วยปุ่ม <b>−</b> <b>+</b>', 'ปุ่มถังขยะ = เอารายการออก'] },
-  { img: '4b-multi', t: 'เลือกได้หลายรายการในใบเดียว', d: ['กด <b>+ เลือก</b> ทุกรายการที่ต้องการก่อนยืนยัน', 'กดแถบ <b>ที่เลือก</b> เพื่อตรวจรายการทั้งหมด', 'ยืนยันครั้งเดียว ได้ <b>ใบเบิก 1 ใบ</b> ครบทุกรายการ'] },
-  { img: '4c-out', t: 'ของหมด / เหลือ 0 ต้องติดต่อก่อน', d: ['ถ้ากดเลือกพัสดุที่ <b>หมด</b> จะมีป๊อปอัปเตือน', '<b>โทร</b> หรือ <b>ทักทาง LINE</b> สอบถามเจ้าหน้าที่พัสดุก่อน', 'สอบถามแล้วจึงกด <b>สอบถามแล้ว เลือกเบิก</b>'], contact: true, warn: true },
-  { img: '5-confirm', t: 'ตรวจยอดรวม แล้วกด "ยืนยันการเบิก"', d: ['แถบด้านล่างบอก <b>จำนวนรายการ</b> และ <b>ราคารวม</b>', 'กดปุ่มสีฟ้า <b>ยืนยันการเบิก</b>'] },
-  { img: '5b-check', t: 'ตรวจใบสรุป แล้วกด "ยืนยันเบิก"', d: ['ป๊อปอัปสรุปรายการ จำนวน และราคารวม', 'ถูกต้องกด <b>ยืนยันเบิก</b> · ต้องแก้กด <b>กลับไปแก้ไข</b>'] },
-  { img: '6-pdf', t: 'ได้เลขที่ใบเบิก แล้วบันทึก PDF', d: ['ได้ <b>เลขที่เอกสาร</b> เช่น WD69-001', 'กดปุ่ม <b>บันทึก PDF</b> / <b>ดาวน์โหลด PDF</b> เก็บไว้พิมพ์และลงลายมือชื่อ', 'ดูวิธีบันทึกแต่ละเครื่องในหัวข้อถัดไป'], link: true },
+// ขั้นตอนการเบิก ใช้ทั้งป๊อปอัปสอนใช้งานและหน้าวิธีใช้งาน · ภาพหน้าจอมือถือจริง (กรอบสีส้ม = ปุ่ม/ช่องที่ต้องกด) อยู่ใน docs/tour/
+// s = หัวข้อสั้นเหนือชื่อขั้น · d = คำอธิบายในป๊อปอัป · pts = ข้อย่อยในหน้าวิธีใช้งาน
+const GUIDE = [
+  { img: 'g-pick', s: 'เลือกพัสดุ', t: 'ค้นหา แล้วกด "เพิ่มลงใบเบิก"', d: 'เมนู เบิกพัสดุ → พิมพ์ชื่อหรือรหัสพัสดุ เช่น airway, ถุงมือ หรือ NSO-010 แล้วกด เพิ่มลงใบเบิก',
+    pts: ['เมนู <b>เบิกพัสดุ</b> → พิมพ์ชื่อหรือรหัส', 'กด <b>เพิ่มลงใบเบิก</b> แล้วปรับจำนวนด้วย <b>−</b> <b>+</b>'] },
+  { img: 'g-multi', s: 'เลือกพัสดุ', t: 'เลือกได้หลายรายการในใบเดียว', d: 'ทุกรายการที่เพิ่มรวมเป็นใบเบิกใบเดียว บนมือถือกดแถบ ดูใบเบิก ด้านล่างเพื่อเปิดใบเบิก',
+    pts: ['ทุกรายการรวมเป็น <b>ใบเบิก 1 ใบ</b>', 'มือถือ: กดแถบ <b>ดูใบเบิก</b> ด้านล่าง'] },
+  { img: 'g-out', s: 'ของหมด', warn: true, t: 'ของหมด ต้องติดต่อก่อนเบิก', d: 'กดของที่หมดจะมีป๊อปอัปให้โทรหรือทัก LINE ถามเจ้าหน้าที่พัสดุก่อน แล้วจึงกด สอบถามแล้ว เลือกเบิก',
+    pts: ['<b>โทร</b> หรือ <b>ทัก LINE</b> ถามเจ้าหน้าที่พัสดุก่อน', 'แล้วจึงกด <b>สอบถามแล้ว เลือกเบิก</b>'] },
+  { img: 'g-form', s: 'กรอกข้อมูล', t: 'กรอกชื่อ แผนก แล้วกด "ยืนยันใบเบิก"', d: 'ใส่ชื่อจริงและนามสกุลจริงเป็นภาษาไทย เลือกแผนก แล้วกด ยืนยันใบเบิก ครั้งต่อไประบบจำไว้ให้',
+    pts: ['ชื่อ-นามสกุลจริง <b>ภาษาไทย</b> และ <b>แผนก</b>', 'กด <b>ยืนยันใบเบิก</b> · ครั้งต่อไประบบจำไว้ให้'] },
+  { img: 'g-check', s: 'ยืนยัน', t: 'ตรวจใบสรุป แล้วกด "ยืนยันเบิก"', d: 'ตรวจรายการและจำนวนอีกครั้ง ถูกต้องกด ยืนยันเบิก ต้องแก้กด กลับไปแก้ไข',
+    pts: ['ตรวจรายการและจำนวนอีกครั้ง', 'ถูกต้องกด <b>ยืนยันเบิก</b> · ต้องแก้กด <b>กลับไปแก้ไข</b>'] },
+  { img: 'g-ticket', s: 'รับของ', t: 'ได้ e-Ticket พร้อม QR', d: 'ได้เลขที่ใบเบิก เช่น WD69-001 แสดง QR บนตั๋วให้เจ้าหน้าที่พัสดุตอนรับของ',
+    pts: ['ได้ <b>เลขที่ใบเบิก</b> เช่น WD69-001', 'แสดง <b>QR</b> ให้เจ้าหน้าที่ตอนรับของ'] },
 ];
+// หลังเบิกเสร็จ (การ์ดในหน้าวิธีใช้งาน และ 2 หน้าท้ายของป๊อปอัป)
+const AFTER = [
+  { img: 'g-save', s: 'บันทึก', t: 'บันทึกตั๋วลงแกลเลอรี่ และใบเบิก PDF', d: 'กด บันทึกตั๋วลงแกลเลอรี่ เก็บภาพตั๋วไว้ในเครื่อง และกด บันทึก PDF / ดาวน์โหลด PDF เก็บใบเบิกไว้พิมพ์ลงลายมือชื่อ',
+    p: 'เก็บภาพตั๋วไว้ในเครื่อง และเก็บใบเบิก PDF ไว้พิมพ์ลงลายมือชื่อ', go: ['h-save', 'ดูวิธีบันทึกและพิมพ์'], link: ['#save-demo', 'ดูวิธีบันทึกไฟล์ทีละขั้น'] },
+  { img: 'g-find', s: 'เช็คตั๋ว', t: 'ตั๋วหาย? เช็คย้อนหลังได้', d: 'เมนู เช็คตั๋ว กรอกชื่อจริงและเลือกแผนก จะเห็นตั๋วของคุณย้อนหลัง 90 วัน',
+    p: 'เมนู เช็คตั๋ว กรอกชื่อจริงและแผนก ดูตั๋วย้อนหลัง 90 วัน', href: ['#/tickets', 'ไปหน้าเช็คตั๋ว'], link: ['#/help', 'อ่านวิธีใช้งานฉบับเต็ม'] },
+];
+const tourImg = (src, alt, eager) => `<img src="tour/${src}.jpg" alt="${esc(alt)}" width="393" height="460" ${eager ? '' : 'loading="lazy" '}decoding="async">`;
 
 function renderHelp(page) {
   const want = hashParams().get('s');
   let dev = DEVICE;
-  const shot = (img, alt, eager) => `<figure class="guide-shot"><img src="tour/${img}.jpg" alt="${esc(alt)}" width="393" height="460" ${eager ? '' : 'loading="lazy" '}decoding="async"></figure>`;
+  let n = 0;
   page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>วิธีใช้งาน</h1>
-      <p class="lead">ดูภาพทีละขั้น — <span class="guide-mark">กรอบสีส้ม</span> คือปุ่มหรือช่องที่ต้องกด</p></div>
-    <nav class="guide-toc" aria-label="หัวข้อ">
-      <button type="button" data-go="h-steps"><span class="guide-toc-ic">${ICON.withdraw}</span><b>ขั้นตอนการเบิก</b><small>${HELP_STEPS.length} ขั้น พร้อมภาพ</small></button>
-      <button type="button" data-go="h-out" class="warn"><span class="guide-toc-ic">${ICON.phone}</span><b>ของหมด / เหลือ 0</b><small>ต้องติดต่อก่อนเบิก</small></button>
-      <button type="button" data-go="h-save"><span class="guide-toc-ic">${ICON.doc}</span><b>บันทึก & พิมพ์ PDF</b><small>iPhone · Android · คอม</small></button>
-      <button type="button" data-tour><span class="guide-toc-ic">${ICON.book}</span><b>ดูแบบสไลด์</b><small>เลื่อนดูทีละภาพ</small></button>
+    <section class="hp-hero">
+      <div class="hp-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="hp-hero-tx">
+        <span class="hp-kick">${ICON.book}คู่มือการใช้งาน</span>
+        <h1>เบิกพัสดุง่าย ๆ<br><em>ไม่ต้องเขียนใบเบิก</em></h1>
+        <p>เลือกพัสดุ กรอกชื่อและแผนก แล้วรับ e-Ticket พร้อม QR ได้ทันที ทำบนมือถือหรือคอมพิวเตอร์ก็ได้</p>
+        <div class="hp-hero-act">
+          <button type="button" class="btn primary lg" data-tour><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.86l11-6.9a1 1 0 0 0 0-1.72l-11-6.9A1 1 0 0 0 8 5.1Z"/></svg>ดูแบบสไลด์</button>
+          <a class="btn lg" href="#/request">เริ่มเบิกพัสดุ</a>
+        </div>
+      </div>
+      <div class="hp-hero-art" aria-hidden="true"><div class="hp-phone">${tourImg('g-home', '', true)}</div><div class="hp-phone back">${tourImg('g-ticket', '', true)}</div></div>
+    </section>
+    <nav class="hp-toc" aria-label="หัวข้อในหน้านี้">
+      ${[['h-steps', 'ขั้นตอนการเบิก'], ['h-after', 'หลังเบิกเสร็จ'], ['h-save', 'บันทึกและพิมพ์'], ['h-faq', 'คำถามที่พบบ่อย']]
+        .map(([id, t], i) => `<button type="button" data-go="${id}"><span>${i + 1}</span>${t}</button>`).join('')}
     </nav>
-    <section class="card help-sec" id="h-steps">
-      <h2>ขั้นตอนการเบิกพัสดุ</h2>
-      <ol class="guide-steps">
-        ${HELP_STEPS.map((x, i) => `<li class="guide-step${x.warn ? ' warn' : ''}"${x.contact ? ' id="h-out"' : ''}>
-          ${shot(x.img, x.t, i < 2)}
-          <div class="guide-txt">
-            <span class="guide-n">${x.warn ? '!' : i + 1 - HELP_STEPS.slice(0, i).filter((y) => y.warn).length}</span>
+    <section class="card hp-sec" id="h-steps">
+      <div class="hp-sec-head">
+        <div><h2>ขั้นตอนการเบิก</h2><p>เลื่อนดูทีละขั้น · <span class="guide-mark">กรอบสีส้ม</span> คือปุ่มที่ต้องกด</p></div>
+        <div class="hp-arrows">
+          <button type="button" class="hp-arrow" data-rail="-1" aria-label="ขั้นก่อนหน้า"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.7 13.3 5.3 6.6 12l6.7 6.7 1.4-1.4L9.4 12Z"/></svg></button>
+          <button type="button" class="hp-arrow" data-rail="1" aria-label="ขั้นถัดไป">${ICON.chev}</button>
+        </div>
+      </div>
+      <ol class="hp-rail">
+        ${GUIDE.map((x, i) => `<li class="hp-card${x.warn ? ' warn' : ''}"${x.warn ? ' id="h-out"' : ''}>
+          <figure class="hp-shot">${tourImg(x.img, x.t, i < 3)}</figure>
+          <div class="hp-card-tx">
+            <div class="hp-card-top"><span class="hp-n">${x.warn ? '!' : ++n}</span><small>${x.s}</small></div>
             <h3>${x.t}</h3>
-            <ul>${x.d.map((l) => `<li>${l}</li>`).join('')}</ul>
-            ${x.contact ? contactButtons() : ''}
-            ${x.link ? `<button type="button" class="link guide-link" data-go="h-save">ดูวิธีบันทึกและพิมพ์ ›</button>` : ''}
+            <ul>${x.pts.map((l) => `<li>${l}</li>`).join('')}</ul>
+            ${x.warn ? '<button type="button" class="link hp-more" data-go="h-faq">ช่องทางติดต่องานพัสดุ ›</button>' : ''}
           </div>
         </li>`).join('')}
       </ol>
     </section>
-    <section class="card help-sec" id="h-save">
-      <h2>บันทึกและพิมพ์ใบเบิก (PDF)</h2>
-      <p class="muted">เลือกเครื่องที่ใช้อยู่ (ระบบเลือกให้ตามเครื่องนี้แล้ว) แล้วทำตามภาพจากซ้ายไปขวา</p>
+    <section class="card hp-sec" id="h-after">
+      <div class="hp-sec-head"><div><h2>หลังเบิกเสร็จ</h2><p>เก็บตั๋วไว้ แล้วนำไปรับของที่คลังพัสดุ</p></div></div>
+      <div class="hp-after">
+        ${AFTER.map((x) => `<article class="hp-tile">
+          <figure class="hp-shot">${tourImg(x.img, x.t)}</figure>
+          <div class="hp-tile-tx">
+            <small>${x.s}</small><h3>${x.t}</h3><p>${x.p}</p>
+            ${x.go ? `<button type="button" class="link hp-more" data-go="${x.go[0]}">${x.go[1]} ›</button>` : `<a class="link hp-more" href="${x.href[0]}">${x.href[1]} ›</a>`}
+          </div>
+        </article>`).join('')}
+      </div>
+    </section>
+    <section class="card hp-sec" id="h-save">
+      <div class="hp-sec-head">
+        <div><h2>บันทึกและพิมพ์ใบเบิก (PDF)</h2><p>ระบบเลือกเครื่องที่ใช้อยู่ให้แล้ว ทำตามภาพทีละขั้น</p></div>
+        <button type="button" class="btn hp-slide" data-save-demo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.86l11-6.9a1 1 0 0 0 0-1.72l-11-6.9A1 1 0 0 0 8 5.1Z"/></svg>ดูแบบสไลด์</button>
+      </div>
       <div class="segmented big" id="help-dev" role="tablist">
         ${Object.entries(SAVE_GUIDE).map(([k, g]) => `<button type="button" role="tab" data-dev="${k}"><span class="l-long">${g.label}</span><span class="l-short" aria-hidden="true">${g.short}</span></button>`).join('')}
       </div>
       <div id="help-dev-body"></div>
-      <button type="button" class="btn guide-slide" data-save-demo>${ICON.book} ดูแบบสไลด์เต็มจอ</button>
     </section>
-    <section class="card help-sec guide-faq">
-      <h2>คำถามที่พบบ่อย</h2>
-      <details><summary>ลืมบันทึกไฟล์ หรือไฟล์หาย</summary><p>แจ้งเจ้าหน้าที่พัสดุพร้อม <b>เลขที่ใบเบิก</b> เจ้าหน้าที่ดาวน์โหลดใบเบิกให้ใหม่ได้จากหน้าประวัติเบิก</p></details>
-      <details><summary>ของที่ต้องการขึ้นว่า "หมด"</summary><p>ต้องติดต่อสอบถามเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p>${contactButtons()}</details>
-      <details><summary>ดูยอดพัสดุคงเหลือได้ที่ไหน</summary><p>เมนู <b>พัสดุคงเหลือ</b> แสดงยอดในคลังล่าสุด อัปเดตให้อัตโนมัติ</p></details>
-      <details><summary>เปิดเว็บจากลิงก์ใน LINE แล้วบันทึกไฟล์ไม่ได้</summary><p>แตะ <span class="kbd">⋯</span> มุมบน → <b>เปิดใน Safari</b> (iPhone) หรือ <b>เปิดใน Chrome</b> (Android) แล้วเบิกใหม่</p></details>
-    </section>
-    <div class="help-end">
-      <a class="btn primary lg" href="#/request">เริ่มเบิกพัสดุ</a>
-    </div>`);
+    <section class="hp-end" id="h-faq">
+      <div class="card hp-sec hp-faq guide-faq">
+        <h2>คำถามที่พบบ่อย</h2>
+        <details><summary>ตั๋วหาย หรือลืมบันทึกไฟล์</summary><p>เข้าเมนู <b>เช็คตั๋ว</b> กรอกชื่อจริงและแผนก เปิดตั๋วแล้วบันทึกใหม่ได้ หรือแจ้งเจ้าหน้าที่พัสดุพร้อม <b>เลขที่ใบเบิก</b></p></details>
+        <details><summary>ของที่ต้องการขึ้นว่า "หมด"</summary><p>ต้องโทรหรือทัก LINE สอบถามเจ้าหน้าที่พัสดุก่อนเบิกทุกครั้ง</p></details>
+        <details><summary>ดูยอดพัสดุคงเหลือได้ที่ไหน</summary><p>เมนู <b>พัสดุคงเหลือ</b> แสดงยอดในคลังล่าสุด อัปเดตให้อัตโนมัติ</p></details>
+        <details><summary>เปิดเว็บจากลิงก์ใน LINE แล้วบันทึกไฟล์ไม่ได้</summary><p>แตะ <span class="kbd">⋯</span> มุมบน → <b>เปิดใน Safari</b> (iPhone) หรือ <b>เปิดใน Chrome</b> (Android) แล้วเปิดตั๋วจากเมนู <b>เช็คตั๋ว</b></p></details>
+      </div>
+      <aside class="card hp-contact">
+        <img src="img/bell.webp" alt="" width="72" height="72" loading="lazy">
+        <h2>ติดต่องานพัสดุ</h2>
+        <p>ของหมด ไม่แน่ใจ หรือมีปัญหาการเบิก สอบถามได้เลย</p>
+        ${contactButtons()}
+      </aside>
+    </section>`);
   const drawDev = () => {
     const g = SAVE_GUIDE[dev];
     $$('#help-dev button').forEach((b) => { b.classList.toggle('active', b.dataset.dev === dev); b.setAttribute('aria-selected', String(b.dataset.dev === dev)); });
     $('#help-dev-body').innerHTML = `
-      <ol class="guide-gallery">${SAVE_DEMO[dev].map((x, i) => `<li>
-        ${shot(x.img, x.t)}
-        <div class="guide-cap"><span class="guide-tag ${x.s === 'พิมพ์' ? 'print' : ''}">${x.s}</span><b><span class="guide-n sm">${i + 1}</span>${esc(x.t)}</b><p>${esc(x.d)}</p></div>
+      <ol class="hp-rail sm">${SAVE_DEMO[dev].map((x, i) => `<li class="hp-card">
+        <figure class="hp-shot">${tourImg(x.img, x.t)}</figure>
+        <div class="hp-card-tx">
+          <div class="hp-card-top"><span class="hp-n">${i + 1}</span><small class="${x.s === 'พิมพ์' ? 'print' : ''}">${x.s}</small></div>
+          <h3>${esc(x.t)}</h3><p>${esc(x.d)}</p>
+        </div>
       </li>`).join('')}</ol>
       ${g.tips.length ? `<div class="help-tips"><b>เคล็ดลับ</b><ul>${g.tips.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : ''}`;
   };
@@ -5374,9 +6626,26 @@ function renderHelp(page) {
     const el = document.getElementById(id);
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - $('#nav-bar').offsetHeight - 12, behavior: motionOK() ? 'smooth' : 'auto' });
   };
-  page.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
-  $('.guide-toc [data-tour]').addEventListener('click', showTour);
-  $('[data-save-demo]').addEventListener('click', () => showSaveGuide());
+  // ลูกศรเลื่อนการ์ดขั้นตอน · ซ่อนปุ่มฝั่งที่สุดทางแล้ว
+  const rail = $('#h-steps .hp-rail', page);
+  const arrows = () => {
+    const end = rail.scrollWidth - rail.clientWidth - 4;
+    $('[data-rail="-1"]', page).disabled = rail.scrollLeft < 4;
+    $('[data-rail="1"]', page).disabled = rail.scrollLeft > end;
+  };
+  rail.addEventListener('scroll', arrows, { passive: true });
+  requestAnimationFrame(arrows);
+  page.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]');
+    if (b) go(b.dataset.go);
+    const r = e.target.closest('[data-rail]');
+    if (r) {
+      const card = $('.hp-card', rail);
+      rail.scrollBy({ left: Number(r.dataset.rail) * (card.offsetWidth + 16), behavior: motionOK() ? 'smooth' : 'auto' });
+    }
+  });
+  $('[data-tour]', page).addEventListener('click', showTour);
+  $('[data-save-demo]', page).addEventListener('click', () => showSaveGuide());
   if (want === 'save') requestAnimationFrame(() => go('h-save'));
   scrollHint();
 }
@@ -5405,16 +6674,9 @@ function scrollHint() {
 // ===================== วิธีใช้งาน (ป๊อปอัปสอนใช้งาน) =====================
 // แสดงเองทุกครั้งที่เปิดเว็บ (ปิดได้ทันทีด้วยปุ่ม ปิด) เปิดดูอีกได้ที่ปุ่ม ? มุมขวาบน ภาพประกอบอยู่ใน docs/tour/
 const TOUR = [
-  { img: '1-home', t: 'ยินดีต้อนรับสู่ระบบเบิกพัสดุ', d: 'เบิกพัสดุได้ง่าย ๆ ใน 4 ขั้นตอน ไม่ต้องเขียนใบเบิกเอง ระบบออกใบเบิกเป็นไฟล์ PDF ให้อัตโนมัติ' },
-  { img: '2-start', t: 'ขั้นที่ 1 · กด "เบิกพัสดุ"', d: 'ที่หน้าแรกกดการ์ด เบิกพัสดุ (หรือเมนู เบิกพัสดุ ด้านบน)' },
-  { img: '3-form', t: 'ขั้นที่ 2 · กรอกชื่อและเลือกแผนก', d: 'ใส่ชื่อ-นามสกุล แล้วเลือกแผนกของคุณ ครั้งต่อไประบบจำไว้ให้' },
-  { img: '4-pick', t: 'ขั้นที่ 3 · เลือกพัสดุและจำนวน', d: 'พิมพ์ค้นหาหรือเลื่อนหา กด "+ เลือก" แล้วปรับจำนวนด้วยปุ่ม − +' },
-  { img: '4c-out', t: 'ของหมด / เหลือ 0 ต้องติดต่อก่อน', d: 'กดเลือกของที่หมดจะมีป๊อปอัปให้โทรหรือทัก LINE สอบถามเจ้าหน้าที่พัสดุก่อนเบิก', note: `โทร ${CONFIG.CONTACT_PHONE || ''}` },
-  { img: '4b-multi', t: 'เลือกได้หลายรายการในใบเบิกเดียว', d: 'กด "+ เลือก" ได้หลายรายการ และปรับจำนวนแต่ละรายการได้ แล้วกดยืนยันครั้งเดียว จะได้ใบเบิก 1 ใบที่มีครบทุกรายการ', note: 'กดแถบ "ที่เลือก" เพื่อตรวจรายการทั้งหมดก่อนยืนยัน' },
-  { img: '5-confirm', t: 'ขั้นที่ 4 · กด "ยืนยันการเบิก"', d: 'ตรวจจำนวนรายการและราคารวมด้านล่าง แล้วกดปุ่มสีฟ้า ยืนยันการเบิก' },
-  { img: '5b-check', t: 'ตรวจใบสรุป แล้วกด "ยืนยันเบิก"', d: 'ป๊อปอัปสรุปรายการ จำนวน และราคารวม ถูกต้องแล้วกด ยืนยันเบิก' },
-  { img: '6-pdf', t: 'เสร็จแล้ว! บันทึกใบเบิก PDF', d: 'จะได้เลขที่เอกสาร กดปุ่ม บันทึก PDF (iPhone) หรือ ดาวน์โหลด PDF (Android/คอม) เพื่อเก็บไว้พิมพ์และลงลายมือชื่อ', link: ['#save-demo', 'ดูภาพสาธิตวิธีบันทึกไฟล์ iPhone / Android'] },
-  { img: '7-stock', t: 'ดูยอดพัสดุคงเหลือ', d: 'เมนู พัสดุคงเหลือ แสดงยอดในคลังล่าสุด อัปเดตให้อัตโนมัติ เปิดวิธีใช้งานนี้อีกครั้งได้ที่ปุ่ม ? มุมขวาบน', link: ['#/help', 'อ่านวิธีใช้งานฉบับเต็ม (เมนู วิธีใช้งาน)'] },
+  { img: 'g-home', s: 'ยินดีต้อนรับ', t: 'ยินดีต้อนรับสู่ระบบเบิกพัสดุ', d: 'เลือกพัสดุ กรอกชื่อและแผนก แล้วรับ e-Ticket พร้อม QR ได้ทันที กด ถัดไป เพื่อดูวิธีใช้ทีละขั้น' },
+  ...GUIDE,
+  ...AFTER,
 ];
 // ป๊อปอัปสไลด์ภาพทีละขั้น ใช้ทั้ง "วิธีใช้งาน" และ "วิธีบันทึกใบเบิก"
 // steps() คืนรายการขั้น { img, t, d, s?, note?, link? } · head = HTML เพิ่มเหนือภาพ · onClose เรียกทุกครั้งที่ปิด
@@ -5429,18 +6691,26 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
   d.innerHTML = `
     <button type="button" class="tour-x" aria-label="ปิด${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg>ปิด</button>
     ${head}
-    <div class="tour-shot"><img alt="" width="393" height="460">${tag ? `<span class="tour-tag">${tag}</span>` : ''}</div>
-    <div class="tour-body" aria-live="polite">
-      <p class="tour-step"></p>
-      <h3 class="tour-title"></h3>
-      <p class="tour-text"></p>
-      <p class="tour-note"></p>
-      <a class="tour-link" href="#/help"></a>
-    </div>
-    <div class="tour-dots" aria-hidden="true"></div>
-    <div class="tour-actions">
-      <button type="button" class="btn lg" id="tour-back"></button>
-      <button type="button" class="btn primary lg" id="tour-next"></button>
+    <div class="tour-main">
+      <div class="tour-shot">
+        <div class="tour-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="tour-phone"><img alt="" width="393" height="460"></div>
+        ${tag ? `<span class="tour-tag">${tag}</span>` : ''}
+      </div>
+      <div class="tour-side">
+        <div class="tour-dots" aria-hidden="true"></div>
+        <div class="tour-body" aria-live="polite">
+          <p class="tour-step"></p>
+          <h3 class="tour-title"></h3>
+          <p class="tour-text"></p>
+          <p class="tour-note"></p>
+          <a class="tour-link" href="#/help"></a>
+        </div>
+        <div class="tour-actions">
+          <button type="button" class="btn lg" id="tour-back"></button>
+          <button type="button" class="btn primary lg" id="tour-next"></button>
+        </div>
+      </div>
     </div>`;
   document.body.append(d);
   const img = $('img', d);
@@ -5457,7 +6727,8 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
     const s = list[i];
     img.src = `tour/${s.img}.jpg`;
     img.alt = s.t;
-    $('.tour-step', d).textContent = `${i + 1} / ${list.length}${s.s ? ` · ${s.s}` : ''}`;
+    $('.tour-step', d).innerHTML = `<b>${i + 1}</b><span>/ ${list.length}</span>${s.s ? `<em>${esc(s.s)}</em>` : ''}`;
+    d.classList.toggle('is-warn', !!s.warn);
     $('.tour-title', d).textContent = s.t;
     $('.tour-text', d).textContent = s.d;
     $('.tour-note', d).textContent = s.note || '';
@@ -5467,14 +6738,17 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
     if (s.link) { tl.href = s.link[0]; tl.textContent = s.link[1] + ' →'; }
     const dots = $('.tour-dots', d);
     if (dots.children.length !== list.length) dots.innerHTML = list.map(() => '<i></i>').join('');
-    [...dots.children].forEach((dot, k) => dot.classList.toggle('on', k === i));
+    [...dots.children].forEach((dot, k) => { dot.classList.toggle('on', k === i); dot.classList.toggle('done', k < i); });
     $('#tour-back', d).textContent = i ? 'ย้อนกลับ' : 'ข้าม';
     $('#tour-next', d).textContent = i === list.length - 1 ? finish : 'ถัดไป';
     if (list[i + 1]) new Image().src = `tour/${list[i + 1].img}.jpg`; // โหลดภาพถัดไปรอไว้
     if (dir && motionOK()) {
-      [$('.tour-shot', d), $('.tour-body', d)].forEach((el) => el.animate(
-        [{ opacity: 0, transform: `translateX(${dir * 24}px)` }, { opacity: 1, transform: 'none' }],
-        { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' }));
+      $('.tour-phone', d).animate(
+        [{ opacity: 0, transform: `translateX(${dir * 40}px) rotate(${dir * 3}deg) scale(.96)` }, { opacity: 1, transform: 'none' }],
+        { duration: 420, easing: 'cubic-bezier(.2,1.1,.3,1)' });
+      $('.tour-body', d).animate(
+        [{ opacity: 0, transform: `translateX(${dir * 18}px)` }, { opacity: 1, transform: 'none' }],
+        { duration: 300, delay: 40, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
     }
   };
   const go = (n) => {
@@ -5513,7 +6787,7 @@ function slideDialog({ cls = '', label, steps, head = '', tag = '', finish = '�
   return { d, reset: () => { list = steps(); i = 0; draw(1); } };
 }
 function showTour() {
-  slideDialog({ label: 'วิธีใช้งาน', steps: () => TOUR });
+  slideDialog({ cls: 'tour-guide', label: 'วิธีใช้งาน', steps: () => TOUR });
 }
 
 // ===================== ภาพสาธิตวิธีบันทึกใบเบิก =====================
@@ -5521,7 +6795,7 @@ function showTour() {
 const LINE_NOTE = 'เปิดจากลิงก์ใน LINE? แตะ ⋯ มุมบน → เปิดใน Safari / Chrome ก่อน';
 const SAVE_DEMO = {
   ios: [
-    { img: 'save/ios-1-button', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "บันทึก PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ บันทึก PDF', note: LINE_NOTE },
+    { img: 'save/ios-1-ticket', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "บันทึก PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ บันทึก PDF', note: LINE_NOTE },
     { img: 'save/ios-2-share', s: 'บันทึกไฟล์', t: 'แตะ "บันทึกไปยังไฟล์"', d: 'หน้าต่างแชร์จะเลื่อนขึ้นมาจากด้านล่าง เลื่อนลงแล้วแตะ บันทึกไปยังไฟล์ (Save to Files)' },
     { img: 'save/ios-3-save', s: 'บันทึกไฟล์', t: 'เลือกโฟลเดอร์ แล้วแตะ "บันทึก"', d: 'เลือก บน iPhone ของฉัน → Downloads แล้วแตะ บันทึก มุมขวาบน' },
     { img: 'save/ios-4-filesapp', s: 'บันทึกไฟล์', t: 'เปิดดูไฟล์ได้ที่แอป "ไฟล์"', d: 'ไฟล์อยู่ในโฟลเดอร์ Downloads ชื่อตามเลขที่ใบเบิก เช่น WD69-001.pdf' },
@@ -5529,14 +6803,14 @@ const SAVE_DEMO = {
     { img: 'save/ios-6-printopts', s: 'พิมพ์', t: 'เลือกเครื่องพิมพ์ แล้วแตะ "พิมพ์"', d: 'เลือกเครื่องพิมพ์ของหน่วยงาน (Wi-Fi เดียวกัน) ตั้ง 2 สำเนา แล้วแตะ พิมพ์ มุมขวาบน' },
   ],
   android: [
-    { img: 'save/and-1-button', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ ดาวน์โหลด PDF', note: LINE_NOTE },
+    { img: 'save/and-1-ticket', s: 'บันทึกไฟล์', t: 'แตะปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วแตะ ดาวน์โหลด PDF', note: LINE_NOTE },
     { img: 'save/and-2-download', s: 'บันทึกไฟล์', t: 'ดาวน์โหลดเสร็จ แตะ "เปิด"', d: 'แถบด้านล่างจอบอกว่าดาวน์โหลดแล้ว แตะ เปิด เพื่อดูใบเบิก' },
     { img: 'save/and-3-files', s: 'บันทึกไฟล์', t: 'ไฟล์อยู่ในโฟลเดอร์ "ดาวน์โหลด"', d: 'เปิดแอป Files / ไฟล์ของฉัน → ดาวน์โหลด ชื่อไฟล์คือเลขที่ใบเบิก เช่น WD69-001.pdf' },
     { img: 'save/and-4-menu', s: 'พิมพ์', t: 'ต้องการพิมพ์: แตะ ⋮ → "พิมพ์"', d: 'เปิดไฟล์ใบเบิก แตะ ⋮ มุมขวาบน แล้วแตะ พิมพ์' },
     { img: 'save/and-5-print', s: 'พิมพ์', t: 'เลือกเครื่องพิมพ์ แล้วแตะปุ่มพิมพ์', d: 'แตะแถบด้านบนเลือกเครื่องพิมพ์ของหน่วยงาน ตั้ง 2 สำเนา แล้วแตะปุ่มเครื่องพิมพ์สีน้ำเงิน' },
   ],
   pc: [
-    { img: 'save/pc-1-button', s: 'บันทึกไฟล์', t: 'คลิกปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วคลิก ดาวน์โหลด PDF' },
+    { img: 'save/pc-1-ticket', s: 'บันทึกไฟล์', t: 'คลิกปุ่ม "ดาวน์โหลด PDF"', d: 'หลังเบิกเสร็จ รอจนปุ่มเป็นสีฟ้า (1–3 วินาที) แล้วคลิก ดาวน์โหลด PDF' },
     { img: 'save/pc-2-savedialog', s: 'บันทึกไฟล์', t: 'เลือกโฟลเดอร์ แล้วกด "บันทึก"', d: 'Chrome / Edge เปิดหน้าต่างบันทึก เลือกโฟลเดอร์ เช่น Downloads แล้วกด บันทึก (เบราว์เซอร์อื่นบันทึกลง Downloads ให้เอง)' },
     { img: 'save/pc-3-downloads', s: 'บันทึกไฟล์', t: 'เปิดไฟล์ใบเบิก', d: 'คลิกไอคอนดาวน์โหลดมุมขวาบนของเบราว์เซอร์ หรือเปิดโฟลเดอร์ Downloads แล้วดับเบิลคลิก WD69-001.pdf' },
     { img: 'save/pc-4-open', s: 'พิมพ์', t: 'ต้องการพิมพ์: กด Ctrl + P', d: 'เมื่อเปิดไฟล์แล้ว กด Ctrl + P (Mac: ⌘ + P) หรือคลิกไอคอนเครื่องพิมพ์มุมขวาบน' },
@@ -5648,6 +6922,329 @@ function buzzWhenTouched(d) {
     if (d.isConnected && !e.target.closest('.tour-x')) buzz();
   };
   document.addEventListener('click', once, true);
+}
+
+// ===================== สแกนตั๋วรับของ (เครื่องที่เคาน์เตอร์ เปิดเว็บแคม ผู้เบิกยื่นโทรศัพท์ให้สแกน QR) =====================
+// อ่าน QR ในเครื่องนี้เท่านั้น ไม่ส่งภาพออกไปไหน: ใช้ BarcodeDetector ของเบราว์เซอร์ถ้ามี ไม่มีก็ใช้ vendor/jsqr.js (Apache-2.0)
+const scan = { stream: null, timer: 0, det: null, lib: null, canvas: null, paused: false, last: '', lastAt: 0, wake: null, resume: 0, recent: [], gen: 0 };
+const SCAN_ICON = {
+  cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 4h5.2l1.6 2H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.8l1.6-2ZM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></svg>',
+  qr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3V3Zm2 2v4h4V5H5Zm8-2h8v8h-8V3Zm2 2v4h4V5h-4ZM3 13h8v8H3v-8Zm2 2v4h4v-4H5Zm1-9h2v2H6V6Zm10 0h2v2h-2V6ZM6 16h2v2H6v-2Zm7-3h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h4v2h-2v2h-2v-4Zm-4 4h2v4h-2v-4Zm4 2h4v2h-4v-2Z"/></svg>',
+  flip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2V2ZM4 7l5-3v16l-5-3V7Zm16 0v10l-5 3V4l5 3Zm-2 1.1-1-.6v9l1-.6V8.1Z"/></svg>',
+  full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"/></svg>',
+  ok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 11-11-1.4-1.4z"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2Zm1 15h-2v2h2v-2Zm0-7h-2v6h2v-6Z"/></svg>',
+  x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg>',
+};
+// เลขที่ใบเบิกจากข้อความใน QR: ลิงก์ตั๋ว (#/tickets?doc=WD69-001) หรือเลขที่ล้วน ๆ
+function ticketDoc(text) {
+  const s = String(text || '').trim();
+  const m = s.match(/[?&]doc=([^&#\s]+)/);
+  if (m) { try { return decodeURIComponent(m[1]).trim().toUpperCase(); } catch { return null; } }
+  return /^[A-Z]{1,5}\d{2,4}-\d{1,6}$/i.test(s) ? s.toUpperCase() : null;
+}
+const findTicket = (doc) => requestsView().find((r) => String(r.request_no).toUpperCase() === doc);
+
+function leaveScan() {
+  scan.gen++;
+  clearTimeout(scan.timer);
+  clearTimeout(scan.resume);
+  scan.stream?.getTracks().forEach((t) => t.stop());
+  scan.stream = null;
+  scan.wake?.release?.().catch(() => {});
+  scan.wake = null;
+  document.body.classList.remove('scan-mode');
+}
+
+function renderScan(page) {
+  leaveScan();
+  document.body.classList.add('scan-mode');
+  const mirror = lsGet('scan-mirror') !== '0';
+  page.insertAdjacentHTML('beforeend', `
+    <section class="sc">
+      <div class="sc-cam${mirror ? ' mirror' : ''}" id="sc-cam">
+        <video id="sc-video" playsinline muted autoplay></video>
+        <div class="sc-frame" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="sc-laser"></span></div>
+        <p class="sc-hint" id="sc-hint">${SCAN_ICON.qr}ยื่น QR บนตั๋วให้กล้อง ห่างประมาณ 1 คืบ</p>
+        <div class="sc-off" id="sc-off">
+          <span class="sc-off-ic">${SCAN_ICON.cam}</span>
+          <b id="sc-off-t">กำลังเปิดกล้อง…</b>
+          <p id="sc-off-p">ถ้าเบราว์เซอร์ถาม ให้กด <b>อนุญาต</b> ใช้กล้อง</p>
+          <button type="button" class="btn primary lg" id="sc-start" hidden>${SCAN_ICON.cam} เปิดกล้อง</button>
+        </div>
+        <div class="sc-tools">
+          <select id="sc-dev" aria-label="เลือกกล้อง" hidden></select>
+          <button type="button" class="sc-tool" id="sc-flip" aria-pressed="${mirror}" title="กลับภาพซ้าย-ขวา">${SCAN_ICON.flip}<span>กลับภาพ</span></button>
+          <button type="button" class="sc-tool" id="sc-full" title="เต็มจอ">${SCAN_ICON.full}<span>เต็มจอ</span></button>
+        </div>
+      </div>
+      <aside class="sc-side">
+        <div class="sc-head">
+          <span class="sc-kick"><i></i>สแกนตั๋วรับของ</span>
+          <h1>จ่อ QR บนตั๋วที่กล้อง</h1>
+          <p>ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน</p>
+        </div>
+        <div class="sc-result" id="sc-result" aria-live="polite"></div>
+        <form class="sc-manual" id="sc-manual" autocomplete="off">
+          <label for="sc-doc">ไม่มี QR? พิมพ์เลขที่ใบเบิก</label>
+          <div><input id="sc-doc" name="doc" placeholder="เช่น WD69-001" inputmode="text" autocapitalize="characters" spellcheck="false">
+          <button type="submit" class="btn">เปิด</button></div>
+        </form>
+        <div class="sc-recent" id="sc-recent"></div>
+      </aside>
+    </section>`);
+  scanIdle();
+  drawRecent();
+  const video = $('#sc-video');
+  $('#sc-start').addEventListener('click', () => { primeSound(); startCam(); });
+  $('#sc-flip').addEventListener('click', (e) => {
+    const on = $('#sc-cam').classList.toggle('mirror');
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    lsSet('scan-mirror', on ? '1' : '0');
+  });
+  $('#sc-full').addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else $('.sc').requestFullscreen?.().catch(() => {});
+  });
+  $('#sc-dev').addEventListener('change', (e) => { lsSet('scan-cam', e.target.value); startCam(); });
+  $('#sc-manual').addEventListener('submit', (e) => {
+    e.preventDefault();
+    primeSound();
+    const v = $('#sc-doc').value.trim();
+    if (!v) return;
+    $('#sc-doc').value = '';
+    $('#sc-doc').blur();
+    onScan(ticketDoc(v) || v.toUpperCase(), true);
+  });
+  page.addEventListener('pointerdown', primeSound, { once: true });
+  scanWake();
+  startCam(video);
+}
+async function scanWake() {
+  if (scan.wake || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  try { scan.wake = await navigator.wakeLock.request('screen'); scan.wake.addEventListener('release', () => { scan.wake = null; }); } catch { /* ไม่เป็นไร */ }
+}
+document.addEventListener('visibilitychange', () => { if (currentRoute() === 'scan' && document.visibilityState === 'visible') scanWake(); });
+
+async function startCam() {
+  const gen = ++scan.gen;
+  clearTimeout(scan.timer);
+  scan.stream?.getTracks().forEach((t) => t.stop());
+  scan.stream = null;
+  const off = $('#sc-off');
+  const say = (t, p, btn) => {
+    if (!off) return;
+    off.hidden = false;
+    $('#sc-off-t').textContent = t;
+    $('#sc-off-p').innerHTML = p;
+    $('#sc-start').hidden = !btn;
+  };
+  say('กำลังเปิดกล้อง…', 'ถ้าเบราว์เซอร์ถาม ให้กด <b>อนุญาต</b> ใช้กล้อง', false);
+  if (!navigator.mediaDevices?.getUserMedia) {
+    say('เปิดกล้องไม่ได้', window.isSecureContext ? 'เบราว์เซอร์นี้ไม่รองรับกล้อง ลองใช้ Chrome หรือ Edge' : 'ต้องเปิดเว็บผ่าน <b>https://</b> จึงจะใช้กล้องได้', false);
+    return;
+  }
+  const want = lsGet('scan-cam');
+  try {
+    const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: want ? { ...video, deviceId: { exact: want } } : video, audio: false }); } catch (e) {
+      if (!want || e.name === 'NotAllowedError') throw e;
+      lsSet('scan-cam', '');
+      stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    }
+    if (gen !== scan.gen || currentRoute() !== 'scan') { stream.getTracks().forEach((t) => t.stop()); return; }
+    scan.stream = stream;
+    const v = $('#sc-video');
+    v.srcObject = stream;
+    await v.play().catch(() => {});
+    off.hidden = true;
+    listCams(stream);
+    await initDecoder();
+    if (gen === scan.gen) loopScan(gen);
+  } catch (e) {
+    if (gen !== scan.gen) return;
+    const denied = e.name === 'NotAllowedError' || e.name === 'SecurityError';
+    say(denied ? 'ยังไม่ได้อนุญาตให้ใช้กล้อง' : e.name === 'NotFoundError' ? 'ไม่พบกล้องที่เครื่องนี้' : 'เปิดกล้องไม่สำเร็จ',
+      denied ? 'กดไอคอน 🔒 หรือ 📷 ที่แถบที่อยู่ด้านบน → อนุญาตกล้อง แล้วกด เปิดกล้อง' : e.name === 'NotFoundError' ? 'ต่อเว็บแคมแล้วกด เปิดกล้อง · หรือพิมพ์เลขที่ใบเบิกด้านขวาแทน' : `${esc(e.message || e.name)} · ปิดโปรแกรมอื่นที่ใช้กล้องอยู่แล้วลองใหม่`, true);
+  }
+}
+async function listCams(stream) {
+  const sel = $('#sc-dev');
+  if (!sel || !navigator.mediaDevices.enumerateDevices) return;
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const cur = stream.getVideoTracks()[0]?.getSettings().deviceId;
+  sel.hidden = cams.length < 2;
+  sel.innerHTML = cams.map((c, i) => `<option value="${esc(c.deviceId)}"${c.deviceId === cur ? ' selected' : ''}>${esc(c.label || `กล้อง ${i + 1}`)}</option>`).join('');
+}
+async function initDecoder() {
+  if (scan.det || scan.lib) return;
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { scan.det = new BarcodeDetector({ formats: ['qr_code'] }); return; }
+  } catch { /* ใช้ jsQR แทน */ }
+  scan.lib = await new Promise((ok, no) => {
+    if (window.jsQR) { ok(window.jsQR); return; }
+    const sc = document.createElement('script');
+    sc.src = 'vendor/jsqr.js';
+    sc.onload = () => (window.jsQR ? ok(window.jsQR) : no(new Error('โหลดตัวอ่าน QR ไม่สำเร็จ')));
+    sc.onerror = () => no(new Error('โหลดตัวอ่าน QR ไม่สำเร็จ'));
+    document.head.append(sc);
+  });
+}
+async function readFrame(v) {
+  if (!v.videoWidth) return null;
+  if (scan.det) {
+    try { const r = await scan.det.detect(v); if (r[0]) return r[0].rawValue; } catch { /* เฟรมนี้อ่านไม่ได้ */ }
+    if (!scan.lib) return null;
+  }
+  const w = Math.min(720, v.videoWidth), h = Math.round(v.videoHeight * (w / v.videoWidth));
+  const c = scan.canvas || (scan.canvas = document.createElement('canvas'));
+  if (c.width !== w) { c.width = w; c.height = h; }
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(v, 0, 0, w, h);
+  const code = scan.lib(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' });
+  return code?.data || null;
+}
+function loopScan(gen) {
+  const tick = async () => {
+    if (gen !== scan.gen || currentRoute() !== 'scan') return;
+    if (!scan.paused && !modalOpen() && document.visibilityState === 'visible') {
+      const text = await readFrame($('#sc-video')).catch(() => null);
+      if (gen !== scan.gen) return;
+      if (text && !(text === scan.last && Date.now() - scan.lastAt < 4000)) {
+        scan.last = text;
+        scan.lastAt = Date.now();
+        const doc = ticketDoc(text);
+        if (doc) onScan(doc); else scanBad('QR นี้ไม่ใช่ตั๋วเบิกพัสดุ', 'ให้ผู้เบิกเปิดตั๋วในโทรศัพท์ (หน้าเบิกสำเร็จ หรือเมนู เช็คตั๋ว) แล้วสแกนใหม่');
+      }
+    }
+    scan.timer = setTimeout(tick, scan.det ? 90 : 140);
+  };
+  tick();
+}
+function scanBeep(ok = true) {
+  buzz(ok ? [40] : [90, 60, 90]);
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  try {
+    const t = audioCtx.currentTime;
+    (ok ? [[1320, 0, 0.12]] : [[300, 0, 0.18], [240, 0.2, 0.22]]).forEach(([f, at, len]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = ok ? 'sine' : 'square';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + at);
+      g.gain.exponentialRampToValueAtTime(ok ? 0.25 : 0.12, t + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + at);
+      o.stop(t + at + len + 0.05);
+    });
+  } catch { /* ไม่มีเสียงก็ไม่เป็นไร */ }
+}
+function scanFlash(tone) {
+  const cam = $('#sc-cam');
+  if (!cam) return;
+  cam.dataset.flash = '';
+  void cam.offsetWidth;
+  cam.dataset.flash = tone;
+}
+// พักสแกนไว้จนกว่าจะกด "สแกนใบถัดไป" (หรือครบ ms)
+function pauseScan(ms = 0) {
+  scan.paused = true;
+  $('#sc-cam')?.classList.add('paused');
+  clearTimeout(scan.resume);
+  if (ms) scan.resume = setTimeout(resumeScan, ms);
+}
+function resumeScan() {
+  clearTimeout(scan.resume);
+  scan.paused = false;
+  scan.last = '';
+  $('#sc-cam')?.classList.remove('paused');
+  scanIdle();
+}
+function scanIdle() {
+  const box = $('#sc-result');
+  if (!box) return;
+  box.className = 'sc-result idle';
+  box.innerHTML = `
+    <ol class="sc-steps">
+      <li><span>1</span><div><b>ผู้เบิกเปิดตั๋วในโทรศัพท์</b><small>หน้าเบิกสำเร็จ · ภาพตั๋วในแกลเลอรี่ · หรือเมนู เช็คตั๋ว</small></div></li>
+      <li><span>2</span><div><b>จ่อ QR ให้กล้อง</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้</small></div></li>
+      <li><span>3</span><div><b>จ่ายของ แล้วกดยืนยัน</b><small>ระบบบันทึกว่ารับของแล้ว ในหน้าประวัติเบิก</small></div></li>
+    </ol>`;
+}
+function scanBad(title, sub) {
+  scanBeep(false);
+  scanFlash('bad');
+  pauseScan(3500);
+  const box = $('#sc-result');
+  box.className = 'sc-result bad';
+  box.innerHTML = `<div class="sc-badge">${SCAN_ICON.x}</div><h2>${esc(title)}</h2><p>${esc(sub)}</p>
+    <button type="button" class="btn lg sc-next" id="sc-next">สแกนใบถัดไป</button>`;
+  $('#sc-next').addEventListener('click', resumeScan);
+}
+async function onScan(doc, typed = false) {
+  pauseScan();
+  let r = findTicket(doc);
+  if (!r && !DEMO) {
+    const box = $('#sc-result');
+    box.className = 'sc-result idle';
+    box.innerHTML = `<div class="sc-load"><span class="hud-spin" aria-hidden="true"></span><b>กำลังค้นหา ${esc(doc)}…</b></div>`;
+    try { await store.load(); applyPendingReceived(); rvCache.db = null; } catch { /* ใช้ข้อมูลเดิม */ }
+    if (currentRoute() !== 'scan') return;
+    r = findTicket(doc);
+  }
+  if (!r) { scanBad(`ไม่พบใบเบิก ${doc}`, typed ? 'ตรวจเลขที่ใบเบิกอีกครั้ง (เช่น WD69-001)' : 'ใบเบิกนี้อาจถูกลบไปแล้ว หรือเป็นตั๋วของระบบอื่น'); return; }
+  const done = !!r.received_at;
+  scanBeep(!done);
+  scanFlash(done ? 'warn' : 'ok');
+  scan.recent = [{ id: r.id, no: r.request_no, name: r.borrower_name, at: Date.now() }, ...scan.recent.filter((x) => x.id !== r.id)].slice(0, 6);
+  drawRecent();
+  scanShow(r);
+}
+function scanShow(r) {
+  const box = $('#sc-result');
+  if (!box) return;
+  const done = !!r.received_at;
+  const units = r.items.reduce((t, l) => t + l.qty, 0);
+  box.className = `sc-result ${done ? 'warn' : 'ok'}`;
+  box.innerHTML = `
+    <div class="sc-top">
+      <div class="sc-badge">${done ? SCAN_ICON.warn : SCAN_ICON.ok}</div>
+      <div><small>${done ? 'ตั๋วนี้รับของไปแล้ว' : 'ตั๋วถูกต้อง · รอจ่ายของ'}</small><h2>${esc(r.request_no)}</h2></div>
+    </div>
+    ${done ? `<p class="sc-done">รับของเมื่อ <b>${esc(fmtDateTime(r.received_at))}</b>${r.received_by ? ` · โดย ${esc(r.received_by)}` : ''} · ตรวจสอบก่อนจ่ายซ้ำ</p>` : ''}
+    <div class="sc-who">${deptBadge(r.department)}<div><b>${esc(r.borrower_name)}</b><span>${esc(r.department_full || r.department)} · เบิก ${esc(fmtDateTime(r.created_at))}</span></div></div>
+    <ul class="sc-items">${r.items.map((l, i) => `<li style="--i:${i}">${artImg(l)}<span class="sc-iname">${esc(l.name)}<small>${esc(l.code || '')}</small></span><b>${fmtNum(l.qty)}<small>${esc(l.unit || '')}</small></b></li>`).join('')}</ul>
+    <p class="sc-sum">${fmtNum(r.items.length)} รายการ · รวม <b>${fmtNum(units)}</b> หน่วย</p>
+    <div class="sc-acts">
+      ${done ? '' : `<button type="button" class="btn primary lg sc-give" id="sc-give">${SCAN_ICON.ok} จ่ายของแล้ว · ยืนยันรับของ</button>`}
+      <button type="button" class="btn lg sc-next" id="sc-next">${done ? 'สแกนใบถัดไป' : 'ยกเลิก · สแกนใบอื่น'}</button>
+      <a class="link sc-more" href="#/requests?doc=${encodeURIComponent(r.request_no)}">ดูใบเบิกเต็ม ›</a>
+    </div>`;
+  $('#sc-next').addEventListener('click', resumeScan);
+  $('#sc-give')?.addEventListener('click', () => {
+    setReceived(r.id, true);
+    const nr = requestsView().find((x) => x.id === r.id) || r;
+    box.className = 'sc-result saved';
+    box.innerHTML = `<div class="sc-badge">${SCAN_ICON.ok}</div><h2>บันทึกรับของแล้ว</h2>
+      <p>${esc(nr.request_no)} · ${esc(nr.borrower_name)}</p>
+      <span class="sc-count" aria-hidden="true"><i></i></span>
+      <button type="button" class="btn lg sc-next" id="sc-next">สแกนใบถัดไปเลย</button>`;
+    $('#sc-next').addEventListener('click', resumeScan);
+    scanFlash('ok');
+    drawRecent();
+    pauseScan(2600);
+  });
+  if (!done) $('#sc-give').focus({ preventScroll: true });
+}
+function drawRecent() {
+  const el = $('#sc-recent');
+  if (!el) return;
+  el.innerHTML = scan.recent.length ? `<h3>สแกนล่าสุด</h3><ul>${scan.recent.map((x) => {
+    const r = state.db.requests.find((q) => q.id === x.id);
+    return `<li><button type="button" data-scan-doc="${esc(x.no)}"><b>${esc(x.no)}</b><span>${esc(x.name)}</span>${r?.received_at ? tag('good', 'รับแล้ว') : tag('info', 'ยังไม่รับ')}</button></li>`;
+  }).join('')}</ul>` : '';
+  $$('[data-scan-doc]', el).forEach((b) => b.addEventListener('click', () => onScan(b.dataset.scanDoc, true)));
 }
 
 // ===================== Boot =====================
