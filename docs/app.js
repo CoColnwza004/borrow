@@ -1843,7 +1843,7 @@ function renderRequestForm(page) {
     const from = state.picks[id] || 0;
     qty = Math.max(0, Math.min(MAX_QTY, Math.floor(Number(qty) || 0)));
     if (qty) state.picks[id] = qty; else delete state.picks[id];
-    if (qty) PdfDoc.preload(); // โหลดตัวสร้าง PDF (900 KB) ไว้ก่อน ใบเบิกจะพร้อมเร็วขึ้นหลังกดยืนยัน
+    if (qty) { PdfDoc.preload(); loadQr().catch(() => {}); } // โหลดตัวสร้าง PDF (900 KB) และ QR ไว้ก่อน ใบเบิก/ตั๋วจะพร้อมเร็วขึ้นหลังกดยืนยัน
     const ae = document.activeElement;
     tick = { id: String(id), from, to: qty, rect, zone: ae?.closest?.('#rf-slip') ? '#rf-slip' : '#rf-list',
       focus: ae?.matches?.('[data-dec]') ? 'dec' : ae?.matches?.('[data-inc]') ? 'inc' : ae?.matches?.('[data-qty]') ? 'qty' : null };
@@ -2187,6 +2187,205 @@ function lineCard() {
   </section>`;
 }
 
+// ===================== ตั๋วเบิก + QR code (บันทึกเป็นรูปลงแกลเลอรี่ได้) =====================
+// QR เปิดใบเบิกนี้ในหน้าประวัติเบิก (เจ้าหน้าที่สแกนตอนจ่ายของ แล้วติ๊กรับของได้ทันที)
+const ticketUrl = (r) => `${location.origin}${location.pathname}#/requests?doc=${encodeURIComponent(r.request_no)}`;
+let qrLib = null;
+// โหลดตัวสร้าง QR (vendor/qrcode.js, MIT) เมื่อใช้ครั้งแรก
+const loadQr = () => qrLib || (qrLib = new Promise((ok, no) => {
+  if (window.qrcode) { ok(window.qrcode); return; }
+  const sc = document.createElement('script');
+  sc.src = 'vendor/qrcode.js';
+  sc.onload = () => (window.qrcode ? ok(window.qrcode) : no(new Error('โหลดตัวสร้าง QR ไม่สำเร็จ')));
+  sc.onerror = () => { qrLib = null; no(new Error('โหลดตัวสร้าง QR ไม่สำเร็จ')); };
+  document.head.append(sc);
+}));
+async function qrMatrix(text) {
+  const lib = await loadQr();
+  const q = lib(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  return { n, dark: (y, x) => q.isDark(y, x) };
+}
+// QR เป็น SVG (คมทุกขนาดจอ) · ช่องดำต่อกันในแถวรวมเป็นเส้นเดียว ไฟล์เล็ก
+function qrSvg(m) {
+  let d = '';
+  for (let y = 0; y < m.n; y++) {
+    for (let x = 0; x < m.n; x++) {
+      if (!m.dark(y, x)) continue;
+      let w = 1;
+      while (x + w < m.n && m.dark(y, x + w)) w++;
+      d += `M${x} ${y}h${w}v1h-${w}z`;
+      x += w - 1;
+    }
+  }
+  return `<svg viewBox="0 0 ${m.n} ${m.n}" shape-rendering="crispEdges" aria-hidden="true"><path d="${d}"/></svg>`;
+}
+const initialOf = (name) => String(name || '').trim().replace(/^[เแโใไ]/, '').charAt(0);
+const loadImg = (src) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+// วาดตั๋วเป็นรูป PNG กว้าง 1080 px (ขนาดเหมาะกับแกลเลอรี่มือถือ) · art = ใส่ภาพพัสดุ 3 มิติ
+async function drawTicket(r, m, art = true) {
+  const css = getComputedStyle(document.documentElement);
+  const FD = css.getPropertyValue('--font-display').trim() || 'sans-serif';
+  const FB = css.getPropertyValue('--font').trim() || 'sans-serif';
+  if (document.fonts?.load) {
+    await Promise.race([
+      Promise.all([`600 60px ${FD}`, `500 30px ${FB}`, `600 30px ${FB}`, `400 30px ${FB}`].map((f) => document.fonts.load(f, 'ใบเบิกพัสดุ WD'))),
+      new Promise((ok) => setTimeout(ok, 2500)),
+    ]).catch(() => {});
+  }
+  const lines = r.items;
+  const SHOW = lines.length > 7 ? 6 : lines.length;
+  const imgs = art ? await Promise.all([loadImg('img/box.webp'), ...lines.slice(0, SHOW).map((l) => loadImg(itemArt(itemById(l.item_id) || { name: l.name })))]) : [];
+  const W = 1080, M = 56, X = M, CW = W - M * 2, PAD = 56;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = 2400;
+  const g = cv.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, W, cv.height);
+  bg.addColorStop(0, '#e3eefd');
+  bg.addColorStop(0.55, '#eef4fd');
+  bg.addColorStop(1, '#e2f5ee');
+  const font = (w, px, fam = FB) => { g.font = `${w} ${px}px ${fam}`; };
+  const fit = (t, max) => { t = String(t); if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+  const rr = (x, y, w, h, rad) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, rad) : g.rect(x, y, w, h); };
+  // ความสูงของการ์ด: หัว + เลขที่/QR + รอยปรุ + ผู้รับ + รายการ + ยอดรวม + ท้าย
+  const ROW = 96;
+  const headH = 200, mainH = 400, whoH = r.head_name ? 220 : 180;
+  const listH = 56 + SHOW * ROW + (lines.length > SHOW ? 52 : 0);
+  const CH = headH + mainH + 40 + whoH + listH + 130 + 90;
+  const H = CH + M * 2;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, W, H);
+  // แสงนุ่ม ๆ บนพื้น
+  [[160, 140, 380, 'rgba(185,211,251,.55)'], [W - 120, H - 220, 420, 'rgba(195,236,223,.6)']].forEach(([cx, cy, rad, c]) => {
+    const rg = g.createRadialGradient(cx, cy, 0, cx, cy, rad); rg.addColorStop(0, c); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  });
+  // การ์ด
+  g.save();
+  g.shadowColor = 'rgba(14,34,64,.18)'; g.shadowBlur = 60; g.shadowOffsetY = 24;
+  rr(X, M, CW, CH, 48); g.fillStyle = '#fff'; g.fill();
+  g.restore();
+  g.save();
+  rr(X, M, CW, CH, 48); g.clip();
+  const hd = g.createLinearGradient(X, M, X + CW, M + headH);
+  hd.addColorStop(0, '#4d8ff0'); hd.addColorStop(1, '#1d66dd');
+  g.fillStyle = hd; g.fillRect(X, M, CW, headH);
+  g.fillStyle = 'rgba(255,255,255,.12)';
+  g.beginPath(); g.arc(X + CW - 120, M + 10, 190, 0, Math.PI * 2); g.fill();
+  g.restore();
+  let y = M;
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = 'rgba(255,255,255,.86)'; font(500, 30);
+  g.fillText(fit(CONFIG.HOSPITAL_NAME || 'ระบบเบิกพัสดุ', CW - PAD * 2 - 200), X + PAD, y + 78);
+  g.fillStyle = '#fff'; font(600, 66, FD);
+  g.fillText('ใบเบิกพัสดุ', X + PAD, y + 158);
+  if (imgs[0]) g.drawImage(imgs[0], X + CW - PAD - 170, y + 16, 170, 170);
+  // เลขที่เอกสาร + QR
+  y += headH;
+  const QS = 300, qx = X + CW - PAD - QS, qy = y + 44;
+  g.fillStyle = '#7a8aa3'; font(500, 28);
+  g.fillText('เลขที่เอกสาร', X + PAD, y + 90);
+  g.fillStyle = '#0b5cc4'; font(600, 100, FD);
+  g.fillText(fit(r.request_no, qx - X - PAD - 24), X + PAD, y + 200);
+  g.fillStyle = '#4b5b73'; font(400, 30);
+  const when = r.edited_at ? `แก้ไข ${fmtDateTime(r.edited_at)}` : fmtDateTime(r.created_at);
+  g.fillText(fit(when, qx - X - PAD - 24), X + PAD, y + 256);
+  g.fillStyle = '#2a9d6c'; font(600, 28);
+  g.fillText('● e-Ticket ใบเบิกอิเล็กทรอนิกส์', X + PAD, y + 320);
+  rr(qx - 6, qy - 6, QS + 12, QS + 12, 28); g.fillStyle = '#eef4fd'; g.fill();
+  rr(qx, qy, QS, QS, 22); g.fillStyle = '#fff'; g.fill();
+  const cell = Math.floor((QS - 48) / m.n), q0 = (QS - cell * m.n) / 2; // ขอบขาวรอบ QR ≥ 3 ช่อง ให้สแกนติดง่าย
+  g.fillStyle = '#0d2a52';
+  for (let a = 0; a < m.n; a++) for (let b = 0; b < m.n; b++) if (m.dark(a, b)) g.fillRect(qx + q0 + b * cell, qy + q0 + a * cell, cell, cell);
+  g.fillStyle = '#7a8aa3'; font(500, 24); g.textAlign = 'center';
+  g.fillText('สแกนเพื่อเปิดใบเบิก', qx + QS / 2, qy + QS + 44);
+  g.textAlign = 'left';
+  // รอยปรุ
+  y += mainH;
+  g.strokeStyle = 'rgba(14,34,64,.18)'; g.lineWidth = 3; g.setLineDash([16, 14]);
+  g.beginPath(); g.moveTo(X + 40, y + 20); g.lineTo(X + CW - 40, y + 20); g.stroke(); g.setLineDash([]);
+  g.fillStyle = bg;
+  [X, X + CW].forEach((cx) => { g.beginPath(); g.arc(cx, y + 20, 26, 0, Math.PI * 2); g.fill(); });
+  // ผู้รับพัสดุ
+  y += 40;
+  const av = 104, ay = y + 24;
+  g.fillStyle = deptColor(r.department);
+  g.beginPath(); g.arc(X + PAD + av / 2, ay + av / 2, av / 2, 0, Math.PI * 2); g.fill();
+  const gl = g.createLinearGradient(0, ay, 0, ay + av);
+  gl.addColorStop(0, 'rgba(255,255,255,.3)'); gl.addColorStop(0.6, 'rgba(255,255,255,0)');
+  g.fillStyle = gl;
+  g.beginPath(); g.arc(X + PAD + av / 2, ay + av / 2, av / 2, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fff'; font(600, 48, FD); g.textAlign = 'center';
+  g.fillText(initialOf(r.borrower_name), X + PAD + av / 2, ay + av / 2 + 17);
+  g.textAlign = 'left';
+  const tx = X + PAD + av + 28, tw = CW - PAD * 2 - av - 28;
+  g.fillStyle = '#7a8aa3'; font(500, 26); g.fillText('ผู้รับพัสดุ', tx, ay + 26);
+  g.fillStyle = '#0d1b2e'; font(600, 42); g.fillText(fit(r.borrower_name, tw), tx, ay + 74);
+  g.fillStyle = '#4b5b73'; font(400, 28); g.fillText(fit(deptFull(r.department), tw), tx, ay + 114);
+  if (r.head_name) { g.fillStyle = '#7a8aa3'; font(400, 26); g.fillText(fit(`หัวหน้าแผนก (ผู้เบิกในใบเบิก): ${r.head_name}`, CW - PAD * 2), X + PAD, ay + 168); }
+  // รายการ
+  y += whoH;
+  g.fillStyle = '#7a8aa3'; font(500, 26); g.fillText(`รายการพัสดุ (${fmtNum(lines.length)})`, X + PAD, y + 30);
+  y += 56;
+  lines.slice(0, SHOW).forEach((l, k) => {
+    const ry = y + k * ROW;
+    if (k) { g.fillStyle = '#e8eef7'; g.fillRect(X + PAD, ry - 6, CW - PAD * 2, 2); }
+    rr(X + PAD, ry + 8, 72, 72, 20); g.fillStyle = '#eef4fd'; g.fill();
+    if (imgs[k + 1]) g.drawImage(imgs[k + 1], X + PAD + 8, ry + 16, 56, 56);
+    const qt = `×${fmtNum(l.qty)} ${l.unit}`;
+    font(600, 30, FD); const qw = g.measureText(qt).width + 36;
+    rr(X + CW - PAD - qw, ry + 24, qw, 48, 24); g.fillStyle = '#e4effd'; g.fill();
+    g.fillStyle = '#164fae'; g.fillText(qt, X + CW - PAD - qw + 18, ry + 59);
+    const nw = CW - PAD * 2 - 96 - qw - 20;
+    g.fillStyle = '#0d1b2e'; font(600, 32); g.fillText(fit(l.name, nw), X + PAD + 96, ry + 44);
+    g.fillStyle = '#7a8aa3'; font(400, 24); g.fillText(fit(`${l.code}${l.pcs ? ` · = ${l.pcs}` : ''}`, nw), X + PAD + 96, ry + 78);
+  });
+  y += SHOW * ROW;
+  if (lines.length > SHOW) { g.fillStyle = '#4b5b73'; font(500, 28); g.fillText(`และอีก ${fmtNum(lines.length - SHOW)} รายการ (ดูครบในใบเบิก PDF)`, X + PAD, y + 30); y += 52; }
+  // ยอดรวม
+  rr(X + PAD, y + 16, CW - PAD * 2, 96, 28); g.fillStyle = '#f3f7fd'; g.fill();
+  const qty = lines.reduce((t, l) => t + l.qty, 0);
+  g.fillStyle = '#4b5b73'; font(500, 30);
+  g.fillText(`รวม ${fmtNum(lines.length)} รายการ · ${fmtNum(qty)} หน่วย`, X + PAD + 32, y + 76);
+  if (r.total > 0) {
+    g.textAlign = 'right';
+    g.fillStyle = '#0b5cc4'; font(600, 44, FD);
+    g.fillText(`${fmtMoney(r.total)} บาท`, X + CW - PAD - 32, y + 80);
+    g.textAlign = 'left';
+  }
+  y += 130;
+  g.fillStyle = '#8a98ad'; font(400, 25); g.textAlign = 'center';
+  g.fillText('แสดง QR นี้ให้เจ้าหน้าที่พัสดุตอนรับของ · พิมพ์ใบเบิก PDF เพื่อลงลายมือชื่อ', W / 2, y + 40);
+  g.textAlign = 'left';
+  // ตัดส่วนที่เกินออก
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  out.getContext('2d').drawImage(cv, 0, 0);
+  return out;
+}
+// รูปตั๋ว PNG · ภาพพัสดุโหลดจากที่อื่นไม่ได้ (canvas ถูกล็อก) → วาดใหม่แบบไม่มีภาพ
+async function ticketBlob(r, m) {
+  const toBlob = (c) => new Promise((ok, no) => { try { c.toBlob((b) => (b ? ok(b) : no(new Error('สร้างรูปตั๋วไม่สำเร็จ'))), 'image/png'); } catch (e) { no(e); } });
+  try { return await toBlob(await drawTicket(r, m, true)); } catch { return toBlob(await drawTicket(r, m, false)); }
+}
+// บันทึกรูปลงเครื่อง: iPhone/iPad เปิดเมนูแชร์ (เลือก "บันทึกรูปภาพ" → แอปรูปภาพ) · Android/คอม ดาวน์โหลด (แกลเลอรี่เห็นในโฟลเดอร์ Download)
+async function saveImage(blob, name) {
+  const file = new File([blob], name, { type: 'image/png' });
+  if (DEVICE === 'ios' && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
+}
+const IC_IMG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 16H5v-1.6l3.6-3.6 2.6 2.6 4.6-4.6L19 15v4Zm0-6.8-3.2-3.2-4.6 4.6-2.6-2.6L5 14.6V5h14v7.2ZM8.5 10A1.5 1.5 0 1 0 8.5 7a1.5 1.5 0 0 0 0 3Z"/></svg>';
+
 // ===================== Success + PDF =====================
 // สร้าง PDF รอไว้ก่อน กดบันทึกแล้วถามว่าต้องการคำแนะนำไหม → (ภาพสาธิต) → บันทึก → ป๊อปอัปกลางจอเมื่อบันทึกแล้ว
 function showSuccess(id, { edited = false, merged = false } = {}) {
@@ -2203,9 +2402,24 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
     <div class="success fx">
       <button type="button" class="done" id="ok-burst" aria-label="ฉลองอีกครั้ง"><span class="ok-rays" aria-hidden="true"></span><svg class="check-anim" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></button>
       <h2>${merged ? 'รวมใบเบิกเรียบร้อย' : edited ? 'แก้ไขใบเบิกเรียบร้อย' : 'เบิกพัสดุเรียบร้อย'}</h2>
-      <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id"><span class="sr-only">${esc(r.request_no)}</span><span class="doc-roll" aria-hidden="true">${roll}</span></b><span>${r.items.length} รายการ · ${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span></p>
-      <div class="ok-items" aria-label="พัสดุในใบเบิก">${arts}</div>
-      <p class="ok-sum"><span>รวม <b id="ok-qty">${motionOK() ? 0 : fmtNum(qty)}</b> หน่วย</span>${r.total > 0 ? `<span>ราคารวม <b id="ok-money">${fmtMoney(motionOK() ? 0 : r.total)}</b> บาท</span>` : ''}</p>
+      <section class="tk" aria-label="ตั๋วใบเบิก ${esc(r.request_no)}">
+        <div class="tk-top">
+          <span class="tk-org">${esc(CONFIG.HOSPITAL_NAME || 'ระบบเบิกพัสดุ')}</span>
+          <b class="tk-title">ใบเบิกพัสดุ</b>
+          <img class="tk-art" src="img/box.webp" alt="" width="84" height="84">
+        </div>
+        <div class="tk-main">
+          <p class="doc-no"><span class="doc-label">เลขที่เอกสาร</span><b class="doc-id"><span class="sr-only">${esc(r.request_no)}</span><span class="doc-roll" aria-hidden="true">${roll}</span></b><span>${edited ? 'แก้ไข ' + esc(fmtDateTime(r.edited_at)) : esc(fmtDateTime(r.created_at))}</span><em class="tk-e">e-Ticket</em></p>
+          <figure class="tk-qr"><span class="tk-qr-box" id="tk-qr" role="img" aria-label="QR code เปิดใบเบิก ${esc(r.request_no)}"><span class="spinner"></span></span><figcaption>สแกนเปิดใบเบิก</figcaption></figure>
+        </div>
+        <div class="slip-tear" aria-hidden="true"><i></i></div>
+        <div class="wdc-who tk-who"><span class="who-av" style="--dc:${deptColor(r.department)}">${esc(initialOf(r.borrower_name))}</span>
+          <span class="who-tx"><small>ผู้รับพัสดุ</small><b>${esc(r.borrower_name)}</b><span>${esc(deptFull(r.department))}</span></span></div>
+        <div class="ok-items" aria-label="พัสดุในใบเบิก">${arts}</div>
+        <p class="ok-sum"><span>${fmtNum(r.items.length)} รายการ · รวม <b id="ok-qty">${motionOK() ? 0 : fmtNum(qty)}</b> หน่วย</span>${r.total > 0 ? `<span>ราคารวม <b id="ok-money">${fmtMoney(motionOK() ? 0 : r.total)}</b> บาท</span>` : ''}</p>
+        <p class="tk-foot">แสดง QR นี้ให้เจ้าหน้าที่พัสดุตอนรับของ</p>
+      </section>
+      <button type="button" class="btn lg tk-save" id="tk-save" disabled>${IC_IMG}<span>บันทึกตั๋วลงแกลเลอรี่</span></button>
       <div class="permission">
         <span class="file-icon">PDF</span>
         <div>
@@ -2244,6 +2458,28 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
     }, 650);
   }
   $('#ok-burst', body).addEventListener('click', (e) => { bump(e.currentTarget); party(false); });
+  // ตั๋ว: สร้าง QR แล้วเตรียมรูป PNG ไว้ก่อน (กดบันทึกต้องเปิดเมนูแชร์ได้ทันทีจากการแตะ)
+  let tkBlob = null;
+  const tkName = `${r.request_no}-ticket.png`;
+  const tkBtn = $('#tk-save', body);
+  qrMatrix(ticketUrl(r)).then((m) => {
+    const box = $('#tk-qr', body);
+    if (box) { box.innerHTML = qrSvg(m); box.classList.add('ready'); }
+    return ticketBlob(r, m);
+  }).then((b) => { tkBlob = b; tkBtn.disabled = false; }).catch((e) => {
+    $('#tk-qr', body)?.replaceChildren(document.createTextNode('สร้าง QR ไม่สำเร็จ'));
+    tkBtn.querySelector('span').textContent = 'บันทึกตั๋วไม่ได้';
+    console.warn(e);
+  });
+  tkBtn.addEventListener('click', safe(async () => {
+    if (!tkBlob) return;
+    if (await saveImage(tkBlob, tkName)) {
+      tkBtn.classList.add('done');
+      tkBtn.innerHTML = `${TOAST_IC.ok}<span>${DEVICE === 'ios' ? 'บันทึกแล้ว · ดูได้ในแอปรูปภาพ' : 'บันทึกแล้ว · อยู่ในโฟลเดอร์ดาวน์โหลด'}</span>`;
+      bump(tkBtn);
+      if (motionOK()) navigator.vibrate?.(14);
+    }
+  }));
   let blob = null;
   const fileName = PdfDoc.fileName(r);
   // ต้องเรียกตรงจากการแตะของผู้ใช้ (ส่วนก่อน await แรก) เบราว์เซอร์จึงยอมเปิดหน้าต่างบันทึก/แชร์
@@ -3200,6 +3436,13 @@ function renderRequests(page) {
     <p class="muted small" id="r-sum"></p>
     <div id="req-body"></div>`);
   if (params.get('q')) $('#r-q').value = params.get('q');
+  // มาจากการสแกน QR บนตั๋วเบิก: กรองใบนั้นแล้วเปิดรายละเอียด (ติ๊กรับของได้ทันที)
+  const docNo = params.get('doc');
+  if (docNo) {
+    $('#r-q').value = docNo;
+    const hit = state.db.requests.find((x) => x.request_no === docNo);
+    if (hit) setTimeout(() => showRequest(hit.id), 350);
+  }
 
   let rcvf = ['no', 'yes'].includes(params.get('rcv')) ? params.get('rcv') : '';
   const match = (r) => (!when || r.created_at.startsWith(when === 'today' ? today() : when)) && (!dept || r.department === dept);
