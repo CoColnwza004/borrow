@@ -145,6 +145,7 @@ async function remote(action, payload) {
   if (state.pin && data.state) { state.oldServer = !('units' in data.state); state.noBudget = !('budgets' in data.state); }
   if (data.state?.items?.length) state.noPack = !('pack_qty' in data.state.items[0]);
   if (state.pin && data.state?.requests?.length) state.noRcv = !('received_at' in data.state.requests[0]);
+  if (state.pin && data.state?.requests?.length) state.noStage = !('prep' in data.state.requests[0]);
   return data;
 }
 
@@ -2691,6 +2692,71 @@ function rcvDetail(r) {
     <div><b>${r.received_at ? 'รับของ/เซ็นเอกสารแล้ว' : 'ยังไม่ได้ทำเครื่องหมายว่ารับของ'}</b>
       <span class="muted small">${r.received_at ? fmtDateTime(r.received_at) + (r.received_by ? ` · ${byTag(r.received_by, 'ติ๊กโดย')}` : '') + ' · กดอีกครั้งเพื่อยกเลิก' : 'กดเมื่อผู้เบิกรับของและเซ็นใบเบิกแล้ว'}</span></div></div>`;
 }
+// ===================== ขั้นการจัดของ (เจ้าหน้าที่): เริ่มจัด → พร้อมรับ · ผู้เบิกเห็นในหน้าใบเบิกของฉัน =====================
+const stageOf = (r) => BorrowCore.requestStage(r).stage;
+const TO_PREP = ['sent', 'printed', 'preparing'];
+function stagePill(r) {
+  const st = stageOf(r);
+  if (st === 'sent' || st === 'received') return '';
+  return `<span class="pill stage-pill st-${st}">${esc(BorrowCore.STAGE[st])}</span>`;
+}
+function stageButtons(r, cls = 'sm') {
+  if (r.received_at) return '';
+  const st = stageOf(r);
+  const b = (stage, label, primary) => `<button type="button" class="btn ${cls}${primary ? ' primary' : ''}" data-stop data-stage="${stage}" data-stage-id="${r.id}">${label}</button>`;
+  if (st === 'arrived') return r.prep === 'ready' ? '' : b('ready', 'พร้อมรับ', true);
+  if (r.prep === 'ready') return b('', 'ยกเลิกพร้อมรับ');
+  if (r.prep === 'preparing') return b('ready', 'พร้อมรับ', true) + b('', 'ยกเลิก');
+  return b('preparing', 'เริ่มจัด', true) + b('ready', 'พร้อมรับ');
+}
+function stageDetail(r) {
+  if (r.received_at) return '';
+  const st = stageOf(r);
+  const note = { sent: 'ยังไม่เริ่มจัดของ', printed: 'พิมพ์ใบเบิกแล้ว ยังไม่เริ่มจัดของ', preparing: 'กำลังจัดของ', ready: 'จัดของเสร็จ พร้อมให้ผู้เบิกมารับ', arrived: 'ผู้เบิกมาถึงห้องพัสดุแล้ว' }[st];
+  const when = st === 'arrived' ? r.arrived_at : r.prep ? r.prep_at : r.printed_at;
+  return `<div class="stage-detail" data-stage-box="${r.id}">
+    <div><b>${esc(note)}</b><span class="muted small">${when ? fmtDateTime(when) + (r.prep && r.prep_by ? ` · ${esc(r.prep_by)}` : '') : 'ผู้เบิกเห็นขั้นนี้ในหน้า "ใบเบิกของฉัน"'}</span></div>
+    <div class="stage-btns">${stageButtons(r, '')}</div></div>`;
+}
+const stg = { chain: Promise.resolve() };
+function setStage(id, stage) {
+  const r = state.db.requests.find((x) => x.id === id);
+  if (!r) return;
+  if (state.noStage) { toast('Apps Script ยังเป็นเวอร์ชันเก่า: วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version ก่อน', true); return; }
+  const prev = [r.prep, r.prep_at, r.prep_by];
+  r.prep = stage;
+  r.prep_at = stage ? nowStamp() : '';
+  r.prep_by = stage ? state.me?.name || '' : '';
+  redrawStage(id);
+  navigator.vibrate?.(12);
+  stg.chain = stg.chain.then(async () => {
+    try {
+      await store.act('setStage', { ids: [id], stage }, { quiet: true });
+    } catch (e) {
+      const x = state.db.requests.find((q) => q.id === id);
+      if (x) [x.prep, x.prep_at, x.prep_by] = prev;
+      toast(`บันทึกสถานะไม่สำเร็จ: ${e.message}`, true);
+    }
+    redrawStage(id);
+  });
+}
+function redrawStage(id) {
+  rvCache.db = null;
+  lastSnapshot = JSON.stringify(state.db);
+  if (currentRoute() === 'requests') redrawRequests?.();
+  if (currentRoute() === 'today') redrawToday?.();
+  const r = state.db.requests.find((x) => x.id === id);
+  $$(`.stage-detail[data-stage-box="${id}"]`).forEach((box) => { box.outerHTML = r ? stageDetail(r) : ''; });
+}
+let redrawToday = null;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-stage-id]');
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setStage(Number(b.dataset.stageId), b.dataset.stage);
+}, true);
+
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-rcv]');
   if (!b) return;
@@ -2716,7 +2782,7 @@ function renderRequests(page) {
       </select></label>
       <div class="search">${ICON.search}<input type="search" id="r-q" placeholder="ค้นหาเลขที่ ชื่อ แผนก หรือพัสดุ"></div>
       <div class="segmented" id="r-rcv" role="group" aria-label="สถานะรับของ">
-        <button type="button" data-v="">ทั้งหมด</button><button type="button" data-v="no">ยังไม่รับ<span class="seg-count" id="r-rcv-no"></span></button><button type="button" data-v="yes">รับแล้ว</button>
+        <button type="button" data-v="">ทั้งหมด</button><button type="button" data-v="prep">ต้องจัด<span class="seg-count" id="r-rcv-prep"></span></button><button type="button" data-v="no">ยังไม่รับ<span class="seg-count" id="r-rcv-no"></span></button><button type="button" data-v="yes">รับแล้ว</button>
       </div>
       <button class="btn" id="r-export">ส่งออก CSV</button>
       <button class="btn primary" data-monthly id="r-monthly">${ICON.doc} สรุปรายงาน (PDF)</button>
@@ -2726,11 +2792,12 @@ function renderRequests(page) {
   $('#r-month').value = when;
   if (params.get('q')) $('#r-q').value = params.get('q');
 
-  let rcvf = ['no', 'yes'].includes(params.get('rcv')) ? params.get('rcv') : '';
+  let rcvf = ['no', 'yes', 'prep'].includes(params.get('rcv')) ? params.get('rcv') : '';
+  const rcvOk = (r) => (rcvf === 'prep' ? TO_PREP.includes(stageOf(r)) : (rcvf === 'yes') === !!r.received_at);
   const match = (r) => !when || r.created_at.startsWith(when === 'today' ? today() : when);
   const filtered = (useRcv = true) => {
     const q = $('#r-q').value.trim().toLowerCase();
-    return requestsView().filter((r) => match(r) && (!useRcv || !rcvf || (rcvf === 'yes') === !!r.received_at) &&
+    return requestsView().filter((r) => match(r) && (!useRcv || !rcvf || rcvOk(r)) &&
       (!q || [r.request_no, r.borrower_name, r.department, r.item_summary].some((s) => s.toLowerCase().includes(q))));
   };
   const draw = () => {
@@ -2741,6 +2808,8 @@ function renderRequests(page) {
     $$('#r-rcv button').forEach((b) => b.classList.toggle('active', b.dataset.v === rcvf));
     const waiting = filtered(false).filter((r) => !r.received_at).length;
     $('#r-rcv-no').textContent = waiting ? ` ${fmtNum(waiting)}` : '';
+    const toPrep = filtered(false).filter((r) => TO_PREP.includes(stageOf(r))).length;
+    $('#r-rcv-prep').textContent = toPrep ? ` ${fmtNum(toPrep)}` : '';
     // สรุปรายเดือนเปิดที่เดือนที่เลือกไว้
     $('#r-monthly').dataset.month = /^\d{4}-\d{2}$/.test(when) ? when : when === 'today' ? thisMonth : '';
     const rows = filtered();
@@ -2753,7 +2822,7 @@ function renderRequests(page) {
         ${rcvButton(r)}
         <div class="row-body">
           <div class="row-title">${esc(r.borrower_name)} <span class="muted small" style="font-weight:400">· ${esc(r.department)}</span></div>
-          <div class="row-sub">${esc(r.request_no)}<span class="when-m"> · ${fmtDateTime(r.created_at)}</span></div>
+          <div class="row-sub">${esc(r.request_no)}<span class="when-m"> · ${fmtDateTime(r.created_at)}</span> ${stagePill(r)}</div>
           ${r.received_at ? `<div class="rcv-note">✓ รับของ/เซ็นแล้ว ${fmtDateTime(r.received_at)}</div>` : ''}
           ${itemLines(r.items)}
         </div>
@@ -2795,7 +2864,7 @@ function showRequest(id) {
       ${r.edited_at ? `<dt>แก้ไขล่าสุด</dt><dd>${fmtDateTime(r.edited_at)}${r.edited_by ? ` · ${byTag(r.edited_by)}` : ''}</dd>` : ''}
       ${isAdmin() ? requestBudgetLine(raw) : ''}
     </dl>
-    ${isAdmin() ? rcvDetail(raw) : ''}
+    ${isAdmin() ? stageDetail(raw) + rcvDetail(raw) : ''}
     <div class="sub-card table-wrap"><table class="slip-table">
       <thead><tr><th>พัสดุ</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย</th><th class="num">รวม (บาท)</th></tr></thead>
       <tbody>${r.items.map((l) => `<tr>

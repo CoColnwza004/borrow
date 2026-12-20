@@ -2251,3 +2251,12 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .mine-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-top: 12px; }
 .mine-form label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
 @media (max-width: 600px) { .mine-form { grid-template-columns: 1fr; } }
+
+/* ขั้นการจัดของ (เจ้าหน้าที่) */
+.stage-pill { font-size: 12px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
+.stage-pill.st-preparing, .stage-pill.st-printed { background: var(--accent-soft); color: var(--accent); }
+.stage-pill.st-ready { background: var(--green-soft); color: var(--green); }
+.stage-pill.st-arrived { background: var(--orange-soft); color: var(--orange); }
+.stage-detail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; margin: 12px 0; border-radius: var(--r-md); background: var(--fill); }
+.stage-detail > div:first-child { display: grid; gap: 2px; }
+.stage-btns { display: flex; flex-wrap: wrap; gap: 8px; }
