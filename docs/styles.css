@@ -3956,7 +3956,7 @@ dialog.ask .wdc-note { font-size: 13.5px; color: var(--text-2); padding-top: 2px
 .hx-sky > .sk-float { inset: 0; }
 /* หน้าแรกมีฉากหลังของตัวเอง: ซ่อนหยดสีและลายจุดของทั้งเว็บ */
 body.home-bg:has(.hx-sky)::before, body.home-bg:has(.hx-sky)::after { display: none; }
-.sky-base { inset: 0; background: linear-gradient(180deg, #eef3ff 0%, #f6f4ff 50%, #eefaf6 100%); }
+.sky-base { inset: 0; background: linear-gradient(180deg, #f4f7ff 0%, #faf8ff 50%, #f3fbf8 100%); }
 .sky-halo { left: 50%; top: 12vh; width: min(1100px, 130vw); height: 58vh; translate: -50% 0; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .9), rgba(255, 255, 255, .5) 55%, rgba(255, 255, 255, 0)); }
 .sky-grain {
   inset: 0; opacity: .06; mix-blend-mode: multiply;
@@ -3967,11 +3967,11 @@ body.home-bg:has(.hx-sky)::before, body.home-bg:has(.hx-sky)::after { display: n
 /* สีไล่เฉดหลอมรวม หมุนเล็กน้อยตามการเลื่อน ขยับตามเมาส์บนคอม */
 .sky-mesh { inset: -15%; rotate: calc(var(--sy, 0) * .012deg); translate: calc(var(--mx, 0) * -24px) calc(var(--my, 0) * -16px); }
 .sky-mesh i { position: absolute; width: 72vmax; aspect-ratio: 1; border-radius: 50%; }
-.sky-mesh .m1 { left: -12%; top: -18%; background: radial-gradient(circle, rgba(70, 128, 255, .85), rgba(70, 128, 255, 0) 62%); }
-.sky-mesh .m2 { right: -16%; top: -10%; background: radial-gradient(circle, rgba(160, 110, 255, .8), rgba(160, 110, 255, 0) 62%); }
-.sky-mesh .m3 { left: -20%; bottom: -22%; background: radial-gradient(circle, rgba(40, 205, 190, .7), rgba(40, 205, 190, 0) 62%); }
-.sky-mesh .m4 { right: -18%; bottom: -16%; background: radial-gradient(circle, rgba(255, 130, 195, .62), rgba(255, 130, 195, 0) 62%); }
-.sky-mesh .m5 { left: 30%; top: 26%; width: 52vmax; background: radial-gradient(circle, rgba(110, 200, 255, .55), rgba(110, 200, 255, 0) 62%); }
+.sky-mesh .m1 { left: -12%; top: -18%; background: radial-gradient(circle, rgba(120, 165, 255, .5), rgba(120, 165, 255, 0) 62%); }
+.sky-mesh .m2 { right: -16%; top: -10%; background: radial-gradient(circle, rgba(185, 155, 255, .45), rgba(185, 155, 255, 0) 62%); }
+.sky-mesh .m3 { left: -20%; bottom: -22%; background: radial-gradient(circle, rgba(110, 225, 205, .42), rgba(110, 225, 205, 0) 62%); }
+.sky-mesh .m4 { right: -18%; bottom: -16%; background: radial-gradient(circle, rgba(255, 170, 215, .38), rgba(255, 170, 215, 0) 62%); }
+.sky-mesh .m5 { left: 30%; top: 26%; width: 52vmax; background: radial-gradient(circle, rgba(150, 215, 255, .35), rgba(150, 215, 255, 0) 62%); }
 @media (prefers-reduced-motion: no-preference) {
   .sky-mesh .m1 { animation: mesh-1 19s ease-in-out infinite alternate; }
   .sky-mesh .m2 { animation: mesh-2 23s ease-in-out infinite alternate; }
