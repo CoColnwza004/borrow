@@ -18,8 +18,8 @@ const SRC = path.join(ROOT, 'docs', 'styles.css');
 const MANUAL = path.join(__dirname, 'dark-manual.css');
 const OUT = path.join(ROOT, 'docs', 'dark.css');
 
-// กฎที่ไม่แปลง: QR ต้องพื้นขาวเสมอให้สแกนติด · ส่วนที่มืดอยู่แล้ว (หน้าใส่รหัส กล้องสแกน) · :root ปรับมือเอง
-const SKIP_SELECTOR = /(^|[\s,>+~(])(:root|html)\b|\.tk-qr|\.qr-|qr-box|\.passcode|\.pc-|\.sc-cam|\.sc-off|\.sc-tools|\.sc-frame|\.hud\b|\.board-mode|board-mode/;
+// กฎที่ไม่แปลง: QR และป๊อปอัปตั๋ว QR (dialog.ticket) ต้องพื้นขาวเสมอให้สแกนติด · ส่วนที่มืดอยู่แล้ว (หน้าใส่รหัส กล้องสแกน) · :root ปรับมือเอง
+const SKIP_SELECTOR = /(^|[\s,>+~(])(:root|html)\b|\.tk-qr|\.qr-|qr-box|dialog\.ticket|\.ticket-(h|qr|no|s|t|btn)\b|\.passcode|\.pc-|\.sc-cam|\.sc-off|\.sc-tools|\.sc-frame|\.hud\b|\.board-mode|board-mode/;
 
 // ---------- แยกไฟล์ CSS เป็นต้นไม้ของกฎ ----------
 function parse(css) {
@@ -193,7 +193,7 @@ function emit(nodes, indent) {
   let s = '';
   for (const n of nodes) {
     if (n.type === 'group') {
-      if (/print/.test(n.prelude)) continue;
+      if (/print|prefers-color-scheme/.test(n.prelude)) continue; // ตอนพิมพ์ / กฎที่ตั้งใจไว้สำหรับโหมดมืดอยู่แล้ว ไม่ต้องแปลง
       const inner = emit(n.children, indent + 1);
       if (inner) s += `${pad}${n.prelude} {\n${inner}${pad}}\n`;
     } else if (n.type === 'keyframes') {
@@ -207,7 +207,7 @@ function emit(nodes, indent) {
         s += `${pad}${n.prelude} {\n${all}${pad}}\n`;
       }
     } else if (n.type === 'rule') {
-      if (n.prelude.startsWith('@') || SKIP_SELECTOR.test(n.prelude)) continue;
+      if (n.prelude.startsWith('@') || SKIP_SELECTOR.test(n.prelude) || OWN_DARK.has(n.prelude.replace(/\s+/g, ' '))) continue;
       const ds = n.decls.map((d) => { const v = mapValue(d.prop, d.value, n.prelude); return v && `${d.prop}: ${v}`; }).filter(Boolean);
       if (ds.length) s += `${pad}${n.prelude.replace(/\s+/g, ' ')} { ${ds.join('; ')}; }\n`;
     }
@@ -215,8 +215,19 @@ function emit(nodes, indent) {
   return s;
 }
 
+// ตัวเลือกที่ styles.css กำหนดค่าโหมดมืดไว้เองแล้ว (@media (prefers-color-scheme: dark)) → ไม่สร้างทับ
+const OWN_DARK = new Set();
+function collectOwnDark(nodes, inDark = false) {
+  for (const n of nodes) {
+    if (n.type === 'group') collectOwnDark(n.children, inDark || /prefers-color-scheme:\s*dark/.test(n.prelude));
+    else if (n.type === 'rule' && inDark) OWN_DARK.add(n.prelude.replace(/\s+/g, ' '));
+  }
+}
+
 function build() {
   const tree = parse(fs.readFileSync(SRC, 'utf8'));
+  OWN_DARK.clear();
+  collectOwnDark(tree);
   const auto = emit(tree, 1);
   const manual = fs.readFileSync(MANUAL, 'utf8');
   return `/* สร้างอัตโนมัติด้วย scripts/build-dark.js จาก styles.css + scripts/dark-manual.css — ห้ามแก้ไฟล์นี้ตรง ๆ
