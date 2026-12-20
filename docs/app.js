@@ -821,6 +821,8 @@ const ROUTES = {
   sheet: { title: 'Google Sheet', render: renderSheet, admin: true, group: 'settings' },
   suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true },
   board: { title: 'Live board', render: renderBoard, admin: true },
+  // เครื่องพิมพ์ใบเบิก: เปิดได้โดยไม่ต้องเข้าระบบก่อน (หน้านี้ขึ้นจอให้เข้าสู่ระบบเอง เปิดคอมใหม่แล้วไม่หลุดไปหน้าแรก)
+  print: { title: 'เครื่องพิมพ์ใบเบิก', render: renderPrintStation },
   help: { title: 'วิธีใช้งาน', render: renderHelp },
 };
 
@@ -1027,6 +1029,7 @@ function render(enter = false) {
   if (key !== 'board') leaveBoard();
   clearInterval(pageTimer);
   pageTimer = null;
+  if (key !== 'print') leavePrinter();
   document.title = `${TEST_SITE ? '[ทดสอบ] ' : ''}${ROUTES[key].title} · ระบบเบิกพัสดุ`;
   renderNav();
   const page = $('#page');
@@ -1697,6 +1700,8 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
   const r = requestView(state.db.requests.find((x) => x.id === id));
   // ใบที่ผู้เบิกเพิ่งส่งจากเครื่องนี้: มีตั๋ว QR และดูสถานะได้
   const mine = !edited && r.token ? mineList().find((m) => m.request_no === r.request_no && m.token === r.token) : null;
+  // มีเครื่องพิมพ์ใบเบิกที่ห้องพัสดุแล้ว (CONFIG.PRINT_STATION): ผู้เบิกไม่ต้องบันทึก PDF ใช้ตั๋ว QR แทน
+  const station = !!(CONFIG.PRINT_STATION && mine);
   const body = openModal('', `
     <div class="success">
       <span class="done" aria-hidden="true"><svg class="check-anim" viewBox="0 0 76 76"><circle cx="38" cy="38" r="34"/><path d="M23 39.5 33.5 50 54 28"/></svg></span>
@@ -1713,14 +1718,14 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
       <div class="actions">
         <button class="btn lg" id="pdf-skip">ไม่ใช่ตอนนี้</button>
         ${canPrintDirect ? `<button class="btn lg" id="pdf-print">พิมพ์</button>` : ''}
-        <button class="btn primary lg" id="pdf-save" disabled>${PdfDoc.isIOS ? 'บันทึก PDF' : 'ดาวน์โหลด PDF'}</button>
+        <button class="btn${station ? '' : ' primary'} lg" id="pdf-save" disabled>${PdfDoc.isIOS ? 'บันทึก PDF' : 'ดาวน์โหลด PDF'}</button>
       </div>
-      <button type="button" class="save-alert" id="save-demo">
+      ${station ? `<p class="station-note">${ICON.doc}<span><b>ไม่ต้องบันทึกหรือพิมพ์ PDF</b>มารับของแล้วยื่นตั๋ว QR ให้เครื่องสแกนที่เคาน์เตอร์ ใบเบิกจะพิมพ์ที่ห้องพัสดุ</span></p>` : `<button type="button" class="save-alert" id="save-demo">
         <span class="save-alert-ic" aria-hidden="true">${ICON.bell}</span>
         <span class="save-alert-txt"><b>สำคัญ! อย่าลืมบันทึกใบเบิก</b><span>ดูภาพสาธิตวิธีบันทึกและพิมพ์ (iPhone · Android · คอม)</span></span>
         <span class="save-alert-go">ดูวิธี ›</span>
       </button>
-      <a class="help-link" href="#/help?s=save" data-close-help>${ICON.book} อ่านวิธีบันทึกและพิมพ์แบบละเอียด</a>
+      <a class="help-link" href="#/help?s=save" data-close-help>${ICON.book} อ่านวิธีบันทึกและพิมพ์แบบละเอียด</a>`}
       ${mine ? `<a class="help-link" href="#/mine" data-go-mine>${ICON.clock} ดูสถานะใบเบิก (จัดของเสร็จหรือยัง)</a>` : ''}
     </div>`);
   $('#show-ticket', body)?.addEventListener('click', safe(() => showTicket(mine)));
@@ -1735,8 +1740,8 @@ function showSuccess(id, { edited = false, merged = false } = {}) {
       savedPopup(fileName);
     }
   });
-  $('[data-close-help]', body).addEventListener('click', (e) => { e.preventDefault(); closeModal(); setTimeout(() => { location.hash = '#/help?s=save'; }, 240); });
-  $('#save-demo', body).addEventListener('click', () => showSaveGuide({ onFinish: save, point: true }));
+  $('[data-close-help]', body)?.addEventListener('click', (e) => { e.preventDefault(); closeModal(); setTimeout(() => { location.hash = '#/help?s=save'; }, 240); });
+  $('#save-demo', body)?.addEventListener('click', () => showSaveGuide({ onFinish: save, point: true }));
   // สัญญาณเตือนให้บันทึกใบเบิก: เสียงสั้น ๆ + สั่น
   setTimeout(() => { if ($('#save-demo') && modalOpen()) alertSignal(); }, 1100);
   PdfDoc.build(r, CONFIG.HOSPITAL_NAME, CONFIG.STAFF_NAME).then((b) => {
@@ -1993,6 +1998,253 @@ async function printButton(r, btn) {
     btn.disabled = false;
     btn.innerHTML = label;
   }
+}
+
+// ===================== เครื่องพิมพ์ใบเบิก (#/print): สแกนตั๋ว QR แล้วพิมพ์ใบเบิกทันที =====================
+// เปิดค้างบนคอมในห้องพัสดุที่ต่อปริ้นเตอร์ USB และตัวรับสัญญาณของเครื่องสแกนไร้สาย (เครื่องสแกนทำงานเหมือนคีย์บอร์ด)
+// อ่านการสแกนจากปุ่มที่กด (BorrowCore.scanChar) จึงได้ข้อความถูกแม้ Windows ตั้งแป้นพิมพ์ภาษาไทย
+const printer = { started: false, buf: '', lastKey: 0, recent: {}, fails: 0, busy: false, wake: null, hold: 0, blurBeep: 0 };
+const PRINT_AUTO_KEY = 'print-auto';
+function leavePrinter() {
+  printer.started = false;
+  printer.wake?.release?.().catch(() => {});
+  printer.wake = null;
+  document.body.classList.remove('station-mode');
+}
+function stationTone(kind) {
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  try {
+    const t = audioCtx.currentTime;
+    const notes = kind === 'ok' ? [[660, 0], [990, 0.14]] : kind === 'warn' ? [[440, 0], [440, 0.3]] : [[220, 0], [196, 0.22]];
+    notes.forEach(([f, at]) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = kind === 'ok' ? 'sine' : 'square';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + at);
+      g.gain.exponentialRampToValueAtTime(kind === 'ok' ? 0.25 : 0.08, t + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.35);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + at);
+      o.stop(t + at + 0.4);
+    });
+  } catch { /* ไม่มีเสียงก็ไม่เป็นไร */ }
+}
+// อ่านออกเสียงภาษาไทย (ถ้าเครื่องมีเสียงภาษาไทย) เช่น "ใบเบิก WD69-012 มาถึงแล้ว"
+function stationSpeak(text) {
+  try {
+    const v = speechSynthesis.getVoices().find((x) => /^th/i.test(x.lang));
+    if (!v) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = v;
+    u.lang = v.lang;
+    speechSynthesis.speak(u);
+  } catch { /* ไม่รองรับ */ }
+}
+async function stationSync() {
+  if (DEMO) { state.db = demoView(0); return; }
+  try {
+    await store.load();
+    applyPendingReceived();
+    printer.fails = 0;
+  } catch (e) {
+    printer.fails++;
+    if (/PIN/.test(e.message)) { clearLogin(); renderMode(); }
+  }
+}
+// ป้ายสถานะใหญ่กลางจอ: kind = idle / ok / dup / err
+function stationShow(kind, html) {
+  const box = $('#ps-status');
+  if (!box) return;
+  clearTimeout(printer.hold);
+  box.className = 'ps-status ' + kind;
+  box.innerHTML = html;
+  if (kind !== 'idle') printer.hold = setTimeout(() => stationShow('idle', stationIdle()), kind === 'ok' ? 15e3 : 10e3);
+}
+const stationIdle = () => `<span class="ps-ic">${ICON.doc}</span><b>พร้อมรับการสแกน</b><span>ผู้เบิกยื่นตั๋ว QR ให้เครื่องสแกนที่เคาน์เตอร์ ใบเบิกจะพิมพ์ทันที</span>`;
+async function handleScan(raw, { manual = false } = {}) {
+  const key = String(raw || '').replace(/\s+/g, '').toLowerCase();
+  if (!key) return;
+  if (printer.recent[key] && Date.now() - printer.recent[key] < 60e3) {
+    stationShow('dup', `<b>สแกนซ้ำ</b><span>ใบนี้เพิ่งพิมพ์ไปแล้ว ไม่พิมพ์ซ้ำ (กด "พิมพ์ใหม่" ในรายการด้านล่างถ้าต้องการ)</span>`);
+    return;
+  }
+  let t;
+  try {
+    t = BorrowCore.findTicket(state.db, key, { manual });
+  } catch (e) {
+    if (!/ไม่พบใบเบิก/.test(e.message)) { stationTone('err'); stationShow('err', `<b>${esc(e.message)}</b><span>ให้ผู้เบิกเปิดตั๋วจากหน้า "ใบเบิกของฉัน" แล้วสแกนใหม่ หรือพิมพ์เลขที่ใบเบิกในช่องด้านล่าง</span>`); return; }
+    // ใบที่เพิ่งส่งอาจยังไม่อยู่ในข้อมูลที่โหลดไว้ ดึงจากชีตใหม่แล้วหาอีกครั้ง
+    stationShow('idle', '<span class="spinner"></span><b>กำลังหาใบเบิก…</b>');
+    await stationSync();
+    try { t = BorrowCore.findTicket(state.db, key, { manual }); } catch (e2) {
+      stationTone('err');
+      stationShow('err', `<b>${esc(e2.message)}</b><span>${printer.fails ? 'เชื่อมต่อ Google Sheet ไม่ได้ ตรวจอินเทอร์เน็ต' : 'ตรวจเลขที่ใบเบิกอีกครั้ง'}</span>`);
+      return;
+    }
+  }
+  const r = t.request;
+  if (r.received_at) {
+    stationTone('err');
+    stationShow('err', `<b>ใบเบิก ${esc(r.request_no)} รับของไปแล้ว</b><span>เมื่อ ${esc(fmtDateTime(r.received_at))} ไม่พิมพ์ซ้ำ</span>`);
+    return;
+  }
+  printer.recent[key] = Date.now();
+  stationTone('ok');
+  stationSpeak(`ใบเบิก ${r.request_no.replace('-', ' ')} มาถึงแล้ว`);
+  stationShow('ok', `<span class="ps-no">${esc(r.request_no)}</span><b>${esc(r.department)} · มาถึงแล้ว</b>
+    <span>${esc(r.borrower_name)} · ${fmtNum(BorrowCore.lines(state.db, r.id).length)} รายการ · กำลังพิมพ์ใบเบิก</span>
+    ${t.merged_from_no ? `<span class="ps-merged">ตั๋ว ${esc(t.merged_from_no)} ถูกรวมอยู่ในใบนี้</span>` : ''}`);
+  const view = requestView(r);
+  store.act('markArrived', { id: r.id }, { quiet: true }).then(drawStationList).catch((e) => {
+    toast(/ไม่รู้จักคำสั่ง/.test(e.message) ? 'บันทึกเวลาที่มาถึงไม่ได้: Apps Script ยังเป็นเวอร์ชันเก่า (วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version)' : 'บันทึกเวลาที่มาถึงไม่สำเร็จ: ' + e.message, true);
+  });
+  try { await printSlip(view); } catch (e) { stationTone('err'); stationShow('err', `<b>พิมพ์ไม่สำเร็จ</b><span>${esc(e.message)}</span>`); }
+}
+// โหมดพิมพ์ทุกใบอัตโนมัติ (ตั้งต้นปิด): ใบใหม่ของวันนี้ที่ยังไม่พิมพ์ พิมพ์ทีละใบ
+async function stationAutoPrint() {
+  if (lsGet(PRINT_AUTO_KEY) !== '1' || printer.busy || !isAdmin()) return;
+  printer.busy = true;
+  try {
+    for (const r of BorrowCore.printQueue(state.db, today())) {
+      if (currentRoute() !== 'print' || lsGet(PRINT_AUTO_KEY) !== '1') break;
+      await printSlip(requestView(r));
+      await store.act('markPrinted', { ids: [r.id] }, { quiet: true });
+      drawStationList();
+      await sleep(3000);
+    }
+  } catch (e) {
+    toast('พิมพ์อัตโนมัติไม่สำเร็จ: ' + e.message, true);
+  } finally {
+    printer.busy = false;
+  }
+}
+function drawStationList() {
+  const el = $('#ps-list');
+  if (!el) return;
+  const d = today();
+  const rows = state.db.requests.filter((r) => (r.arrived_at || '').startsWith(d) || (r.printed_at || '').startsWith(d))
+    .sort((a, b) => (b.arrived_at || b.printed_at).localeCompare(a.arrived_at || a.printed_at));
+  el.innerHTML = rows.map((r) => `<li class="ps-row">
+      <span class="ps-time">${esc((r.arrived_at || r.printed_at).slice(11, 16))}</span>
+      <span class="ps-who"><b>${esc(r.request_no)}</b> ${esc(r.department)}<span class="muted small"> · ${esc(r.borrower_name)}</span></span>
+      <span class="pill ${r.received_at ? 'in' : r.arrived_at ? 'low' : ''}">${r.received_at ? 'รับของแล้ว' : r.arrived_at ? 'สแกนตั๋ว' : 'พิมพ์อัตโนมัติ'}</span>
+      <button type="button" class="btn sm" data-reprint="${r.id}">พิมพ์ใหม่</button></li>`).join('') ||
+    '<li class="empty">วันนี้ยังไม่มีใครสแกนตั๋ว</li>';
+}
+// จอเตือน: ยังไม่ได้เข้าระบบ / เชื่อมต่อไม่ได้ / ยังไม่กดเริ่ม / หน้าต่างนี้ไม่ได้อยู่ด้านหน้า (การสแกนจะไปลงโปรแกรมอื่น)
+function stationBlock() {
+  const el = $('#ps-block');
+  if (!el) return;
+  let html = '';
+  if (!isAdmin()) html = `<b>เข้าสู่ระบบเจ้าหน้าที่ก่อน</b><span>เครื่องนี้ยังไม่ได้เข้าสู่ระบบ จึงยังรับการสแกนไม่ได้</span><button type="button" class="btn primary lg" data-ps-login>เข้าสู่ระบบ</button>`;
+  else if (printer.fails >= 3) html = `<b>หยุดรับการสแกน: เชื่อมต่อ Google Sheet ไม่ได้</b><span>ตรวจสาย LAN / อินเทอร์เน็ตของคอมเครื่องนี้ ระบบลองเชื่อมต่อใหม่ทุก 1 นาที</span>`;
+  else if (!printer.started) html = `<b>คลิกที่นี่เพื่อเริ่มรับการสแกน</b><span>เปิดเสียงแจ้งเตือน และให้หน้าต่างนี้อยู่ด้านหน้า</span>`;
+  else if (!document.hasFocus()) html = `<b>คลิกที่หน้าจอนี้ก่อน</b><span>หน้าต่างนี้ไม่ได้อยู่ด้านหน้า การสแกนจะไปลงโปรแกรมอื่นแทน</span>`;
+  el.hidden = !html;
+  el.classList.toggle('warn', !!html && printer.started);
+  el.innerHTML = html;
+}
+addEventListener('keydown', (e) => {
+  if (currentRoute() !== 'print' || !printer.started || !isAdmin()) return;
+  if (e.target.closest?.('input, textarea, select')) return;
+  const now = performance.now();
+  if (now - printer.lastKey > 250) printer.buf = '';
+  printer.lastKey = now;
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+    if (!printer.buf) return;
+    e.preventDefault();
+    const code = printer.buf;
+    printer.buf = '';
+    handleScan(code);
+    return;
+  }
+  const ch = BorrowCore.scanChar(e.code, e.shiftKey);
+  if (ch) { printer.buf += ch; e.preventDefault(); }
+}, true);
+['blur', 'focus'].forEach((ev) => addEventListener(ev, () => { if (currentRoute() === 'print') stationBlock(); }));
+
+function renderPrintStation(page) {
+  document.body.classList.add('station-mode');
+  const url = location.origin + location.pathname + '#/print';
+  page.insertAdjacentHTML('beforeend', `
+    <div class="page-head"><h1>เครื่องพิมพ์ใบเบิก</h1><p class="lead">เปิดหน้านี้ค้างไว้บนคอมที่ต่อปริ้นเตอร์ · ผู้เบิกสแกนตั๋ว QR ที่เคาน์เตอร์ ใบเบิกพิมพ์ทันที</p></div>
+    <div class="ps-block" id="ps-block" role="alert" hidden></div>
+    <section class="ps-status idle" id="ps-status" aria-live="assertive">${stationIdle()}</section>
+    <div class="ps-tools">
+      <form class="ps-manual" id="ps-manual" autocomplete="off">
+        <label for="ps-no">สแกนไม่ติด / ใบเก่าไม่มีตั๋ว: พิมพ์เลขที่ใบเบิก</label>
+        <div><input id="ps-no" placeholder="WD69-012" autocapitalize="characters"><button class="btn primary">พิมพ์ใบเบิก</button></div>
+      </form>
+      <div class="ps-opts">
+        <label class="check"><input type="checkbox" id="ps-auto"> พิมพ์ใบใหม่ทุกใบอัตโนมัติ (ไม่ต้องรอสแกน)</label>
+        <button type="button" class="btn sm" id="ps-test">พิมพ์ทดสอบ (ใบล่าสุด)</button>
+        <span class="muted small" id="ps-sync"></span>
+      </div>
+    </div>
+    <section class="card"><div class="card-head"><h3>วันนี้</h3></div><ul class="rows ps-list" id="ps-list"></ul></section>
+    <details class="card ps-setup">
+      <summary>วิธีตั้งเครื่องพิมพ์ใบเบิก (ทำครั้งเดียว)</summary>
+      <ol>
+        <li><b>ปริ้นเตอร์:</b> Windows → การตั้งค่า → Bluetooth และอุปกรณ์ → เครื่องพิมพ์และสแกนเนอร์ → ปิด "ให้ Windows จัดการเครื่องพิมพ์เริ่มต้นของฉัน" → เลือกปริ้นเตอร์ USB → ตั้งเป็นค่าเริ่มต้น · กระดาษ A4</li>
+        <li><b>ทางลัด:</b> คลิกขวาที่หน้าจอ → ใหม่ → ทางลัด → วางบรรทัดนี้ (พิมพ์ทันทีโดยไม่มีหน้าต่างให้กด)
+          <code class="ps-code">"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing --user-data-dir=C:\\print-station --app=${esc(url)}</code></li>
+        <li><b>เปิดเองตอนเปิดคอม:</b> กด Windows + R พิมพ์ <code>shell:startup</code> แล้วคัดลอกทางลัดไปวางในโฟลเดอร์นั้น</li>
+        <li><b>บัญชี:</b> แนะนำสร้างบัญชีเจ้าหน้าที่ชื่อ <code>printer</code> ไว้ใช้กับเครื่องนี้ (ตั้งค่า → บัญชีเจ้าหน้าที่)</li>
+        <li><b>เครื่องสแกน:</b> แบบ 2D อ่านจอมือถือได้ · ไร้สาย 2.4 GHz เสียบตัวรับสัญญาณ USB ที่คอมเครื่องนี้ · ตั้งให้ส่ง Enter ท้ายการสแกน (ค่าตั้งต้นของเครื่องส่วนใหญ่) · ลองสแกนจากเคาน์เตอร์ตอนปิดประตูห้องก่อนใช้จริง</li>
+        <li><b>ทดสอบ:</b> กด "พิมพ์ทดสอบ" ต้องได้กระดาษโดยไม่มีหน้าต่างให้กด แล้วลองสแกนตั๋วจริงจากมือถือ</li>
+      </ol>
+    </details>`);
+  const auto = $('#ps-auto');
+  auto.checked = lsGet(PRINT_AUTO_KEY) === '1';
+  auto.addEventListener('change', () => { lsSet(PRINT_AUTO_KEY, auto.checked ? '1' : ''); if (auto.checked) stationAutoPrint(); });
+  $('#ps-block').addEventListener('click', safe(async (e) => {
+    if (e.target.closest('[data-ps-login]')) { $('#btn-admin').click(); return; }
+    primeSound();
+    printer.started = true;
+    stationTone('ok');
+    if (!printer.wake && navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => { printer.wake = w; }).catch(() => {});
+    window.focus();
+    stationBlock();
+  }));
+  $('#ps-manual').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = $('#ps-no').value;
+    $('#ps-no').value = '';
+    $('#ps-no').blur();
+    handleScan(v, { manual: true });
+  });
+  $('#ps-test').addEventListener('click', safe(async () => {
+    const last = [...state.db.requests].sort((a, b) => b.id - a.id)[0];
+    if (!last) { toast('ยังไม่มีใบเบิกให้พิมพ์ทดสอบ', true); return; }
+    await printSlip(requestView(last));
+  }));
+  $('#ps-list').addEventListener('click', safe(async (e) => {
+    const b = e.target.closest('[data-reprint]');
+    if (!b) return;
+    const r = state.db.requests.find((x) => x.id === Number(b.dataset.reprint));
+    if (r) await printSlip(requestView(r));
+    b.blur();
+  }));
+  drawStationList();
+  stationBlock();
+  if (!isAdmin()) return;
+  const tick = async () => {
+    await stationSync();
+    if (currentRoute() !== 'print') return;
+    drawStationList();
+    stationBlock();
+    $('#ps-sync').textContent = printer.fails ? `เชื่อมต่อไม่สำเร็จ ${printer.fails} ครั้ง` : 'อัปเดต ' + new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+    await stationAutoPrint();
+  };
+  tick();
+  pageTimer = setInterval(tick, 60e3);
+  // หน้าต่างไม่ได้อยู่ด้านหน้า: เตือนด้วยเสียงทุก 30 วินาทีจนกว่าจะคลิกกลับมา
+  printer.blurBeep = printer.blurBeep || setInterval(() => {
+    if (currentRoute() !== 'print' || !printer.started) return;
+    stationBlock();
+    if (!document.hasFocus()) stationTone('warn');
+  }, 30e3);
 }
 
 async function downloadPdf(r, btn) {
@@ -5284,7 +5536,7 @@ function alertSignal() {
 $('#btn-help').addEventListener('click', showTour);
 // เปิดเองทุกครั้งที่เข้าเว็บ (ไม่แสดงซ้อนหน้าต่างอื่น · ข้ามเมื่อเป็นการทดสอบอัตโนมัติ)
 function autoTour() {
-  if (navigator.webdriver || currentRoute() === 'board') return;
+  if (navigator.webdriver || currentRoute() === 'board' || currentRoute() === 'print') return;
   if (modalOpen() || $('.hud')) { setTimeout(autoTour, 1500); return; }
   showTour();
   buzzWhenTouched($('dialog.tour'));

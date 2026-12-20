@@ -2288,3 +2288,39 @@ dialog.ticket .btn { min-width: 160px; }
 .ticket-btn { display: grid; gap: 2px; width: 100%; margin: 4px 0 10px; background: #1d1d1f; color: #fff; }
 .ticket-btn span { font-size: 13px; font-weight: 400; opacity: .8; }
 @media (prefers-color-scheme: dark) { .ticket-btn { background: #fff; color: #1d1d1f; } }
+
+/* ===================== เครื่องพิมพ์ใบเบิก (#/print) ===================== */
+.ps-status { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 34px 24px; border-radius: var(--r-lg); margin: 0 0 16px; background: var(--surface); box-shadow: var(--shadow); }
+.ps-status b { font-size: 28px; line-height: 1.25; }
+.ps-status > span { font-size: 17px; color: var(--text-2); }
+.ps-status .ps-ic svg { width: 44px; height: 44px; fill: var(--accent); }
+.ps-status .ps-no { font-size: 64px; font-weight: 800; letter-spacing: .02em; color: var(--text); line-height: 1.05; }
+.ps-status.ok { background: var(--green-soft); box-shadow: inset 0 0 0 3px var(--green); }
+.ps-status.ok b { color: var(--green); }
+.ps-status.err { background: var(--red-soft); box-shadow: inset 0 0 0 3px var(--red); }
+.ps-status.err b { color: var(--red); }
+.ps-status.dup { background: var(--orange-soft); }
+.ps-status.dup b { color: var(--orange); }
+.ps-merged { font-weight: 600; color: var(--orange) !important; }
+.ps-block { position: fixed; inset: 0; z-index: 900; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; cursor: pointer;
+  background: rgba(8, 12, 24, .82); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.ps-block[hidden] { display: none; }
+.ps-block.warn { background: rgba(190, 0, 18, .92); }
+.ps-block b { font-size: 34px; line-height: 1.3; }
+.ps-block span { font-size: 19px; opacity: .9; max-width: 640px; }
+.ps-tools { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.ps-manual { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.ps-manual > div { display: flex; gap: 8px; }
+.ps-manual input { width: 200px; }
+.ps-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ps-row { display: grid; grid-template-columns: 56px 1fr auto auto; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--separator); }
+.ps-time { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.ps-setup { padding: 16px 22px; margin-top: 16px; }
+.ps-setup summary { font-weight: 600; cursor: pointer; }
+.ps-setup ol { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.55; }
+.ps-code { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--fill); font-size: 13px; word-break: break-all; user-select: all; }
+/* ข้อความหลังส่งใบเบิกเมื่อมีเครื่องพิมพ์ใบเบิก */
+.station-note { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px 14px; border-radius: var(--r-md); background: var(--green-soft); margin: 4px 0 10px; font-size: 14px; }
+.station-note svg { width: 22px; height: 22px; flex: none; fill: var(--green); margin-top: 2px; }
+.station-note span { display: grid; gap: 2px; }
+.station-note b { color: var(--green); font-size: 15px; }
