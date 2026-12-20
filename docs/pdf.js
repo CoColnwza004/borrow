@@ -235,7 +235,8 @@ const PdfDoc = (() => {
     });
   }
 
-  async function render(html, { pageNumbers = false, landscape = false } = {}) {
+  // เตรียมหน้ากระดาษ: โหลดไลบรารีและฟอนต์ วาง HTML ไว้นอกจอ แล้วแบ่งเป็นหน้า A4 (paginate) ก่อนส่งให้ fn
+  async function withPages(html, fn) {
     await loadLib();
     const fonts = ['400 16px Sarabun', '600 16px Sarabun', '700 16px Sarabun'];
     if (html.includes('pdf-ledger')) fonts.push('400 16px "TH SarabunPSK"', '700 16px "TH SarabunPSK"');
@@ -247,14 +248,22 @@ const PdfDoc = (() => {
     document.body.appendChild(stage);
     try {
       fitCells(stage, '.lg-table td.r');
-      const pages = paginate(stage, stage.firstElementChild);
-      const opt = {
-        margin: 0,
-        image: { type: 'jpeg', quality: 0.96 },
-        // scrollX/scrollY = 0 ป้องกันเนื้อหาเลื่อนลงในกระดาษเมื่อหน้าเว็บถูกเลื่อนอยู่
-        html2canvas: { scale: 2, backgroundColor: '#ffffff', logging: false, scrollX: 0, scrollY: 0 },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: landscape ? 'landscape' : 'portrait' },
-      };
+      return await fn(paginate(stage, stage.firstElementChild));
+    } finally {
+      stage.remove();
+    }
+  }
+  const pageOpt = (landscape) => ({
+    margin: 0,
+    image: { type: 'jpeg', quality: 0.96 },
+    // scrollX/scrollY = 0 ป้องกันเนื้อหาเลื่อนลงในกระดาษเมื่อหน้าเว็บถูกเลื่อนอยู่
+    html2canvas: { scale: 2, backgroundColor: '#ffffff', logging: false, scrollX: 0, scrollY: 0 },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: landscape ? 'landscape' : 'portrait' },
+  });
+
+  async function render(html, { pageNumbers = false, landscape = false } = {}) {
+    return withPages(html, async (pages) => {
+      const opt = pageOpt(landscape);
       const W = landscape ? 297 : 210, H = landscape ? 210 : 297;
       const pdf = await window.html2pdf().set(opt).from(pages[0]).toPdf().get('pdf');
       for (const page of pages.slice(1)) {
@@ -272,9 +281,28 @@ const PdfDoc = (() => {
         }
       }
       return pdf.output('blob');
-    } finally {
-      stage.remove();
-    }
+    });
+  }
+
+  // ใบเบิกเป็นรูป JPEG หน้าละ 1 รูป (A4 แนวตั้ง) สำหรับสั่งพิมพ์ตรงจากหน้าเว็บ ไม่ต้องสร้างไฟล์ PDF
+  // หน้าเดียวกับ build() ทุกอย่าง · หลายหน้าใส่เลขหน้ามุมขวาล่างเหมือน PDF
+  async function pageImages(r, org, staff) {
+    return withPages(template(r, org, staff), async (pages) => {
+      const out = [];
+      for (let i = 0; i < pages.length; i++) {
+        const canvas = await window.html2pdf().set(pageOpt(false)).from(pages[i]).toCanvas().get('canvas');
+        if (pages.length > 1) {
+          const g = canvas.getContext('2d');
+          const mm = canvas.width / 210;
+          g.font = `${Math.round(3.2 * mm)}px Sarabun, sans-serif`;
+          g.fillStyle = '#787878';
+          g.textAlign = 'right';
+          g.fillText(`${i + 1} / ${pages.length}`, canvas.width - 14 * mm, canvas.height - 7 * mm);
+        }
+        out.push(canvas.toDataURL('image/jpeg', 0.92));
+      }
+      return out;
+    });
   }
 
   const build = (r, org, staff) => render(template(r, org, staff));
@@ -567,5 +595,5 @@ const PdfDoc = (() => {
   }
 
   const preload = () => { loadLib().catch(() => {}); };
-  return { build, buildReport, buildStockReport, stockFileName, buildFlowReport, flowFileName, buildLedger, ledgerFileName, save, preload, isIOS, monthName, reportFileName, bahtText, fileName: (r) => `${r.request_no}.pdf` };
+  return { build, pageImages, buildReport, buildStockReport, stockFileName, buildFlowReport, flowFileName, buildLedger, ledgerFileName, save, preload, isIOS, monthName, reportFileName, bahtText, fileName: (r) => `${r.request_no}.pdf` };
 })();

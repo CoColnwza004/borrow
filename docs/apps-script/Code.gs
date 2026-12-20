@@ -245,6 +245,12 @@ function handle_(body) {
   var isAdmin = !!who;
   // จัดการบัญชีเจ้าหน้าที่: อยู่ใน Script Properties ไม่ต้องอ่าน/เขียนชีต
   if (BorrowCore.STAFF_ACTIONS.indexOf(body.action) >= 0) return staffAction_(body, who);
+  // หน้า "ใบเบิกของฉัน" (ผู้ใช้ทั่วไป): อ่านเฉพาะแท็บใบเบิก ไม่ต้องรอคิว ตอบเฉพาะสถานะ (ไม่ส่งข้อมูลทั้งชีต)
+  if (body.action === 'myRequests') {
+    try {
+      return json_({ ok: true, result: BorrowCore.myRequests(loadDb_(['requests', 'request_items']), body.payload || {}, new Date()) });
+    } catch (err) { return json_({ ok: false, error: err.message }); }
+  }
   if (body.action === 'load' && !isAdmin) {
     var c = cache_();
     var hit = c && c.get(PUBLIC_CACHE_KEY);
@@ -264,7 +270,9 @@ function handle_(body) {
     var result = null;
     if (!readOnly) {
       t = Date.now();
-      result = BorrowCore.run(db, body.action, body.payload, { isAdmin: isAdmin, user: who ? who.name : '' });
+      // token = รหัสลับของใบเบิกใหม่ (ตั๋ว QR / หน้าใบเบิกของฉัน) 12 ตัวแรกของ UUID
+      var token = Utilities.getUuid().replace(/-/g, '').toLowerCase().slice(0, 12);
+      result = BorrowCore.run(db, body.action, body.payload, { isAdmin: isAdmin, user: who ? who.name : '', token: token });
       ms.run = Date.now() - t;
       t = Date.now();
       saveDb_(db);

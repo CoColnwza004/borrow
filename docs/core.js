@@ -6,6 +6,8 @@
 var BorrowCore = (function () {
   // ระบบเบิกอย่างเดียว (ของออกจากคลังถาวร ไม่ต้องคืน) ใบเบิกทุกใบมีสถานะ "เบิกแล้ว"
   var STATUS = { issued: 'เบิกแล้ว' };
+  // ขั้นของใบเบิกที่ผู้เบิกเห็นในหน้า "ใบเบิกของฉัน" (ดู requestStage)
+  var STAGE = { sent: 'ส่งแล้ว', printed: 'ห้องพัสดุได้รับใบแล้ว', preparing: 'กำลังจัด', ready: 'พร้อมรับ', arrived: 'มาถึงห้องพัสดุแล้ว', received: 'รับของแล้ว' };
   var MOVE = { receive: 'รับเข้า', withdraw: 'เบิกจ่าย', adjust: 'ปรับปรุงยอด', lost: 'ชำรุด/สูญหาย', cancel: 'คืนจากใบเบิก (ลบ/แก้ไข)' };
 
   // คอลัมน์ที่ระบบอ่าน/เขียน · ชีตเวอร์ชันก่อนที่มีคอลัมน์ของระบบยืม (total_qty, kind, due_date ฯลฯ) อ่านได้ ระบบข้ามคอลัมน์นั้นไป
@@ -20,7 +22,10 @@ var BorrowCore = (function () {
     // merged_from = เลขที่ใบเบิกเดิมที่ถูกรวมเข้าใบนี้ (คั่นด้วย , ) เลขเหล่านี้ว่างแล้ว ใบเบิกใหม่ได้เลขนี้ก่อนเลขถัดไป
     // head_position = ตำแหน่งของหัวหน้าแผนก ณ วันที่เบิก (เปลี่ยนตำแหน่งในหน้าตั้งค่าภายหลัง ใบเดิมไม่เปลี่ยน)
     // received_by = เจ้าหน้าที่ที่ติ๊กรับของ/เซ็นแล้ว · edited_by = เจ้าหน้าที่ที่แก้ไขล่าสุด · recorded_by = เจ้าหน้าที่ที่บันทึกใบนี้ให้ (เช่น ลงใบเบิกย้อนหลัง · ว่าง = ผู้เบิกส่งเอง)
-    requests: ['id', 'request_no', 'borrower_name', 'phone', 'department', 'purpose', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'merged_from', 'head_position', 'received_by', 'edited_by', 'recorded_by'],
+    // token = รหัสลับของใบ (ตั๋ว QR และหน้า "ใบเบิกของฉัน" ใช้ยืนยันว่าเป็นเจ้าของใบ) · ใบที่ส่งก่อนมีระบบนี้ = ว่าง
+    // prep = ขั้นการจัดของ ('' / preparing = กำลังจัด / ready = พร้อมรับ) · prep_at, prep_by = เปลี่ยนขั้นล่าสุดเมื่อไร โดยใคร
+    // printed_at = เครื่องพิมพ์ในห้องพัสดุพิมพ์ใบนี้แล้วเมื่อ · arrived_at = ผู้เบิกสแกนตั๋วที่เคาน์เตอร์ (มาถึงห้องพัสดุ) ครั้งแรกเมื่อ
+    requests: ['id', 'request_no', 'borrower_name', 'phone', 'department', 'purpose', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'merged_from', 'head_position', 'received_by', 'edited_by', 'recorded_by', 'token', 'prep', 'prep_at', 'prep_by', 'printed_at', 'arrived_at'],
     // price = ราคาต่อหน่วย ณ วันที่เบิก (ราคาพัสดุเปลี่ยนภายหลัง ใบเบิกเดิมไม่เปลี่ยน)
     // short_qty = จำนวนที่เบิกเกินยอดคงเหลือ (ส่วนที่ทำให้ยอดติดลบ = จ่ายไปก่อน รอรับเข้า) เก็บไว้เป็นข้อมูล · มูลค่ายังคิดเต็มจำนวนที่เบิก
     request_items: ['request_id', 'item_id', 'qty', 'price', 'short_qty'],
@@ -416,7 +421,7 @@ var BorrowCore = (function () {
   }
 
   var MASTERS = { departments: 1, categories: 1, suppliers: 1, units: 1, locations: 1 };
-  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'deleteSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'finalizeDelivery', 'deleteItem', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment'];
+  var ADMIN_ACTIONS = ['checkPin', 'saveItem', 'stock', 'addMaster', 'removeMaster', 'deleteRequest', 'saveSupplier', 'deleteSupplier', 'setStock', 'editRequest', 'addBudget', 'setBudgets', 'removeBudget', 'receiveBatch', 'editReceipt', 'finalizeDelivery', 'deleteItem', 'setPacks', 'convertToPieces', 'markReceived', 'mergeRequests', 'saveDepartment', 'setStage', 'markPrinted', 'markArrived'];
 
   // ข้อมูลล็อตที่รับเข้า (ไม่บังคับ): บริษัท วันหมดอายุ เลขใบส่งของ
   function lot(p) {
@@ -447,6 +452,16 @@ var BorrowCore = (function () {
     return thaiName(p.head_name, 'ชื่อหัวหน้าแผนก');
   }
   function splitNos(v) { return str(v).split(/[,\s]+/).filter(Boolean); }
+  // ใบเบิกตาม { ids } หรือ { id } (คำสั่งของเจ้าหน้าที่ที่ทำได้หลายใบพร้อมกัน)
+  function requestsOf(db, p) {
+    return (p.ids || [p.id]).map(Number).map(function (id) { return byId(db.requests, id) || fail('ไม่พบใบเบิกนี้ (อาจถูกลบไปแล้ว)'); });
+  }
+  // รหัสลับของใบเบิก: a–z 0–9 ยาว 12 ตัว (สั้นเพื่อให้ตั๋ว QR จุดใหญ่ สแกนง่าย) · Apps Script ส่ง ctx.token จาก Utilities.getUuid มาให้
+  function randomToken() {
+    var abc = 'abcdefghijklmnopqrstuvwxyz0123456789', out = '';
+    for (var i = 0; i < 12; i++) out += abc.charAt(Math.floor(Math.random() * abc.length));
+    return out;
+  }
   // เลขที่ใบเบิกถัดไป เช่น WD69-001 = WD + ปี พ.ศ. 2 หลัก + ลำดับในปีนั้น (เกิน 999 เป็น 4 หลักอัตโนมัติ)
   // 1) ใช้เลขที่ว่างจากการรวมใบเบิกก่อน (เลขน้อยสุดก่อน) 2) หมดแล้วจึงรันเลขถัดจากเลขสูงสุด
   // เลขของใบที่ถูกลบยังอยู่ในประวัติสต็อก จึงไม่ถูกนำกลับมาใช้ (เลขบน PDF ที่ออกไปแล้วไม่ชนกัน)
@@ -498,6 +513,7 @@ var BorrowCore = (function () {
         id: nextId(db.requests), request_no: nextRequestNo(db, day ? new Date(day + 'T12:00:00') : ctx.now), borrower_name: name, phone: str(p.phone),
         department: dept, purpose: str(p.purpose), status: 'issued', created_at: at, note: str(p.note), edited_at: '', received_at: '',
         head_name: head, merged_from: '', head_position: position, received_by: '', edited_by: '', recorded_by: ctx.isAdmin ? str(ctx.user) : '',
+        token: str(ctx.token) || randomToken(), prep: '', prep_at: '', prep_by: '', printed_at: '', arrived_at: '',
       };
       db.requests.push(r);
       Object.keys(merged).forEach(function (id) {
@@ -566,10 +582,35 @@ var BorrowCore = (function () {
       return item.id;
     },
 
+    // เจ้าหน้าที่เปลี่ยนขั้นการจัดของ: preparing = กำลังจัด · ready = พร้อมรับ · '' = ยกเลิก (กลับเป็นยังไม่จัด)
+    setStage: function (db, p, ctx) {
+      var stage = str(p.stage);
+      if (['', 'preparing', 'ready'].indexOf(stage) < 0) fail('สถานะไม่ถูกต้อง');
+      var rs = requestsOf(db, p);
+      rs.forEach(function (r) { r.prep = stage; r.prep_at = stage ? stamp(ctx.now) : ''; r.prep_by = stage ? str(ctx.user) : ''; });
+      return rs.length;
+    },
+
+    // เครื่องพิมพ์ในห้องพัสดุพิมพ์ใบเบิกแล้ว · printed = false = ล้าง (ให้กลับเข้าคิวพิมพ์)
+    markPrinted: function (db, p, ctx) {
+      var rs = requestsOf(db, p);
+      rs.forEach(function (r) { if (p.printed === false) r.printed_at = ''; else if (!r.printed_at) r.printed_at = stamp(ctx.now); });
+      return rs.length;
+    },
+
+    // ผู้เบิกสแกนตั๋วที่เคาน์เตอร์ (เครื่องพิมพ์ใบเบิกในห้องพัสดุ): จำเวลาที่มาถึงครั้งแรก และนับว่าพิมพ์ใบแล้ว
+    markArrived: function (db, p, ctx) {
+      var r = byId(db.requests, p.id) || fail('ไม่พบใบเบิกนี้ (อาจถูกลบไปแล้ว)');
+      if (r.received_at) fail('ใบเบิก ' + r.request_no + ' รับของไปแล้วเมื่อ ' + thaiStamp(r.received_at));
+      var at = stamp(ctx.now);
+      if (!r.arrived_at) r.arrived_at = at;
+      if (!r.printed_at) r.printed_at = at;
+      return r.id;
+    },
+
     // เจ้าหน้าที่ติ๊ก/ยกเลิกเครื่องหมาย "รับของ/เซ็นเอกสารแล้ว" ของใบเบิก · ids = หลายใบพร้อมกันได้
     markReceived: function (db, p, ctx) {
-      var ids = (p.ids || [p.id]).map(Number);
-      var rs = ids.map(function (id) { return byId(db.requests, id) || fail('ไม่พบใบเบิกนี้ (อาจถูกลบไปแล้ว)'); });
+      var rs = requestsOf(db, p);
       var at = p.received === false ? '' : stamp(ctx.now);
       rs.forEach(function (r) {
         if (!at) { r.received_at = ''; r.received_by = ''; } else if (!r.received_at) { r.received_at = at; r.received_by = str(ctx.user); }
@@ -1130,7 +1171,7 @@ var BorrowCore = (function () {
   function run(db, action, payload, ctx) {
     if (!actions[action]) fail('ไม่รู้จักคำสั่ง ' + action);
     if (ADMIN_ACTIONS.indexOf(action) >= 0 && !ctx.isAdmin) fail('รหัส PIN เจ้าหน้าที่ไม่ถูกต้อง');
-    return actions[action](db, payload || {}, { now: ctx.now || new Date(), user: str(ctx.user), isAdmin: !!ctx.isAdmin });
+    return actions[action](db, payload || {}, { now: ctx.now || new Date(), user: str(ctx.user), isAdmin: !!ctx.isAdmin, token: str(ctx.token) });
   }
 
   // ---------- ตารางสำหรับเขียนลง Google Sheets ----------
@@ -1213,10 +1254,133 @@ var BorrowCore = (function () {
     return m ? Number(m[3]) + '/' + Number(m[2]) + '/' + (Number(m[1]) + 543) + (m[4] ? ' ' + m[4] : '') : '';
   }
 
+  // ขั้นของใบเบิกที่ผู้เบิกเห็น (ขั้นหลังสุดที่เกิดขึ้นแล้ว): รับของแล้ว → มาถึงห้องพัสดุ → พร้อมรับ → กำลังจัด → ห้องพัสดุได้รับใบ (พิมพ์แล้ว) → ส่งแล้ว
+  function requestStage(r) {
+    if (r.received_at) return { stage: 'received', at: r.received_at };
+    if (r.arrived_at) return { stage: 'arrived', at: r.arrived_at };
+    if (r.prep === 'ready' || r.prep === 'preparing') return { stage: r.prep, at: r.prep_at || r.created_at };
+    if (r.printed_at) return { stage: 'printed', at: r.printed_at };
+    return { stage: 'sent', at: r.created_at };
+  }
+
+  // เลขที่ใบเบิกแบบไม่สนตัวพิมพ์เล็ก/ใหญ่และช่องว่าง (wd69-012 = WD69-012)
+  function reqNo(v) { return str(v).replace(/\s+/g, '').toUpperCase(); }
+  function lastName(full) { var w = str(full).split(/\s+/); return w[w.length - 1]; }
+
+  // หน้า "ใบเบิกของฉัน" (ผู้ใช้ทั่วไป ไม่มี PIN): ตอบเฉพาะสถานะ ไม่ส่งชื่อผู้เบิก
+  // payload.keys = [{ request_no, token }] (ใบที่เครื่องนี้จำไว้ สูงสุด 20 ใบ) · payload.lookup = { request_no, last_name } (เปลี่ยนเครื่อง)
+  // ค้นด้วยนามสกุลถูก = ส่ง token กลับไปด้วย ให้เครื่องใหม่จำใบนี้และแสดงตั๋วได้ · เฉพาะใบใน 30 วันล่าสุด
+  // ใบที่ถูกรวม: เลขที่ของมันอาจถูกนำกลับมาใช้กับใบใหม่ จึงเทียบ token/นามสกุลก่อน ไม่ตรงค่อยดูว่าเลขนี้ถูกรวมเข้าใบไหน
+  function myRequests(db, payload, now) {
+    payload = payload || {};
+    var since = ymd(new Date(now.getTime() - 30 * 86400000));
+    var count = {};
+    db.request_items.forEach(function (l) { count[l.request_id] = (count[l.request_id] || 0) + 1; });
+    var row = function (r, withToken) {
+      var s = requestStage(r);
+      var o = { request_no: r.request_no, created_at: r.created_at, department: r.department, item_count: count[r.id] || 0,
+        stage: s.stage, stage_label: STAGE[s.stage], stage_at: s.at, merged_into: '' };
+      if (withToken) o.token = r.token;
+      return o;
+    };
+    var other = function (no) {
+      var main = find(db.requests, function (r) { return splitNos(r.merged_from).map(reqNo).indexOf(no) >= 0; });
+      return main && main.created_at.slice(0, 10) >= since ? { request_no: no, stage: 'merged', merged_into: main.request_no } : { request_no: no, stage: 'missing' };
+    };
+    var answer = function (no, ok, withToken) {
+      var r = find(db.requests, function (x) { return x.request_no.toUpperCase() === no && ok(x); });
+      return r && r.created_at.slice(0, 10) >= since ? row(r, withToken) : other(no);
+    };
+    if (payload.lookup) {
+      var no = reqNo(payload.lookup.request_no);
+      var last = str(payload.lookup.last_name).replace(/\s+/g, ' ');
+      return [answer(no, function (x) { return last !== '' && lastName(x.borrower_name) === last; }, true)];
+    }
+    return (payload.keys || []).slice(0, 20).map(function (k) {
+      var token = str(k.token).toLowerCase();
+      return answer(reqNo(k.request_no), function (x) { return token !== '' && str(x.token).toLowerCase() === token; }, false);
+    });
+  }
+
+  // ---------- ตั๋ว QR และเครื่องพิมพ์ใบเบิก ----------
+  // อ่านข้อความจากตั๋ว: ลิงก์ e-Ticket (…#/tickets?doc=WD69-012&t=รหัสลับ) · ลิงก์ e-Ticket รุ่นแรกที่ไม่มีรหัสลับ (link = true)
+  // · เลขที่.รหัสลับ (WD69-012.k7f3q9xa2m4p) · เลขที่ล้วน
+  function parseTicket(code) {
+    var s = str(code).replace(/\s+/g, '');
+    var m = /[?&]doc=([^&#]+)/i.exec(s);
+    if (m) {
+      var no = m[1];
+      try { no = decodeURIComponent(no); } catch (e) { /* ใช้ตามที่อ่านได้ */ }
+      var t = /[?&]t=([^&#]+)/i.exec(s);
+      return { no: reqNo(no), token: t ? t[1].toLowerCase() : '', link: true };
+    }
+    var parts = s.split('.');
+    return { no: reqNo(parts[0]), token: (parts[1] || '').toLowerCase(), link: false };
+  }
+  // ข้อความในตั๋ว QR = เลขที่ใบเบิก.รหัสลับ (เช่น WD69-012.k7f3q9xa2m4p) ไม่มีข้อมูลใบเบิก ข้อมูลดึงจากระบบตอนสแกนเสมอ
+  function ticketCode(r) { return r.token ? r.request_no + '.' + r.token : ''; }
+  // หาใบเบิกจากตั๋วที่สแกน · opts.manual = เจ้าหน้าที่พิมพ์เลขที่เอง (ไม่ต้องมีรหัสลับ)
+  // ตั๋วที่มีรหัสลับต้องตรงกับใบเบิก · ลิงก์ e-Ticket รุ่นแรก (ยังไม่มีรหัสลับ ผู้เบิกบันทึกรูปไว้แล้ว) หาด้วยเลขที่
+  // ตั๋วของใบที่ถูกรวม = ใบหลักที่รวมเข้าไป (ใบที่ถูกรวมหายจากชีตแล้ว จึงตรวจรหัสลับไม่ได้ ได้แค่พิมพ์ใบหลักที่มีอยู่จริง)
+  function findTicket(db, code, opts) {
+    opts = opts || {};
+    var t = parseTicket(code);
+    var no = t.no, token = t.token;
+    var byNo = opts.manual || (t.link && !token);
+    if (!no || (!token && !byNo)) fail('ตั๋วไม่ถูกต้อง');
+    var same = db.requests.filter(function (r) { return r.request_no.toUpperCase() === no; });
+    var r = find(same, function (x) { return byNo || (x.token && x.token.toLowerCase() === token); });
+    if (r) return { request: r, merged_from_no: '' };
+    var main = find(db.requests, function (x) { return splitNos(x.merged_from).map(reqNo).indexOf(no) >= 0; });
+    if (main) return { request: main, merged_from_no: no };
+    return same.length ? fail('ตั๋วไม่ถูกต้อง') : fail('ไม่พบใบเบิก ' + no);
+  }
+  // เครื่องสแกนทำงานเหมือนคีย์บอร์ด: อ่านจากปุ่มที่กด (KeyboardEvent.code) ไม่ใช่ตัวอักษร
+  // Windows ตั้งแป้นภาษาไทยไว้ก็ยังได้ WD69-012 ถูกต้อง (ตัวอักษรเป็นพิมพ์เล็กเสมอ เทียบแบบไม่สนตัวพิมพ์)
+  function scanChar(code, shift) {
+    var m = /^Key([A-Z])$/.exec(code);
+    if (m) return m[1].toLowerCase();
+    m = /^(?:Digit|Numpad)(\d)$/.exec(code);
+    if (m && code.charAt(0) === 'D' && shift) return { 3: '#', 5: '%', 7: '&' }[m[1]] || '';
+    if (m) return m[1];
+    if (code === 'Minus' || code === 'NumpadSubtract') return shift ? '' : '-';
+    if (code === 'Period' || code === 'NumpadDecimal') return shift ? '' : '.';
+    // อักขระในลิงก์ e-Ticket (https://…/#/tickets?doc=…&t=…) ตามตำแหน่งปุ่มบนแป้น US
+    if (code === 'Slash' || code === 'NumpadDivide') return shift ? '?' : '/';
+    if (code === 'Semicolon') return shift ? ':' : '';
+    if (code === 'Equal') return shift ? '' : '=';
+    return '';
+  }
+  // โหมดพิมพ์ทุกใบอัตโนมัติ: ใบที่ยังไม่พิมพ์ ตั้งแต่วันที่ sinceYmd (เปิดเครื่องใหม่ไม่พิมพ์ใบย้อนหลังทั้งหมด) เก่า → ใหม่
+  function printQueue(db, sinceYmd) {
+    return db.requests.filter(function (r) { return !r.printed_at && r.created_at.slice(0, 10) >= sinceYmd; })
+      .sort(function (a, b) { return a.created_at.localeCompare(b.created_at) || a.id - b.id; });
+  }
+
+  // หน้า "งานวันนี้" ของเจ้าหน้าที่: arrived = ผู้เบิกสแกนตั๋วแล้ว รอที่เคาน์เตอร์ (เรียงตามเวลาที่มาถึง)
+  // toPrep = ยังไม่จัด/กำลังจัด ของ 7 วันล่าสุด (เก่า → ใหม่) · ready = จัดเสร็จ รอผู้เบิกมารับ
+  function todayWork(db, todayYmd) {
+    var d = new Date(todayYmd + 'T12:00:00');
+    var since = ymd(new Date(d.getTime() - 7 * 86400000));
+    var out = { arrived: [], toPrep: [], ready: [] };
+    db.requests.forEach(function (r) {
+      var st = requestStage(r).stage;
+      if (st === 'arrived') out.arrived.push(r);
+      else if (st === 'ready') out.ready.push(r);
+      else if (st !== 'received' && r.created_at.slice(0, 10) >= since && r.created_at.slice(0, 10) <= todayYmd) out.toPrep.push(r);
+    });
+    var by = function (k) { return function (a, b) { return a[k].localeCompare(b[k]) || a.id - b.id; }; };
+    out.arrived.sort(by('arrived_at'));
+    out.toPrep.sort(by('created_at'));
+    out.ready.sort(by('prep_at'));
+    return out;
+  }
+
   // เช็คตั๋ว (ผู้ใช้ทั่วไป): ชื่อจริง + แผนก ต้องตรงกันทั้งคู่ · ส่งกลับเฉพาะใบที่ตรง ย้อนหลัง TICKET_DAYS วัน ไม่เกิน TICKET_MAX ใบ (ใหม่สุดก่อน)
   // ไม่ส่งเบอร์โทร / วัตถุประสงค์ / ชื่อเจ้าหน้าที่ · ชื่อจริงเทียบกับคำแรกของชื่อผู้เบิก (พิมพ์ชื่อเต็มก็ได้)
   var TICKET_DAYS = 90, TICKET_MAX = 20;
-  var TICKET_FIELDS = ['id', 'request_no', 'borrower_name', 'department', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'head_position', 'merged_from'];
+  // token = รหัสลับของตั๋ว (ใส่ใน QR) ไม่ใช่ความลับเกินกว่าข้อมูลตั๋วที่หน้านี้แสดงอยู่แล้ว
+  var TICKET_FIELDS = ['id', 'request_no', 'borrower_name', 'department', 'status', 'created_at', 'note', 'edited_at', 'received_at', 'head_name', 'head_position', 'merged_from', 'token'];
   function personKey(v) { return str(v).replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim(); }
   function findTickets(db, p, now) {
     p = p || {};
@@ -1232,7 +1396,13 @@ var BorrowCore = (function () {
     }).sort(function (a, b) { return b.id - a.id; }).slice(0, TICKET_MAX);
     return {
       days: TICKET_DAYS,
-      requests: hits.map(function (r) { var o = {}; TICKET_FIELDS.forEach(function (c) { o[c] = r[c]; }); return o; }),
+      requests: hits.map(function (r) {
+        var o = {};
+        TICKET_FIELDS.forEach(function (c) { o[c] = r[c]; });
+        var st = requestStage(r);
+        o.stage = st.stage; o.stage_label = STAGE[st.stage]; o.stage_at = st.at;
+        return o;
+      }),
       request_items: [].concat.apply([], hits.map(function (r) {
         return lines(db, r.id).map(function (l) { return { request_id: l.request_id, item_id: l.item_id, qty: l.qty, price: l.price, short_qty: l.short_qty }; });
       })),
@@ -1934,7 +2104,7 @@ var BorrowCore = (function () {
   }
 
   return { sha256: sha256, staffLogin: staffLogin, staffRun: staffRun, staffList: staffList, STAFF_ACTIONS: STAFF_ACTIONS, MASTER_USER: MASTER_USER,
-    similarItems: similarItems, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, tempDeliveryLog: tempDeliveryLog, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, findTickets: findTickets, TICKET_DAYS: TICKET_DAYS, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
+    similarItems: similarItems, STAGE: STAGE, requestStage: requestStage, myRequests: myRequests, ticketCode: ticketCode, parseTicket: parseTicket, findTicket: findTicket, scanChar: scanChar, printQueue: printQueue, todayWork: todayWork, nearReceipts: nearReceipts, lineNote: lineNote, lineQuery: lineQuery, lineRequestFlex: lineRequestFlex, lineDigestFlex: lineDigestFlex, lineDailyFlex: lineDailyFlex, lineQueryText: lineQueryText, LINE_MENU: LINE_MENU, lineRequestText: lineRequestText, lineDailyText: lineDailyText, lineRequestsDigest: lineRequestsDigest, guessPack: guessPack, budgetSummary: budgetSummary, fiscalYear: fiscalYear, fiscalRange: fiscalRange, ledgerSummary: ledgerSummary, applyReport: applyReport, supplierSummary: supplierSummary, expiryAlerts: expiryAlerts, byId: byId, lines: lines, flowSummary: flowSummary, movePrice: movePrice, OPENING: OPENING, stockSummary: stockSummary, linePrice: linePrice, lineValue: lineValue, shortOf: shortOf, receiveKind: receiveKind, itemUsage: itemUsage, RECEIVE_KIND: RECEIVE_KIND, isTempDelivery: isTempDelivery, tempDeliveries: tempDeliveries, tempDeliveryLog: tempDeliveryLog, TEMP_DN: TEMP_DN, requestValue: requestValue, nextItemCode: nextItemCode, replaceStock: replaceStock, resetForLaunch: resetForLaunch, TABLES: TABLES, STATUS: STATUS, MOVE: MOVE, publicView: publicView, findTickets: findTickets, TICKET_DAYS: TICKET_DAYS, monthlySummary: monthlySummary, sheetData: sheetData, thaiStamp: thaiStamp, run: run, seed: seed, normalize: normalize, fieldOf: fieldOf, emptyDb: emptyDb, ymd: ymd };
 })();
 
 if (typeof module !== 'undefined') module.exports = BorrowCore;
