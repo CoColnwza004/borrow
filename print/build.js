@@ -354,18 +354,29 @@ function gradToSvg() {
   });
 }
 
+// PDF ทำจากภาพของแต่ละหน้า (300 dpi): เงาฟุ้งและชั้นโปร่งแสงแบบเวกเตอร์ แอปดู PDF บน iPhone วาดเพี้ยนเป็นกล่องสีเทา
+// ภาพล้วนจึงเหมือนกันทุกโปรแกรม (ข้อความในไฟล์เลือก/คัดลอกไม่ได้)
+const DPI = 300;
 async function main() {
   fs.writeFileSync(path.join(OUT, 'poster.html'), poster);
   fs.writeFileSync(path.join(OUT, 'guide.html'), guide);
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 794, height: 1123 }, deviceScaleFactor: DPI / 96 });
   for (const name of ['poster', 'guide']) {
     await page.goto('file://' + path.join(OUT, `${name}.html`), { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(gradToSvg);
+    const shots = [];
+    for (const el of await page.$$('section.page')) {
+      shots.push((await el.screenshot({ type: 'jpeg', quality: 90, animations: 'disabled' })).toString('base64'));
+    }
+    const html = `<!doctype html><html><head><style>@page{size:A4;margin:0}html,body{margin:0}
+      img{display:block;width:210mm;height:297mm;page-break-after:always}img:last-child{page-break-after:auto}</style></head>
+      <body>${shots.map((b) => `<img src="data:image/jpeg;base64,${b}">`).join('')}</body></html>`;
+    await page.setContent(html, { waitUntil: 'load' });
     await page.pdf({ path: path.join(OUT, `${name}.pdf`), format: 'A4', printBackground: true, preferCSSPageSize: true });
-    console.log('wrote', `${name}.pdf`);
+    console.log('wrote', `${name}.pdf`, `(${shots.length} หน้า)`);
   }
   await browser.close();
 }
