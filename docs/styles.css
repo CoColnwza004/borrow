@@ -2324,3 +2324,23 @@ dialog.ticket .btn { min-width: 160px; }
 .station-note svg { width: 22px; height: 22px; flex: none; fill: var(--green); margin-top: 2px; }
 .station-note span { display: grid; gap: 2px; }
 .station-note b { color: var(--green); font-size: 15px; }
+
+/* ===================== งานวันนี้ (#/today) ===================== */
+.today-sec { margin-bottom: 16px; }
+.today-sec .card-head h3 { display: flex; align-items: center; gap: 8px; }
+.today-n { font-size: 14px; font-weight: 700; min-width: 26px; padding: 1px 8px; border-radius: 980px; background: var(--fill); text-align: center; }
+#td-arrived { box-shadow: var(--shadow), inset 0 0 0 2px var(--orange); }
+#td-arrived .today-n { background: var(--orange-soft); color: var(--orange); }
+.today-row { align-items: flex-start; }
+.today-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-self: center; }
+.today-wait { color: var(--orange); }
+.today-alert { width: 100%; display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.today-alert svg { width: 22px; height: 22px; fill: var(--text-2); }
+.today-alert.out svg, .today-alert.out b { fill: var(--red); color: var(--red); }
+.today-alert.low svg, .today-alert.low b { fill: var(--orange); color: var(--orange); }
+@media (max-width: 640px) { .today-row { flex-wrap: wrap; } .today-act { width: 100%; justify-content: flex-start; } }
+button.card.stat { border: 0; font: inherit; text-align: left; cursor: pointer; }
+.stat.warn .value { color: var(--orange); }
+#td-body > .stats { margin-bottom: 16px; }
+.today-sec .card-head { flex-wrap: wrap; }
+.today-sec .card-head h3 { white-space: nowrap; }

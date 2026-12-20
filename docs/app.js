@@ -781,7 +781,7 @@ function loginHud() {
     success() {
       hud.success('เข้าสู่ระบบสำเร็จ', `ยินดีต้อนรับ ${state.me?.name || 'เจ้าหน้าที่พัสดุ'}`, {
         ms: 5000,
-        html: `<div class="hud-tags"><span>พัสดุคงเหลือ</span><span>ประวัติเบิก</span><span>ภาพรวม</span><span>Google Sheet</span><span>ตั้งค่า</span></div>
+        html: `<div class="hud-tags"><span>งานวันนี้</span><span>ประวัติ</span><span>รายงาน</span><span>ตั้งค่า</span></div>
           <p class="hud-hint">${$('#nav-bar').classList.contains('compact') ? 'เปิดเมนูเจ้าหน้าที่พัสดุได้ที่ปุ่ม ☰ มุมขวาบน' : 'เมนูเจ้าหน้าที่พัสดุอยู่ที่แถบด้านบน'}</p>`,
       });
     },
@@ -808,18 +808,19 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
 // ผู้ใช้ทั่วไปเห็นหน้าแรก หน้าเบิกพัสดุ และพัสดุคงเหลือ (ดูอย่างเดียว) หน้าอื่นเปิดได้หลังเข้าสู่ระบบเจ้าหน้าที่
 const ROUTES = {
   home: { title: 'หน้าแรก', render: renderHome },
+  today: { title: 'งานวันนี้', render: renderToday, admin: true },
   request: { title: 'เบิกพัสดุ', render: renderRequestForm },
   mine: { title: 'ใบเบิกของฉัน', render: renderMine },
   items: { title: 'พัสดุคงเหลือ', render: renderItems },
   requests: { title: 'ประวัติเบิก', render: renderRequests, admin: true, group: 'history' },
-  dashboard: { title: 'ภาพรวม', render: renderDashboard, admin: true, group: 'dashboard' },
-  users: { title: 'สถิติผู้ใช้งาน', render: renderUsers, admin: true, group: 'dashboard' },
+  dashboard: { title: 'ภาพรวม', render: renderDashboard, admin: true, group: 'reports' },
+  users: { title: 'สถิติผู้ใช้งาน', render: renderUsers, admin: true, group: 'reports' },
   movements: { title: 'ประวัติสต็อก', render: renderMovements, admin: true, group: 'history' },
   reports: { title: 'รายงาน', render: renderReports, admin: true, group: 'reports' },
   budget: { title: 'งบประมาณแผนก', render: renderBudget, admin: true, group: 'reports' },
   settings: { title: 'ตั้งค่า', render: renderSettings, admin: true, group: 'settings' },
   sheet: { title: 'Google Sheet', render: renderSheet, admin: true, group: 'settings' },
-  suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true },
+  suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true, group: 'settings' },
   board: { title: 'Live board', render: renderBoard, admin: true },
   // เครื่องพิมพ์ใบเบิก: เปิดได้โดยไม่ต้องเข้าระบบก่อน (หน้านี้ขึ้นจอให้เข้าสู่ระบบเอง เปิดคอมใหม่แล้วไม่หลุดไปหน้าแรก)
   print: { title: 'เครื่องพิมพ์ใบเบิก', render: renderPrintStation },
@@ -827,15 +828,17 @@ const ROUTES = {
 };
 
 function currentRoute() {
-  const key = location.hash.replace(/^#\/?/, '').split('?')[0] || 'home';
+  // เจ้าหน้าที่ที่เปิดหน้าแรก = หน้างานวันนี้
+  const key = location.hash.replace(/^#\/?/, '').split('?')[0] || (isAdmin() ? 'today' : 'home');
   return ROUTES[key] && (!ROUTES[key].admin || isAdmin()) ? key : 'home';
 }
 const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 function renderNav() {
-  // เมนูเจ้าหน้าที่จัดกลุ่ม: ประวัติ (ใบเบิก + สต็อก) · ตั้งค่า (รายการตัวเลือก + Google Sheet) มีแท็บย่อยในหน้า · บริษัทเป็นเมนูหลัก
+  // เมนูเจ้าหน้าที่แบ่งตามงาน: งานวันนี้ · เบิกพัสดุ · พัสดุคงเหลือ · ประวัติ (ใบเบิก + สต็อก)
+  // · รายงาน (รายงาน + ภาพรวม + สถิติ + งบ) · ตั้งค่า (รายการตัวเลือก + บริษัท + Google Sheet) มีแท็บย่อยในหน้า
   const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['mine', 'ใบเบิกของฉัน'], ['items', 'พัสดุคงเหลือ'], ['help', 'วิธีใช้งาน']];
-  const staff = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['dashboard', 'ภาพรวม', 'dashboard'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['suppliers', 'บริษัท'], ['settings', 'ตั้งค่า', 'settings']];
+  const staff = [['today', 'งานวันนี้'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['settings', 'ตั้งค่า', 'settings']];
   const cur = currentRoute();
   const group = ROUTES[cur].group;
   const a = ([k, label, g]) => `<a href="#/${k === 'home' ? '' : k}" class="${k === cur || (g && g === group) ? 'active' : ''}">${label}</a>`;
@@ -1017,10 +1020,9 @@ function countUp(root) {
 
 // แท็บย่อยของหน้าที่รวมกัน
 const SUBTABS = {
-  dashboard: [['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน']],
   history: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']],
-  settings: [['settings', 'รายการตัวเลือก'], ['sheet', 'Google Sheet']],
-  reports: [['reports', 'รายงาน'], ['budget', 'งบประมาณแผนก']],
+  settings: [['settings', 'รายการตัวเลือก'], ['suppliers', 'บริษัท'], ['sheet', 'Google Sheet']],
+  reports: [['reports', 'รายงาน'], ['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน'], ['budget', 'งบประมาณแผนก']],
 };
 // ตัวจับเวลาของหน้าที่เปิดอยู่ (เช่น หน้าใบเบิกของฉันดึงสถานะใหม่ทุก 1 นาที) ล้างทุกครั้งที่เปลี่ยนหน้า
 let pageTimer = null;
@@ -1125,6 +1127,7 @@ async function syncFromSheet({ manual = false } = {}) {
     if (key === 'request') redrawPickList?.();
     else if (key === 'items' && redrawItems) redrawItems();
     else if (key === 'requests' && redrawRequests) redrawRequests();
+    else if (key === 'today' && redrawToday) redrawToday();
     else render();
   } catch (e) { if (hud) hud.fail(e.message); else toast(e.message, true); } finally {
     syncing = false;
@@ -2988,6 +2991,7 @@ function redrawReceived(id) {
   rvCache.db = null;
   lastSnapshot = JSON.stringify(state.db);
   if (currentRoute() === 'requests') redrawRequests?.();
+  if (currentRoute() === 'today') redrawToday?.();
   const r = state.db.requests.find((x) => x.id === id);
   $$(`.rcv-detail[data-rcv-box="${id}"]`).forEach((box) => { box.outerHTML = r ? rcvDetail(r) : ''; });
 }
@@ -3942,6 +3946,75 @@ function stockValueCard() {
         ${s.noPrice ? `<a href="#/items" class="vc-warn">${fmtNum(s.noPrice)} รายการมีของแต่ยังไม่ใส่ราคา</a>` : ''}
       </div>
     </section>`;
+}
+
+// ===================== งานวันนี้ (หน้าแรกของเจ้าหน้าที่) =====================
+// คนที่มารอที่เคาน์เตอร์ · ใบที่ต้องจัด · ใบที่จัดเสร็จรอรับ · เรื่องด่วน (หมดอายุ ≤ 30 วัน, ใบส่งของชั่วคราว) · ทางลัด
+function minutesAgo(at) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(at.replace(' ', 'T'))) / 60e3));
+  return m < 1 ? 'เพิ่งมาถึง' : m < 60 ? `รอ ${m} นาที` : `รอ ${Math.floor(m / 60)} ชม. ${m % 60} นาที`;
+}
+function todayRow(r, extra) {
+  const v = requestView(r);
+  return `<li><div class="row today-row" data-request="${r.id}">
+    <div class="row-body">
+      <div class="row-title">${esc(r.request_no)} <span class="muted small" style="font-weight:400">· ${esc(r.department)} · ${esc(r.borrower_name)}</span> ${stagePill(r)}</div>
+      <div class="row-sub">${fmtNum(v.items.length)} รายการ · ส่งเมื่อ ${fmtDateTime(r.created_at)}${extra ? ` · <b class="today-wait">${extra}</b>` : ''}</div>
+      ${itemLines(v.items, 3)}
+    </div>
+    <div class="today-act">${r.received_at ? '' : `${stageButtons(r)}${r.arrived_at || r.prep === 'ready' ? `<button type="button" class="btn sm primary" data-stop data-rcv="${r.id}">รับของแล้ว</button>` : ''}`}</div>
+  </div></li>`;
+}
+function renderToday(page) {
+  page.insertAdjacentHTML('beforeend', `
+    <div class="page-head-row">
+      <div class="page-head"><h1>งานวันนี้</h1><p class="lead">${esc(new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p></div>
+      <div class="head-actions"><a class="btn" href="#/request">${ICON.withdraw} เบิกแทนผู้เบิก</a><button class="btn primary" id="td-recv">${ICON.truck} รับพัสดุเข้า</button></div>
+    </div>
+    ${oldServerNote()}
+    <div id="td-body"></div>`);
+  $('#td-recv').addEventListener('click', () => receiveBatchForm(''));
+  const draw = () => {
+    const body = $('#td-body');
+    if (!body) return;
+    const w = BorrowCore.todayWork(state.db, today());
+    const todayN = state.db.requests.filter((r) => r.created_at.startsWith(today())).length;
+    const { low, exp, temp } = alertsView();
+    const urgent = exp.filter((x) => x.expired || x.days <= 30);
+    const sec = (id, title, sub, rows, empty) => `<section class="card today-sec" id="${id}">
+      <div class="card-head"><h3>${title} <span class="today-n">${fmtNum(rows.length)}</span></h3>${sub ? `<span class="muted small">${sub}</span>` : ''}</div>
+      <ul class="rows">${rows.join('') || `<li class="empty">${empty}</li>`}</ul></section>`;
+    body.innerHTML = `
+      <div class="stats">
+        <a class="card stat" href="#/requests?tab=today"><span class="label">ใบเบิกวันนี้</span><span class="value">${fmtNum(todayN)}</span><span class="sub">ใบ</span></a>
+        <button type="button" class="card stat${w.arrived.length ? ' warn' : ''}" data-scroll="td-arrived"><span class="label">มารอที่เคาน์เตอร์</span><span class="value">${fmtNum(w.arrived.length)}</span><span class="sub">คน</span></button>
+        <button type="button" class="card stat" data-scroll="td-prep"><span class="label">ต้องจัด</span><span class="value">${fmtNum(w.toPrep.length)}</span><span class="sub">ใบ (7 วันล่าสุด)</span></button>
+        <button type="button" class="card stat" data-scroll="td-ready"><span class="label">พร้อมรับ</span><span class="value">${fmtNum(w.ready.length)}</span><span class="sub">ใบ รอผู้เบิกมารับ</span></button>
+      </div>
+      ${w.arrived.length ? sec('td-arrived', 'มารอที่เคาน์เตอร์', 'ผู้เบิกสแกนตั๋วแล้ว', w.arrived.map((r) => todayRow(r, minutesAgo(r.arrived_at))), '') : ''}
+      ${sec('td-prep', 'ต้องจัด', 'กด "เริ่มจัด" แล้ว "พร้อมรับ" ผู้เบิกเห็นในหน้าใบเบิกของฉัน', w.toPrep.map((r) => todayRow(r)), 'ไม่มีใบเบิกที่ต้องจัด')}
+      ${sec('td-ready', 'รอผู้เบิกมารับ', '', w.ready.map((r) => todayRow(r)), 'ไม่มีใบที่จัดเสร็จค้างอยู่')}
+      <section class="card today-sec today-urgent">
+        <div class="card-head"><h3>เรื่องด่วน</h3></div>
+        <ul class="rows">
+          ${urgent.length ? `<li><button type="button" class="row today-alert out" data-alerts="exp"><span>${ICON.warn}</span><span><b>หมดอายุ / ใกล้หมดอายุภายใน 30 วัน ${fmtNum(urgent.length)} ล็อต</b></span><span class="chev">${ICON.chev}</span></button></li>` : ''}
+          ${temp.length ? `<li><button type="button" class="row today-alert low" data-alerts="temp"><span>${ICON.truck}</span><span><b>ใบส่งของชั่วคราว ${fmtNum(temp.length)} ใบ</b> ยังไม่ได้ใส่เลขที่จริง</span><span class="chev">${ICON.chev}</span></button></li>` : ''}
+          <li><button type="button" class="row today-alert" data-alerts="low"><span>${ICON.box}</span><span>ของใกล้หมด / ถึงจุดสั่งซื้อ <b>${fmtNum(low.length)}</b> รายการ</span><span class="chev">${ICON.chev}</span></button></li>
+        </ul>
+      </section>
+      <div class="shortcuts">
+        <a class="card shortcut" href="#/print"><span class="sc-ic">${ICON.doc}</span><span><b>เครื่องพิมพ์ใบเบิก</b><small>สแกนตั๋ว QR แล้วพิมพ์ใบเบิก</small></span></a>
+        <a class="card shortcut" href="#/board"><span class="sc-ic tv">${ICON.tv}</span><span><b>Live board</b><small>เปิดบนจอทีวีห้องพัสดุ</small></span></a>
+        <a class="card shortcut" href="#/dashboard"><span class="sc-ic">${ICON.withdraw}</span><span><b>ภาพรวม</b><small>สต็อก มูลค่า และกราฟ</small></span></a>
+      </div>`;
+    bindRowClicks(body);
+    $$('[data-alerts]', body).forEach((b) => b.addEventListener('click', () => showAlerts(b.dataset.alerts)));
+    $$('[data-scroll]', body).forEach((b) => b.addEventListener('click', () => document.getElementById(b.dataset.scroll)?.scrollIntoView({ behavior: motionOK() ? 'smooth' : 'auto', block: 'start' })));
+  };
+  redrawToday = draw;
+  draw();
+  // ดึงข้อมูลใหม่ทุก 1 นาที ให้เห็นคนที่เพิ่งสแกนตั๋วที่เคาน์เตอร์
+  pageTimer = setInterval(() => { if (document.visibilityState === 'visible') syncFromSheet(); }, 60e3);
 }
 
 function renderDashboard(page) {
