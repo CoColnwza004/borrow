@@ -4521,7 +4521,6 @@ function renderDashboard(page) {
           <a class="btn primary" href="#/requests?rcv=no">ดูใบเบิกที่ยังไม่รับ</a>
           <button type="button" class="btn" id="dash-recv">${ICON.truck} รับพัสดุเข้า</button>
           <a class="btn" href="#/scan">${SCAN_ICON.qr} สแกนตั๋ว</a>
-          <a class="btn plain" href="#/board">${ICON.tv} Live board</a>
         </div>
       </div>
       <img class="dh-art" src="img/hero.webp" alt="" width="1099" height="878">
