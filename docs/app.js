@@ -1473,13 +1473,6 @@ function contactButtons() {
     ${CONTACT_LINE ? `<a class="btn contact-line" href="${esc(CONTACT_LINE)}" target="_blank" rel="noopener">${ICON.chat}<span>สอบถามทาง LINE</span></a>` : ''}
   </div>`;
 }
-function stockOutNotice() {
-  if (!CONTACT_PHONE && !CONTACT_LINE) return '';
-  return `<div class="out-notice" role="note">
-    <div class="out-notice-txt"><b>ของหมด หรือคงเหลือ 0</b><span>หากต้องการเบิก ต้องติดต่อสอบถามเจ้าหน้าที่พัสดุก่อนทุกครั้ง</span></div>
-    ${contactButtons()}
-  </div>`;
-}
 // แตะ "+ เลือก" ที่พัสดุที่หมด: ป๊อปอัปให้ติดต่อสอบถามก่อน (ถามครั้งเดียวต่อรายการ)
 const outAsked = new Set();
 function askOutOfStock(item, onContinue) {
@@ -2393,7 +2386,6 @@ function renderItems(page) {
         <button class="btn primary" id="btn-recv">${ICON.truck} รับพัสดุเข้า</button>
       </div>` : ''}
     </div>
-    ${isAdmin() ? '' : stockOutNotice()}
     <div id="items-value">${stockStats()}</div>
     ${DEMO ? '' : `<div class="live" id="live"><span class="live-dot" aria-hidden="true"></span>
       <span id="live-text">${liveText()}</span>
