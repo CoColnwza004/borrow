@@ -2015,3 +2015,61 @@ test('Apps Script: myRequests reads only the request tabs and never returns stat
   const staff = post({ action: 'load', pin: '1234' });
   assert.equal(staff.state.requests[0].token, r.token, 'รหัสลับบันทึกลงชีต');
 });
+
+test('core: tickets find the slip by number + token, case-insensitively', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const id = Core.run(db, 'createRequest', { ...person, items: [{ item_id: 1, qty: 1 }] }, { now: new Date('2026-12-19T09:00:00'), token: 'abc123def456' });
+  const r = db.requests.find((x) => x.id === id);
+  assert.equal(Core.ticketCode(r), r.request_no + '.abc123def456');
+  assert.equal(Core.ticketCode({ ...r, token: '' }), '');
+  assert.equal(Core.findTicket(db, ' ' + Core.ticketCode(r).toUpperCase() + ' ').request.id, id);
+  assert.throws(() => Core.findTicket(db, r.request_no + '.zzzzzzzzzzzz'), /ตั๋วไม่ถูกต้อง/);
+  assert.throws(() => Core.findTicket(db, r.request_no), /ตั๋วไม่ถูกต้อง/, 'สแกนต้องมีรหัสลับ');
+  assert.equal(Core.findTicket(db, r.request_no.toLowerCase(), { manual: true }).request.id, id, 'เจ้าหน้าที่พิมพ์เลขที่เองได้');
+  assert.throws(() => Core.findTicket(db, 'WD69-999.abc123def456'), /ไม่พบใบเบิก WD69-999/);
+  assert.throws(() => Core.findTicket(db, 'WD69-999', { manual: true }), /ไม่พบใบเบิก WD69-999/);
+  assert.throws(() => Core.findTicket(db, ''), /ตั๋วไม่ถูกต้อง/);
+});
+
+test('core: a ticket of a merged slip prints the slip it was merged into', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const now = new Date('2026-12-19T09:00:00');
+  const a = Core.run(db, 'createRequest', { ...person, items: [{ item_id: 1, qty: 1 }] }, { now, token: 'aaaaaaaaaaaa' });
+  const b = Core.run(db, 'createRequest', { ...person, items: [{ item_id: 2, qty: 1 }] }, { now, token: 'bbbbbbbbbbbb' });
+  const gone = db.requests.find((x) => x.id === b).request_no;
+  Core.run(db, 'mergeRequests', { id: a, ids: [b] }, { ...admin, now });
+  const t = Core.findTicket(db, gone + '.bbbbbbbbbbbb');
+  assert.deepEqual([t.request.id, t.merged_from_no], [a, gone]);
+});
+
+test('core: scanning a ticket marks arrival once and refuses slips already received', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const id = Core.run(db, 'createRequest', { ...person, items: [{ item_id: 1, qty: 1 }] }, { now: new Date('2026-12-19T09:00:00') });
+  const r = db.requests.find((x) => x.id === id);
+  Core.run(db, 'markArrived', { id }, { ...admin, now: new Date('2026-12-19T10:00:00') });
+  Core.run(db, 'markArrived', { id }, { ...admin, now: new Date('2026-12-19T10:05:00') });
+  assert.deepEqual([r.arrived_at, r.printed_at, Core.requestStage(r).stage], ['2026-12-19 10:00:00', '2026-12-19 10:00:00', 'arrived']);
+  Core.run(db, 'markReceived', { id }, { ...admin, now: new Date('2026-12-19T10:10:00') });
+  assert.throws(() => Core.run(db, 'markArrived', { id }, admin), /รับของไปแล้วเมื่อ 19\/12\/2569 10:10/);
+  assert.throws(() => Core.run(db, 'markArrived', { id }, user), /PIN/);
+});
+
+test('core: scanner keys are read by physical key, so a Thai keyboard layout still gives WD69-012', () => {
+  const keys = ['KeyW', 'KeyD', 'Digit6', 'Digit9', 'Minus', 'Digit0', 'Digit1', 'Digit2', 'Period', 'KeyK', 'Numpad7', 'NumpadSubtract', 'NumpadDecimal'];
+  assert.equal(keys.map((k) => Core.scanChar(k, false)).join(''), 'wd69-012.k7-.');
+  assert.equal(Core.scanChar('KeyW', true), 'w');
+  assert.equal(Core.scanChar('ShiftLeft', false), '');
+  assert.equal(Core.scanChar('Digit6', true), '', 'Shift + เลข = สัญลักษณ์ ไม่ใช่ตัวเลข');
+});
+
+test('core: print queue holds only today\'s unprinted slips, oldest first', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const mk = (iso) => Core.run(db, 'createRequest', { ...person, items: [{ item_id: 1, qty: 1 }] }, { now: new Date(iso) });
+  const old = mk('2026-12-18T16:00:00'), a = mk('2026-12-19T08:00:00'), b = mk('2026-12-19T09:00:00');
+  assert.deepEqual(Core.printQueue(db, '2026-12-19').map((r) => r.id), [a, b]);
+  Core.run(db, 'markPrinted', { ids: [a] }, admin);
+  assert.deepEqual(Core.printQueue(db, '2026-12-19').map((r) => r.id), [b]);
+  Core.run(db, 'markPrinted', { ids: [a], printed: false }, admin);
+  assert.deepEqual(Core.printQueue(db, '2026-12-19').map((r) => r.id), [a, b], 'กดพิมพ์ใหม่ = กลับเข้าคิว');
+  assert.ok(!Core.printQueue(db, '2026-12-19').some((r) => r.id === old));
+});
