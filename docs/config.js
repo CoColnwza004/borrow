@@ -9,6 +9,8 @@
 // - SHEET_URL (ไม่บังคับ) = ลิงก์ Google Sheet สำหรับหน้า "Google Sheet" ของเจ้าหน้าที่
 //   ปกติไม่ต้องใส่ Apps Script เวอร์ชันล่าสุดส่งลิงก์มาให้เอง (เฉพาะคนที่ใส่ PIN)
 // - CONTACT_PHONE / CONTACT_LINE = เบอร์โทรและลิงก์ LINE ของเจ้าหน้าที่พัสดุ (ปุ่มติดต่อเมื่อจะเบิกของที่หมด/เหลือ 0)
+// - PRINT_STATION = true เมื่อตั้งเครื่องพิมพ์ใบเบิก (หน้า #/print) ที่ห้องพัสดุแล้ว: หลังส่งใบเบิก ผู้เบิกเห็นว่าไม่ต้องบันทึก/พิมพ์ PDF
+//   ให้ยื่นตั๋ว QR ที่เครื่องสแกนตอนมารับของแทน · false = แบบเดิม (เตือนให้บันทึก PDF)
 window.APP_CONFIG = {
   API_URL: 'https://script.google.com/macros/s/AKfycbympkHAvksAQhtFxKcp7J68PXGVbd7bvTZTNFkPDpKEh82g-WEwEuhDXY36lWyc39hb1w/exec',
   HOSPITAL_NAME: 'โรงพยาบาลปากเกร็ด',
@@ -19,4 +21,5 @@ window.APP_CONFIG = {
   TEST_API_URL: '',
   CONTACT_PHONE: '081-734-5983',
   CONTACT_LINE: 'https://line.me/ti/p/XYP1hvxdqs',
+  PRINT_STATION: false,
 };

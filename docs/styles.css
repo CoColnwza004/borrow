@@ -2082,6 +2082,134 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .del-opts { display: flex; flex-direction: column; gap: 8px; text-align: left; margin-top: 4px; }
 .del-opts select { margin-left: 26px; width: calc(100% - 26px); }
 
+/* ===================== ใบเบิกของฉัน (#/mine) ===================== */
+.mine-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.mine-list { display: grid; gap: 14px; margin-bottom: 24px; }
+.mine-card { padding: 18px 20px; }
+.mine-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mine-no { font-size: 22px; letter-spacing: .01em; }
+.mine-pill { background: var(--accent-soft); color: var(--accent); }
+.mine-card.stage-ready .mine-pill, .mine-card.stage-received .mine-pill { background: var(--green-soft); color: var(--green); }
+.mine-card.stage-arrived .mine-pill { background: var(--orange-soft); color: var(--orange); }
+.mine-card.stage-ready { box-shadow: var(--shadow), inset 0 0 0 2px var(--green); }
+.mine-card.gone { opacity: .8; }
+.mine-steps { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 14px 0 8px; padding: 0; }
+.mine-steps li { position: relative; padding-top: 14px; font-size: 12px; line-height: 1.3; color: var(--text-3); text-align: center; }
+.mine-steps li::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 6px; border-radius: 3px; background: var(--fill-strong); }
+.mine-steps li.done::before { background: var(--accent); }
+.mine-steps li.done { color: var(--text-2); }
+.mine-steps li.now::before { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.mine-steps li.now { color: var(--text); font-weight: 600; }
+.mine-card.stage-ready .mine-steps li.now::before, .mine-card.stage-received .mine-steps li.now::before,
+.mine-card.stage-ready .mine-steps li.done::before, .mine-card.stage-received .mine-steps li.done::before { background: var(--green); }
+.mine-note { margin: 6px 0 0; font-weight: 600; }
+.mine-card.stage-ready .mine-note { color: var(--green); }
+.mine-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.mine-act:empty { display: none; }
+.mine-find { padding: 20px; }
+.mine-find h2 { font-size: 19px; margin: 0 0 4px; }
+.mine-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-top: 12px; }
+.mine-form label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+@media (max-width: 600px) { .mine-form { grid-template-columns: 1fr; } }
+
+/* ขั้นการจัดของ (เจ้าหน้าที่) */
+.stage-pill { font-size: 12px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
+.stage-pill.st-preparing, .stage-pill.st-printed { background: var(--accent-soft); color: var(--accent); }
+.stage-pill.st-ready { background: var(--green-soft); color: var(--green); }
+.stage-pill.st-arrived { background: var(--orange-soft); color: var(--orange); }
+.stage-detail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; margin: 12px 0; border-radius: var(--r-md); background: var(--fill); }
+.stage-detail > div:first-child { display: grid; gap: 2px; }
+.stage-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* พิมพ์ใบเบิกตรง ๆ: ซ่อนทุกอย่างยกเว้นรูปหน้ากระดาษ (printSlip) */
+#print-root { display: none; }
+@media print {
+  @page { size: A4; margin: 0; }
+  body.printing { background: #fff; }
+  body.printing > :not(#print-root) { display: none !important; }
+  body.printing #print-root { display: block; }
+  #print-root img { display: block; width: 210mm; height: auto; break-after: page; }
+  #print-root img:last-child { break-after: auto; }
+}
+
+/* ตั๋ว QR: พื้นขาวเสมอ (แม้โหมดมืด) ให้เครื่องสแกนอ่านจอได้ง่าย */
+dialog.ticket {
+  width: min(420px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 22px 20px 18px; border: 0; border-radius: 28px;
+  background: #fff; color: #1d1d1f; text-align: center; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5);
+}
+dialog.ticket[open] { display: flex; flex-direction: column; align-items: center; gap: 6px; animation: hud-in .45s var(--spring); }
+dialog.ticket::backdrop { background: rgba(8, 12, 24, .55); }
+.ticket-h { font-size: 15px; font-weight: 700; color: #6e6e73; letter-spacing: .02em; }
+.ticket-qr { width: min(300px, 78vw); height: auto; image-rendering: pixelated; }
+.ticket-no { font-size: 34px; letter-spacing: .03em; line-height: 1.1; }
+.ticket-t { font-size: 17px; font-weight: 600; margin-top: 4px; }
+.ticket-s { font-size: 14px; color: #6e6e73; margin-bottom: 10px; }
+dialog.ticket .btn { min-width: 160px; }
+.ticket-btn { display: grid; gap: 2px; width: 100%; margin: 4px 0 10px; background: #1d1d1f; color: #fff; }
+.ticket-btn span { font-size: 13px; font-weight: 400; opacity: .8; }
+@media (prefers-color-scheme: dark) { .ticket-btn { background: #fff; color: #1d1d1f; } }
+
+/* ===================== เครื่องพิมพ์ใบเบิก (#/print) ===================== */
+.ps-status { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 34px 24px; border-radius: var(--r-lg); margin: 0 0 16px; background: var(--surface); box-shadow: var(--shadow); }
+.ps-status b { font-size: 28px; line-height: 1.25; }
+.ps-status > span { font-size: 17px; color: var(--text-2); }
+.ps-status .ps-ic svg { width: 44px; height: 44px; fill: var(--accent); }
+.ps-status .ps-no { font-size: 64px; font-weight: 800; letter-spacing: .02em; color: var(--text); line-height: 1.05; }
+.ps-status.ok { background: var(--green-soft); box-shadow: inset 0 0 0 3px var(--green); }
+.ps-status.ok b { color: var(--green); }
+.ps-status.err { background: var(--red-soft); box-shadow: inset 0 0 0 3px var(--red); }
+.ps-status.err b { color: var(--red); }
+.ps-status.dup { background: var(--orange-soft); }
+.ps-status.dup b { color: var(--orange); }
+.ps-merged { font-weight: 600; color: var(--orange) !important; }
+.ps-block { position: fixed; inset: 0; z-index: 900; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; cursor: pointer;
+  background: rgba(8, 12, 24, .82); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.ps-block[hidden] { display: none; }
+.ps-block.warn { background: rgba(190, 0, 18, .92); }
+.ps-block b { font-size: 34px; line-height: 1.3; }
+.ps-block span { font-size: 19px; opacity: .9; max-width: 640px; }
+.ps-tools { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.ps-manual { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.ps-manual > div { display: flex; gap: 8px; }
+.ps-manual input { width: 200px; }
+.ps-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ps-row { display: grid; grid-template-columns: 56px 1fr auto auto; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--separator); }
+.ps-time { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.ps-setup { padding: 16px 22px; margin-top: 16px; }
+.ps-setup summary { font-weight: 600; cursor: pointer; }
+.ps-setup ol { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 10px; line-height: 1.55; }
+.ps-code { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--fill); font-size: 13px; word-break: break-all; user-select: all; }
+/* ข้อความหลังส่งใบเบิกเมื่อมีเครื่องพิมพ์ใบเบิก */
+.station-note { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px 14px; border-radius: var(--r-md); background: var(--green-soft); margin: 4px 0 10px; font-size: 14px; }
+.station-note svg { width: 22px; height: 22px; flex: none; fill: var(--green); margin-top: 2px; }
+.station-note span { display: grid; gap: 2px; }
+.station-note b { color: var(--green); font-size: 15px; }
+
+/* ===================== งานวันนี้ (#/today) ===================== */
+.today-sec { margin-bottom: 16px; }
+.today-sec .card-head h3 { display: flex; align-items: center; gap: 8px; }
+.today-n { font-size: 14px; font-weight: 700; min-width: 26px; padding: 1px 8px; border-radius: 980px; background: var(--fill); text-align: center; }
+#td-arrived { box-shadow: var(--shadow), inset 0 0 0 2px var(--orange); }
+#td-arrived .today-n { background: var(--orange-soft); color: var(--orange); }
+.today-row { align-items: flex-start; }
+.today-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-self: center; }
+.today-wait { color: var(--orange); }
+.today-alert { width: 100%; display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.today-alert svg { width: 22px; height: 22px; fill: var(--text-2); }
+.today-alert.out svg, .today-alert.out b { fill: var(--red); color: var(--red); }
+.today-alert.low svg, .today-alert.low b { fill: var(--orange); color: var(--orange); }
+@media (max-width: 640px) { .today-row { flex-wrap: wrap; } .today-act { width: 100%; justify-content: flex-start; } }
+button.card.stat { border: 0; font: inherit; text-align: left; cursor: pointer; }
+.stat.warn .value { color: var(--orange); }
+#td-body > .stats { margin-bottom: 16px; }
+.today-sec .card-head { flex-wrap: wrap; }
+.today-sec .card-head h3 { white-space: nowrap; }
+
+/* หน้าแรก: การ์ด "ใบเบิกของฉัน" (แสดงเมื่อเครื่องนี้เคยส่งใบเบิก) และแถบวิธีใช้งานบรรทัดเดียวใต้การ์ด */
+.choice.mine .choice-icon { background: linear-gradient(135deg, #34c759, #1f9d45); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 10px 22px -10px rgba(31,157,69,.7); }
+.choice.mine .cta { color: #1f8a3e; }
+.choice-grid + .help-notice.slim { margin-top: 14px; }
+@media (prefers-color-scheme: dark) { .choice.mine .cta { color: #4cd964; } }
 /* ทะเบียนใบส่งของชั่วคราว: สัญลักษณ์สถานะ ! = ยังไม่ได้กรอก · ◐ = กรอกบางรายการ · ✓ = กรอกแล้ว */
 .tdn-mark { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; flex: none;
   font-size: 15px; font-weight: 800; line-height: 1; color: #fff; }
@@ -4085,3 +4213,9 @@ body.home-bg:has(.hx-sky) .nav { background: none; }
   .hx-stats.stat-strip { margin-top: 8px; }
 }
 .home2 > .hx-search { margin: 16px auto 0; }
+
+/* หน้าเช็คตั๋ว: ใบเบิกจากเครื่องนี้ (สถานะการจัดของ) อยู่บนฟอร์มค้นหา */
+.mine-sec { margin: 0 0 20px; }
+.mine-h { font-size: 19px; font-weight: 700; margin: 0; margin-right: auto; }
+.mine-sec .mine-bar { justify-content: flex-start; }
+.tq-row .pill.ready { box-shadow: inset 0 0 0 1.5px currentColor; }
