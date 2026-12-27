@@ -32,8 +32,8 @@ Expand-Archive docs/station/print-station.zip C:\dl -Force
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\dl\print-station\install-station.ps1 -Url $url | Write-Host
 Check 'installer exit code' ($LASTEXITCODE -eq 0) $LASTEXITCODE
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PakkredPrintStation
-Check 'opens at sign-in' ($run -like '*start-station.ps1*' -and $run.Length -le 260) "$($run.Length) characters: $run"
-$links = @(Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Where-Object { (New-Object -ComObject Shell.Application).NameSpace($_.DirectoryName).ParseName($_.Name).GetLink.Path -like '*powershell.exe' })
+Check 'opens at sign-in' ($run -like '*open-station.vbs*' -and $run.Length -le 260) "$($run.Length) characters: $run"
+$links = @(Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Where-Object { (New-Object -ComObject Shell.Application).NameSpace($_.DirectoryName).ParseName($_.Name).GetLink.Path -like '*wscript.exe' })
 $atStart = @(Get-ChildItem ([Environment]::GetFolderPath('Startup')) -Filter *.lnk).Count
 Check 'one desktop icon, nothing in the Startup folder' ($links.Count -eq 1 -and $atStart -eq 0) "$($links.Count), $atStart"
 Check 'browser policy' ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome\LoopbackNetworkAllowedForUrls').'1' -eq $site)
@@ -111,16 +111,25 @@ $out = node test/station-windows.mjs $api
 Check 'Chrome lets the page reach the helper' ("$out" -match '^200 ') "$out"
 
 # Icon opened twice: still one helper. Exit closes the window and the helper, the icon opens both again.
-$start = { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dir\start-station.ps1`" -Url `"$url`"" }
+$start = { Start-Process cmd.exe -ArgumentList "/c $run" -WindowStyle Hidden }
+function Count-Openers { @(Get-CimInstance Win32_Process -Filter "Name='wscript.exe'" | Where-Object { $_.CommandLine -like '*open-station.vbs*' }).Count }
 function Count-Helpers { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*start-station.ps1*' }).Count }
 & $start; Start-Sleep 12
-Check 'opened twice, one helper' ((Count-Helpers) -eq 1) (Count-Helpers)
+Check 'opened twice, one helper' ((Count-Helpers) -eq 1 -and (Count-Openers) -eq 1) "$(Count-Helpers), openers $(Count-Openers)"
 $f = Call '/front' 'POST'
 Check 'window to the front' $f.ok
 [void](Call '/exit' 'POST'); Start-Sleep 8
 $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*$dir*" }).Count
-Check 'exit closes everything' ((Count-Helpers) -eq 0 -and $left -eq 0) "helpers $(Count-Helpers), chrome $left"
-Start-Process cmd.exe -ArgumentList "/c $run" -WindowStyle Hidden; [void](Wait-Station)
+Check 'exit closes everything' ((Count-Helpers) -eq 0 -and (Count-Openers) -eq 0 -and $left -eq 0) "helpers $(Count-Helpers), openers $(Count-Openers), chrome $left"
+& $start
+# Something ends PowerShell right after sign-in (seen on the counter PC): it must come back by itself, twice here
+foreach ($n in 1, 2) {
+  for ($i = 0; $i -lt 60 -and (Count-Helpers) -eq 0; $i++) { Start-Sleep -Milliseconds 200 }
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*start-station.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+}
+[void](Wait-Station)
+$again = @(Get-Content "$dir\station.log" | Where-Object { $_ -match 'ended by itself' })
+Check 'comes back after being ended' ($again.Count -eq 2 -and (Count-Helpers) -eq 1) ($again -join ' | ')
 Check 'the sign-in command opens it' $true
 Get-Content "$dir\station.log" | ForEach-Object { Write-Host $_ }
 if ($fails) { exit 1 }

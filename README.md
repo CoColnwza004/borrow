@@ -334,7 +334,7 @@ repo มี [`wrangler.jsonc`](wrangler.jsonc) (เผยแพร่โฟล�
 - **กล้อง** เป็นตัวสำรอง: กดปุ่ม **เครื่องสแกนยิงไม่ติด? ใช้กล้องแทน** · อ่าน QR ในเครื่องนี้เท่านั้น ไม่ส่งภาพออกไปไหน
 - **ตั้งค่าการทำงานอัตโนมัติ** ท้ายหน้า: พิมพ์ทันทีที่สแกน (ตั้งต้นเปิด) · พิมพ์ใบใหม่ทุกใบโดยไม่ต้องรอสแกน (ปิด) · บันทึก "จ่ายของแล้ว" ให้เองเมื่อพิมพ์เสร็จ (ปิด)
 - สแกนใบเดิมซ้ำภายใน 1 นาทีไม่พิมพ์ซ้ำ · ตั๋วที่รับของแล้วไม่พิมพ์
-- สำหรับผู้แก้โค้ด: โปรแกรมในคอมคือ `station/start-station.ps1` ตอบเฉพาะหน้าเว็บนี้ที่ `http://127.0.0.1:17653` · แก้แล้วเพิ่ม `$version` และ `STATION_VERSION` ใน `docs/app.js` แล้วรัน `npm run build:station` · ทดสอบบน Windows จริงด้วย GitHub Actions (`test/station-windows.ps1`) · บันทึกการทำงาน `%LOCALAPPDATA%\print-station\station.log` · ถอน `install-station.ps1 -Uninstall`
+- สำหรับผู้แก้โค้ด: โปรแกรมในคอมคือ `station/start-station.ps1` (เปิดผ่าน `station/open-station.vbs` ซึ่งเปิดซ้ำให้ถ้าโปรแกรมถูกปิดเองตอนเปิดเครื่อง) ตอบเฉพาะหน้าเว็บนี้ที่ `http://127.0.0.1:17653` · แก้แล้วเพิ่ม `$version` และ `STATION_VERSION` ใน `docs/app.js` แล้วรัน `npm run build:station` · ทดสอบบน Windows จริงด้วย GitHub Actions (`test/station-windows.ps1`) · บันทึกการทำงาน `%LOCALAPPDATA%\print-station\station.log` · ถอน `install-station.ps1 -Uninstall`
 
 เจ้าหน้าที่ใส่รหัสเข้าสู่ระบบแล้วจะไปหน้า **งานวันนี้** ทันที (ยกเว้นเปิดมาจากลิงก์/QR ของใบเบิกใบใดใบหนึ่ง จะเปิดใบนั้นต่อ · อยู่หน้าสแกนตั๋วจะอยู่หน้าเดิม)
 

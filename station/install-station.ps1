@@ -1,7 +1,7 @@
 # Installs the print station for the signed-in Windows user (admin only for the browser policies):
-#  - stops the station if it is running, then copies start-station.ps1 to %LOCALAPPDATA%\print-station
-#  - HKCU ...\CurrentVersion\Run: runs it hidden at every sign-in. Not the Startup folder, which older versions used:
-#    on the counter PC (Windows 10) the shortcut there was never run, while Run entries were.
+#  - stops the station if it is running, then copies start-station.ps1 and open-station.vbs to %LOCALAPPDATA%\print-station
+#  - HKCU ...\CurrentVersion\Run: opens it at every sign-in through open-station.vbs, which starts it again if it is ended
+#    (older versions used a shortcut in the Startup folder, which is removed)
 #  - Desktop: shortcut to run it now / again
 #  - Chrome and Edge policies, machine-wide, one UAC prompt:
 #      LoopbackNetworkAllowedForUrls / LocalNetworkAccessAllowedForUrls  = our web site may talk to the helper on 127.0.0.1
@@ -29,6 +29,9 @@ function Remove-StationLink([string]$folder, [string]$base) {
 
 # Stop the running station (older versions too): the helper first, then its own Chrome window. Other Chrome windows are not touched.
 function Stop-Station {
+  # first what would start it again
+  Get-CimInstance Win32_Process -Filter "Name='wscript.exe'" | Where-Object { $_.CommandLine -like '*print-station\open-station.vbs*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*print-station\start-station.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   $b = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$dir*" -and $_.CommandLine -notlike '*--type=*' })
@@ -50,20 +53,22 @@ if ($Uninstall) {
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-station.ps1') -Destination $script -Force
-Unblock-File -LiteralPath $script
+$opener = Join-Path $dir 'open-station.vbs'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'open-station.vbs') -Destination $opener -Force
+Unblock-File -LiteralPath $script, $opener
 
-$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
+$ws = Join-Path $env:SystemRoot 'System32\wscript.exe'
+$argLine = "//B //Nologo `"$opener`""
 # Windows ignores a Run entry over 260 characters, so name the address only when it is not the usual one
-if ($PSBoundParameters.ContainsKey('Url')) { $argLine += " -Url `"$Url`"" }
-if ("$ps $argLine".Length -gt 260) { Write-Warning 'The start command is too long: Windows may not open the station at sign-in.' }
+if ($PSBoundParameters.ContainsKey('Url')) { $argLine += " `"$Url`"" }
+if ("$ws $argLine".Length -gt 260) { Write-Warning 'The start command is too long: Windows may not open the station at sign-in.' }
 $icon = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $sh = New-Object -ComObject WScript.Shell
 foreach ($folder in @($desktop)) {
   # WScript.Shell cannot save a Thai file name: save under an ASCII name, then rename
   $tmp = Join-Path $folder 'print-station-tmp.lnk'
   $l = $sh.CreateShortcut($tmp)
-  $l.TargetPath = $ps
+  $l.TargetPath = $ws
   $l.Arguments = $argLine
   $l.WorkingDirectory = $dir
   $l.WindowStyle = 7
@@ -78,7 +83,7 @@ foreach ($folder in @($desktop)) {
 Remove-StationLink $startup $name
 Remove-StationLink $startup $old
 if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
-Set-ItemProperty -Path $runKey -Name $runName -Value "$ps $argLine"
+Set-ItemProperty -Path $runKey -Name $runName -Value "$ws $argLine"
 # Turned off in Task Manager earlier: installing again turns it on
 Remove-ItemProperty -Path $approvedKey -Name $runName -ErrorAction SilentlyContinue
 Write-Host 'opens at sign-in: yes'
@@ -108,7 +113,7 @@ if ($todo) {
   else { Write-Host 'Browser settings done.' }
 }
 if (-not $NoStart) {
-  Start-Process -FilePath $ps -ArgumentList $argLine -WorkingDirectory $dir -WindowStyle Hidden
+  Start-Process -FilePath $ws -ArgumentList $argLine -WorkingDirectory $dir
   Write-Host 'Starting the station...'
 }
 Write-Host 'Installed. It opens by itself at every sign-in; the desktop shortcut opens it again after Exit.'

@@ -1,4 +1,5 @@
-# Print station helper (runs at Windows sign-in from the Run key; see install-station.ps1)
+# Print station helper (opened at sign-in by open-station.vbs; see install-station.ps1)
+# Exit code 10 = closed on purpose. Any other end: open-station.vbs starts it again.
 #  1. Opens the scan page full screen in its own Chrome window (Edge if there is no Chrome).
 #  2. Answers that page on http://127.0.0.1:17653 (this computer only, this web site only):
 #     which printers there are and how they are doing, which one to use, is the QR scanner plugged in,
@@ -36,11 +37,11 @@ for ($i = 0; $i -lt 8 -and -not $mine; $i++) {
   if (-not $mine) {
     try {
       $r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "http://127.0.0.1:$Port/front" -Headers @{ Origin = $site; 'X-Station' = '1' } -TimeoutSec 8 -ErrorAction Stop
-      if ($r.StatusCode -eq 200) { exit }
+      if ($r.StatusCode -eq 200) { exit 10 }
     } catch { }
   }
 }
-if (-not $mine) { Write-StationLog 'another copy is running but does not answer'; exit }
+if (-not $mine) { Write-StationLog 'another copy is running but does not answer'; exit 10 }
 
 # ---------- Settings ----------
 $config = @{ printer = ''; scanner = ''; front = $true }
@@ -497,3 +498,4 @@ if (-not $NoBrowser) {
 }
 Write-StationLog 'exit'
 $mutex.ReleaseMutex()
+exit 10
