@@ -1,6 +1,5 @@
 ' Opens the print station without any window and keeps it open (run at sign-in and from the desktop icon).
-' On the counter PC something ends PowerShell within a second of being started at sign-in, with no crash report,
-' while the same command works a few minutes later. So: start it again until it stays, and write down the exit code.
+' If the helper ends by itself (a crash, or another program ends it) it is started again and the exit code is logged.
 ' start-station.ps1 ends with code 10 when it closes on purpose (Exit, window closed, already running): then stop here.
 Option Explicit
 Dim sh, fso, dir, cmd, code, started, fails

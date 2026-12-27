@@ -122,7 +122,7 @@ Check 'window to the front' $f.ok
 $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*$dir*" }).Count
 Check 'exit closes everything' ((Count-Helpers) -eq 0 -and (Count-Openers) -eq 0 -and $left -eq 0) "helpers $(Count-Helpers), openers $(Count-Openers), chrome $left"
 & $start
-# Something ends PowerShell right after sign-in (seen on the counter PC): it must come back by itself, twice here
+# The helper is ended by something else: it must come back by itself, twice here
 foreach ($n in 1, 2) {
   for ($i = 0; $i -lt 60 -and (Count-Helpers) -eq 0; $i++) { Start-Sleep -Milliseconds 200 }
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*start-station.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }

@@ -56,6 +56,13 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-station.ps1') -Destinatio
 $opener = Join-Path $dir 'open-station.vbs'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'open-station.vbs') -Destination $opener -Force
 Unblock-File -LiteralPath $script, $opener
+# Started from inside a Store-type app (the Claude desktop app is one), Windows quietly keeps these files in that app's
+# own storage: everything looks installed, but at sign-in and from the desktop icon the files do not exist.
+# Windows' management service runs outside such apps, so ask it.
+if (-not (Get-CimInstance CIM_DataFile -Filter "Name='$($opener.Replace('\', '\\').Replace("'", "\'"))'")) {
+  Write-Warning 'NOT installed: this was started from inside another app that keeps the files to itself. Open the folder in File Explorer and double-click install-station.cmd.'
+  exit 1
+}
 
 $ws = Join-Path $env:SystemRoot 'System32\wscript.exe'
 $argLine = "//B //Nologo `"$opener`""
