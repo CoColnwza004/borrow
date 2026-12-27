@@ -179,6 +179,7 @@ repo มี [`wrangler.jsonc`](wrangler.jsonc) (เผยแพร่โฟล�
   → ในชีตสำเนา ส่วนขยาย → Apps Script → Deploy → New deployment (เว็บแอป) → ใส่ URL `/exec` ของสำเนาใน `TEST_API_URL` ใน `docs/config.js`
 - เว็บจริง (branch หลัก) และไฟล์ zip ที่อัปโหลดเองไม่มีป้ายทดสอบ ใช้ `API_URL` ตามปกติ
 - ลิงก์ preview ของ **Netlify** (`deploy-preview-…--….netlify.app`) และ **Vercel** (`…-git-….vercel.app`) ที่ยังเชื่อม repo อยู่ ก็เป็นเว็บทดสอบเช่นกัน (ดู `docs/build-info.js`)
+- **Vercel เลิกใช้แล้ว:** `vercel.json` ตั้ง `deploymentEnabled: false` ไม่ให้ Vercel build repo นี้อีก (เว็บจริงอยู่ที่ Cloudflare) · ถอดออกถาวรได้ที่ Vercel → โปรเจกต์ borrow → Settings → Git → Disconnect
 
 ### ขั้นที่ 2: เชื่อม Google Sheets เพื่อให้ทุกเครื่องใช้ข้อมูลพัสดุ/สต็อกชุดเดียวกัน (ประมาณ 10 นาที)
 
