@@ -3459,9 +3459,13 @@ dialog.sheet.grow[open] { animation: sheet-grow .46s cubic-bezier(.2, .9, .25, 1
 @keyframes step-pop { 40% { transform: scale(1.4) rotate(-8deg); } }
 
 /* การ์ดพัสดุ: เอียงตามเมาส์ + แสงสะท้อน, ภาพยกตัวเมื่อชี้, ขอบรุ้งหมุนเมื่อเลือกแล้ว, ป้ายจำนวน */
-#rf-list .pick { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0px)); }
+/* การ์ดปกติไม่มี transform 3 มิติ (ถ้ามี ทุกการ์ดกลายเป็นเลเยอร์ GPU แยก ~300 ชั้น มือถือเลื่อนหน้ากระตุก) ใส่เฉพาะตอนเมาส์ชี้/เอียง
+   การ์ดที่อยู่นอกจอไม่ต้องวาด (content-visibility) ความสูงจริง: มือถือ ~241–272px คอม ~265–297px */
+#rf-list .pick { content-visibility: auto; contain-intrinsic-size: auto 250px; overflow-clip-margin: 16px; }
+@media (min-width: 761px) { #rf-list .pick { contain-intrinsic-size: auto 275px; } }
 @media (hover: hover) {
-  #rf-list .pick:hover { --lift: -4px; transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0px)); }
+  #rf-list .pick:hover { --lift: -4px; transform: translateY(var(--lift)); }
+  #rf-list .pick.tilting { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0px)); }
   #rf-list .pick:hover .pick-art img { transform: translateY(-6px) scale(1.07) rotate(-5deg); }
 }
 #rf-list .pick.tilting { transition: transform .18s ease-out, box-shadow .3s;
@@ -4360,4 +4364,43 @@ body.home-bg:has(.hx-sky) .nav { background: none; }
   .hs-bin img { width: 40px; height: 40px; }
   .hs-help { flex-direction: column; align-items: stretch; }
   .hs-help-act .btn { flex: 1; }
+}
+
+/* ============ มือถือ / แท็บเล็ต (จอสัมผัส): ลดงานวาดเพื่อให้เลื่อนหน้าลื่น ============
+   วัดด้วยมือถือจำลอง CPU ช้า 4 เท่า: งานเหล่านี้ทำให้ทุกเฟรมต้องวาดเต็มจอซ้ำ (หน้าแรกตก ~50 fps)
+   - เม็ดละเอียดทั้งจอ (mix-blend-mode ต้องผสมกับทุกอย่างข้างใต้ทุกเฟรม) ความทึบแค่ 6% แทบมองไม่เห็นบนจอเล็ก
+   - หยดสีฉากหลังที่เคลื่อนช้า ๆ ตลอดเวลา (หยุดไว้ที่ตำแหน่งเดิม สีเหมือนเดิม)
+   - เนื้อหาปรากฏตอนเลื่อนถึงแบบ "เบลอ → ชัด" (คำนวณเบลอทั้งส่วนทุกเฟรม) เหลือแค่จางเข้า + ลอยขึ้น
+   คอมที่มีเมาส์ยังได้ครบทุกเอฟเฟกต์ */
+@media (hover: none) {
+  .sky-grain { display: none; }
+  .sky-mesh i, body::before, .wd-aura i { animation: none !important; }
+  .rv, .home2 .rv { filter: none; transition-property: opacity, transform; }
+}
+
+/* สแกนตั๋วแล้วพิมพ์ทันที */
+.sc-autoprint { align-self: flex-start; font-size: 14.5px; font-weight: 600; }
+.sc-print { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 14px; font-size: 15px !important; font-weight: 600; background: var(--surface-2); color: var(--text-2) !important; }
+.sc-print[hidden] { display: none; }
+.sc-print svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.sc-print.ok { background: rgba(31, 157, 85, .12); color: #1f7a45 !important; }
+.sc-print.bad { background: var(--orange-soft); color: var(--orange) !important; }
+button.link.sc-more { background: none; border: 0; cursor: pointer; font: inherit; font-weight: 600; font-size: 15px; color: var(--accent); }
+.sc-kiosk { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--orange-soft); color: var(--orange); font-size: 13.5px; line-height: 1.5; }
+.sc-kiosk[hidden] { display: none; }
+.sc-kiosk code { font-size: 12px; }
+
+/* ============ ใบเบิกด้านขวา (คอม/จอเตี้ย เช่น MacBook): ปุ่มยืนยันต้องเห็นเสมอ ============
+   ใบเบิกยาวกว่าจอ (หลายรายการ / เจ้าหน้าที่มีช่องวันที่เบิก) → เลื่อนดูในกล่องใบเบิก ส่วนท้ายที่มีปุ่มยืนยันติดขอบล่างของกล่อง */
+@media (min-width: 1000px) {
+  .wd > .slip { --slip-px: 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 0; }
+  .wd > .slip > .checkout {
+    position: sticky; bottom: 0; z-index: 2;
+    margin-inline: calc(-1 * var(--slip-px)); padding: 14px var(--slip-px) 20px;
+    background: var(--surface); box-shadow: 0 -12px 18px -14px rgba(14, 34, 64, .28);
+  }
+}
+@media (min-width: 1000px) and (max-height: 860px) {
+  .wd > .slip { --slip-px: 20px; padding-bottom: 0; }
+  .wd > .slip > .checkout { padding: 10px var(--slip-px) 16px; }
 }

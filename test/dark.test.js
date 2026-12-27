@@ -37,3 +37,14 @@ test('ธีมมืดไม่แตะ QR (ต้องพื้นขาว
   assert.ok(!/@media print/.test(css), 'ไม่มีกฎตอนพิมพ์');
   assert.ok(/@media screen and \(prefers-color-scheme: dark\)/.test(css), 'ทุกกฎอยู่ใต้โหมดมืดของหน้าจอ');
 });
+
+test('กระดาษใบเบิก/รายงาน (.pdf-*, .lg-*) ไม่ถูกแปลงเป็นโหมดมืด · พิมพ์และ PDF ต้องพื้นขาว', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'dark.css'), 'utf8');
+  assert.ok(!/\.pdf-|\.lg-/.test(css));
+});
+
+test('ป๊อปอัปกลางจอ (.hud-card) เข้มตามโหมดมืด แต่ฉากหลังป๊อปอัปไม่กลายเป็นสีขาว', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'dark.css'), 'utf8');
+  assert.match(css, /\.hud-card \{ background: rgba\(20, 26, 39/);
+  assert.ok(!/\.hud(\.|\s*\{|\s*,)/.test(css), 'ไม่แปลง .hud / .hud.saved / dialog.hud.busy');
+});

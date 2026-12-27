@@ -54,7 +54,11 @@ const lsGet = (k) => { try { return localStorage.getItem(k) || ''; } catch { ret
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
 // เด้งเบา ๆ เมื่อค่าเปลี่ยน (เช่น จำนวนในแถบยืนยัน)
-const bump = (el) => { if (!el || !motionOK()) return; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); };
+// เล่นอนิเมชันเด้งซ้ำ: ทำในเฟรมถัดไป ตอนนั้นหน้าจัดเสร็จแล้ว (ถ้าอ่าน offsetWidth ทันทีหลังวาดรายการใหม่ ต้องจัดหน้าทั้งหน้าก่อน มือถือช้าลงมาก)
+const bump = (el) => {
+  if (!el || !motionOK()) return;
+  requestAnimationFrame(() => { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); });
+};
 // ตัวเลขไหลจากค่าเดิมไปค่าใหม่ (เช่น ราคารวม) · wrap ใส่ข้อความรอบตัวเลข
 function rollNum(el, from, to, fmt, wrap = (s) => s, dur = 520) {
   if (!el) return;
@@ -909,6 +913,36 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
   }, { passive: true });
 }
 
+// เลื่อนไปที่ el (ให้ขอบบนอยู่ต่ำกว่าขอบจอ offset px) แบบนุ่มนวล และเล็งเป้าใหม่ทุกเฟรมจนถึง
+// การ์ดพัสดุที่อยู่นอกจอยังไม่ถูกวาด (content-visibility) ความสูงเป็นค่าประมาณ พอเลื่อนผ่านแล้ววาดจริง ตำแหน่งปลายทางจะขยับ
+function scrollToSettled(el, offset) {
+  const dest = () => Math.round(el.getBoundingClientRect().top + scrollY - offset);
+  if (!motionOK()) {
+    scrollTo(0, dest());
+    requestAnimationFrame(() => scrollTo(0, dest())); // วาดการ์ดรอบปลายทางแล้ว เล็งซ้ำอีกครั้ง
+    return;
+  }
+  const from = scrollY;
+  const dur = Math.min(900, 380 + Math.abs(dest() - from) / 12);
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+  let stop = false;
+  const quit = () => { stop = true; };
+  const opts = { once: true, passive: true };
+  addEventListener('touchstart', quit, opts);
+  addEventListener('wheel', quit, opts);
+  const t0 = performance.now();
+  let settle = 2;
+  const tick = (now) => {
+    if (stop || !el.isConnected) return;
+    const t = Math.min(1, (now - t0) / dur);
+    scrollTo(0, from + (dest() - from) * ease(t));
+    if (t < 1 || (settle-- > 0)) { requestAnimationFrame(tick); return; }
+    removeEventListener('touchstart', quit, opts);
+    removeEventListener('wheel', quit, opts);
+  };
+  requestAnimationFrame(tick);
+}
+
 // ===================== Liquid motion =====================
 // แสงบนผิวกระจกวิ่งตามเมาส์ (การ์ด/ไทล์) · แถบเมนูทึบขึ้นเมื่อเลื่อนหน้า · ป๊อปอัปโตจากจุดที่กด
 if (motionOK() && matchMedia('(hover: hover) and (pointer: fine)').matches) {
@@ -965,8 +999,8 @@ const ROUTES = {
   budget: { title: 'งบประมาณแผนก', render: renderBudget, admin: true, group: 'reports' },
   settings: { title: 'ตั้งค่า', render: renderSettings, admin: true, group: 'settings' },
   sheet: { title: 'Google Sheet', render: renderSheet, admin: true, group: 'settings' },
-  suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true, group: 'settings' },
-  tempdn: { title: 'ใบส่งของชั่วคราว', render: renderTempNotes, admin: true, group: 'settings' },
+  suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true, group: 'suppliers' },
+  tempdn: { title: 'ใบส่งของชั่วคราว', render: renderTempNotes, admin: true, group: 'suppliers' },
   board: { title: 'Live board', render: renderBoard, admin: true, group: 'reports' },
   scan: { title: 'สแกนตั๋วรับของ', render: renderScan, admin: true, group: 'today' },
   // เครื่องพิมพ์ใบเบิก: เปิดได้โดยไม่ต้องเข้าระบบก่อน (หน้านี้ขึ้นจอให้เข้าสู่ระบบเอง) · แท็บย่อยของงานวันนี้
@@ -985,7 +1019,7 @@ function renderNav() {
   // เมนูเจ้าหน้าที่แบ่งตามงาน (6 ข้อ): งานวันนี้ (+ สแกนตั๋ว + เครื่องพิมพ์ใบเบิก) · เบิกพัสดุ · พัสดุคงเหลือ · ประวัติ (ใบเบิก + สต็อก)
   // · รายงาน (รายงาน + ภาพรวม + สถิติ + งบ + Live board) · ตั้งค่า (รายการตัวเลือก + บริษัท + ใบส่งของชั่วคราว + Google Sheet) มีแท็บย่อยในหน้า
   const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['tickets', 'เช็คตั๋ว'], ['help', 'วิธีใช้งาน']];
-  const staff = [['today', 'งานวันนี้', 'today'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['settings', 'ตั้งค่า', 'settings']];
+  const staff = [['today', 'งานวันนี้', 'today'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['suppliers', 'บริษัท', 'suppliers'], ['settings', 'ตั้งค่า', 'settings']];
   const cur = currentRoute();
   const group = ROUTES[cur].group;
   const a = ([k, label, g]) => `<a href="#/${k === 'home' ? '' : k}" class="${k === cur || (g && g === group) ? 'active' : ''}">${label}</a>`;
@@ -1174,7 +1208,8 @@ const SUBTABS = {
   today: [['today', 'งานวันนี้'], ['scan', 'สแกนตั๋ว'], ['print', 'เครื่องพิมพ์ใบเบิก']],
   history: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']],
   // ตัวเลขบนแท็บใบส่งของชั่วคราว = ใบที่ยังไม่ได้กรอกเลขจริง
-  settings: [['settings', 'รายการตัวเลือก'], ['suppliers', 'บริษัท'], ['tempdn', () => `ใบส่งของชั่วคราว${tempDeliveriesView().length ? ` <span class="seg-count warn">${fmtNum(tempDeliveriesView().length)}</span>` : ''}`], ['sheet', 'Google Sheet']],
+  suppliers: [['suppliers', 'บริษัท'], ['tempdn', () => `ใบส่งของชั่วคราว${tempDeliveriesView().length ? ` <span class="seg-count warn">${fmtNum(tempDeliveriesView().length)}</span>` : ''}`]],
+  settings: [['settings', 'รายการตัวเลือก'], ['sheet', 'Google Sheet']],
   reports: [['reports', 'รายงาน'], ['dashboard', 'ภาพรวม'], ['users', 'สถิติผู้ใช้งาน'], ['budget', 'งบประมาณแผนก'], ['board', 'Live board']],
 };
 // ตัวจับเวลาของหน้าที่เปิดอยู่ (เช่น หน้าเช็คตั๋วดึงสถานะใหม่ทุก 1 นาที) ล้างทุกครั้งที่เปลี่ยนหน้า
@@ -1726,7 +1761,7 @@ function renderRequestForm(page) {
   form.note.addEventListener('blur', () => { if (!form.note.value.trim()) showNote(false); });
   const navH = () => $('#nav-bar').offsetHeight;
   const tools = $('.pick-tools');
-  let spy = null;
+  let spy = null, spyToken = 0;
   // เส้นใต้แถบค้นหาขึ้นเฉพาะตอนแถบติดอยู่ใต้เมนู
   if ('IntersectionObserver' in window) {
     const st = new IntersectionObserver(([e]) => tools.classList.toggle('stuck', !e.isIntersecting && e.boundingClientRect.top < navH()),
@@ -1761,20 +1796,25 @@ function renderRequestForm(page) {
     $('#rf-open').classList.toggle('go', picked);
   }
   // แถบสีของขั้นตอนปัจจุบันเลื่อนไปมาแบบของเหลว (แทนการสลับสีทันที)
-  function moveThumb() {
+  // วัดขนาดใหม่เฉพาะเมื่อขั้นตอนเปลี่ยน หรือกรอบเปลี่ยนขนาด (force) · ถ้าวัดทุกครั้งที่วาดรายการใหม่
+  // (พิมพ์ค้นหา/กด +) เบราว์เซอร์ต้องจัดหน้าการ์ดพัสดุทั้งหมดทันที มือถือช้าลง ~100 ms ต่อครั้ง
+  let thumbOn = null;
+  function moveThumb(force = false) {
     const box = $('#rf-steps');
     if (!box) return;
     const on = $('li.on', box);
     const th = $('.steps-thumb', box);
     if (!th) return;
     box.classList.toggle('has-thumb', !!on);
+    if (on === thumbOn && !force) return;
+    thumbOn = on;
     if (!on) return;
     th.style.width = on.offsetWidth + 'px';
     th.style.transform = `translateX(${on.offsetLeft}px)`;
     if (!box.classList.contains('thumb-ready')) requestAnimationFrame(() => box.classList.add('thumb-ready'));
   }
   if ('ResizeObserver' in window) {
-    const ro = new ResizeObserver(() => moveThumb());
+    const ro = new ResizeObserver(() => moveThumb(true));
     ro.observe($('#rf-steps'));
     rfObservers.push(ro);
   }
@@ -1918,13 +1958,16 @@ function renderRequestForm(page) {
     wasEmpty = !items.length;
     drawSummary();
     if (spy) { spy.disconnect(); rfObservers = rfObservers.filter((o) => o !== spy); spy = null; }
-    if (grouped && 'IntersectionObserver' in window) {
+    // ตัวติดตามหัวข้อ A–Z: วัดความสูงเมนูในเฟรมถัดไป (ตอนนี้เพิ่งเปลี่ยนรายการ ถ้าวัดทันทีต้องจัดหน้าทั้งหมดก่อน)
+    const token = ++spyToken;
+    if (grouped && 'IntersectionObserver' in window) requestAnimationFrame(() => {
+      if (token !== spyToken || !tools.isConnected) return;
       const top = navH() + tools.offsetHeight + 4;
       spy = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) markLetter(e.target.dataset.group); },
         { rootMargin: `-${top}px 0px -${Math.max(0, innerHeight - top - 2)}px 0px` });
       $$('#rf-list .pick-group').forEach((g) => spy.observe(g));
       rfObservers.push(spy);
-    }
+    });
     if (tick) { const t = tick; tick = null; afterChange(t); }
   }
   redrawPickList = drawList;
@@ -2055,7 +2098,7 @@ function renderRequestForm(page) {
     const g = b && $(`[data-group="${b.dataset.jump}"]`);
     if (!g) return;
     const offset = $('#nav-bar').offsetHeight + $('.pick-tools').offsetHeight + 8;
-    window.scrollTo({ top: g.getBoundingClientRect().top + window.scrollY - offset, behavior: 'smooth' });
+    scrollToSettled(g, offset);
     const L = $('.pick-letter', g);
     if (L && motionOK()) { L.classList.remove('hit'); void L.offsetWidth; L.classList.add('hit'); }
   });
@@ -6935,6 +6978,40 @@ function ticketDoc(text) {
   return /^[A-Z]{1,5}\d{2,4}-\d{1,6}$/i.test(s) ? s.toUpperCase() : null;
 }
 const findTicket = (doc) => requestsView().find((r) => String(r.request_no).toUpperCase() === doc);
+// สแกนแล้วพิมพ์ใบเบิกทันที (คอมที่ต่อปริ้นเตอร์ · เปิดด้วยทางลัด --kiosk-printing จึงไม่มีหน้าต่างให้กด)
+const SCAN_PRINT_KEY = 'scan-print';
+const scanPrintOn = () => canPrintDirect && lsGet(SCAN_PRINT_KEY) !== '0';
+const scanPrinted = {};
+// เปิดจากทางลัด --kiosk-printing (URL ลงท้าย ?station=1) = Chrome โปรไฟล์ของเครื่องพิมพ์ จำไว้ในโปรไฟล์นั้น
+// เว็บรู้ไม่ได้ว่า Chrome เปิดด้วย --kiosk-printing หรือไม่ จึงใช้เครื่องหมายนี้แทน เพื่อเตือนเมื่อเปิดจาก Chrome ปกติ
+const SCAN_KIOSK_KEY = 'scan-kiosk';
+function scanKiosk() {
+  if (/[?&]station=1\b/.test(location.hash)) lsSet(SCAN_KIOSK_KEY, '1');
+  return lsGet(SCAN_KIOSK_KEY) === '1';
+}
+function scanPrintNote(kind, html) {
+  const el = $('#sc-print');
+  if (!el) return;
+  el.hidden = false;
+  el.className = `sc-print ${kind}`;
+  el.innerHTML = html;
+}
+async function scanPrint(r, { again = false } = {}) {
+  if (!again && scanPrinted[r.id] && Date.now() - scanPrinted[r.id] < 60e3) {
+    scanPrintNote('dup', 'ใบนี้เพิ่งพิมพ์ไปเมื่อสักครู่ ไม่พิมพ์ซ้ำ');
+    return;
+  }
+  scanPrinted[r.id] = Date.now();
+  scanPrintNote('busy', '<span class="spinner"></span> กำลังพิมพ์ใบเบิก…');
+  if (!again) store.act('markArrived', { id: r.id }, { quiet: true }).catch(() => {});
+  try {
+    await printSlip(r);
+    scanPrintNote('ok', `${SCAN_ICON.ok} ส่งใบเบิกเข้าเครื่องพิมพ์แล้ว`);
+  } catch (e) {
+    delete scanPrinted[r.id];
+    scanPrintNote('bad', `พิมพ์ไม่สำเร็จ: ${esc(e.message)}`);
+  }
+}
 
 function leaveScan() {
   scan.gen++;
@@ -6973,8 +7050,10 @@ function renderScan(page) {
         <div class="sc-head">
           <span class="sc-kick"><i></i>สแกนตั๋วรับของ</span>
           <h1>จ่อ QR บนตั๋วที่กล้อง</h1>
-          <p>ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน</p>
+          <p>${canPrintDirect ? 'ระบบเปิดใบเบิกและพิมพ์ออกเครื่องพิมพ์ทันที ไม่ต้องกดอะไร' : 'ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน'}</p>
         </div>
+        ${canPrintDirect ? `<label class="check sc-autoprint"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>
+        <p class="sc-kiosk" id="sc-kiosk"${scanPrintOn() && !scanKiosk() ? '' : ' hidden'}><b>ยังมีหน้าต่าง Print ให้กดทุกครั้ง?</b> Chrome ปกติจะถามก่อนพิมพ์เสมอ ให้ปิดหน้านี้แล้วเปิดจากไอคอน <b>สแกนตั๋ว-พิมพ์ใบเบิก</b> บนหน้าจอ (ทางลัด Chrome <code>--kiosk-printing</code> ที่ลงท้ายด้วย <code>#/scan?station=1</code>)</p>` : ''}
         <div class="sc-result" id="sc-result" aria-live="polite"></div>
         <form class="sc-manual" id="sc-manual" autocomplete="off">
           <label for="sc-doc">ไม่มี QR? พิมพ์เลขที่ใบเบิก</label>
@@ -6998,6 +7077,11 @@ function renderScan(page) {
     else $('.sc').requestFullscreen?.().catch(() => {});
   });
   $('#sc-dev').addEventListener('change', (e) => { lsSet('scan-cam', e.target.value); startCam(); });
+  $('#sc-print-on')?.addEventListener('change', (e) => {
+    lsSet(SCAN_PRINT_KEY, e.target.checked ? '1' : '0');
+    $('#sc-kiosk').hidden = !e.target.checked || scanKiosk();
+    scanIdle();
+  });
   $('#sc-manual').addEventListener('submit', (e) => {
     e.preventDefault();
     primeSound();
@@ -7159,7 +7243,7 @@ function scanIdle() {
   box.innerHTML = `
     <ol class="sc-steps">
       <li><span>1</span><div><b>ผู้เบิกเปิดตั๋วในโทรศัพท์</b><small>หน้าเบิกสำเร็จ · ภาพตั๋วในแกลเลอรี่ · หรือเมนู เช็คตั๋ว</small></div></li>
-      <li><span>2</span><div><b>จ่อ QR ให้กล้อง</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้</small></div></li>
+      <li><span>2</span><div><b>จ่อ QR ให้กล้อง</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้${scanPrintOn() ? ' และพิมพ์ออกทันที' : ''}</small></div></li>
       <li><span>3</span><div><b>จ่ายของ แล้วกดยืนยัน</b><small>ระบบบันทึกว่ารับของแล้ว ในหน้าประวัติเบิก</small></div></li>
     </ol>`;
 }
@@ -7191,6 +7275,16 @@ async function onScan(doc, typed = false) {
   scan.recent = [{ id: r.id, no: r.request_no, name: r.borrower_name, at: Date.now() }, ...scan.recent.filter((x) => x.id !== r.id)].slice(0, 6);
   drawRecent();
   scanShow(r);
+  if (!done && scanPrintOn()) {
+    const fresh = !(scanPrinted[r.id] && Date.now() - scanPrinted[r.id] < 60e3);
+    await scanPrint(r);
+    // พิมพ์แล้วสแกนใบถัดไปต่อได้เลย (ใบเบิกยังแสดงค้างไว้ · QR ใบเดิมที่ยังจ่ออยู่ไม่ถูกอ่านซ้ำ 30 วินาที)
+    if (fresh && currentRoute() === 'scan' && $('#sc-give')) {
+      scan.lastAt = Date.now() + 26e3;
+      clearTimeout(scan.resume);
+      scan.resume = setTimeout(() => { scan.paused = false; $('#sc-cam')?.classList.remove('paused'); }, 1500);
+    }
+  }
 }
 function scanShow(r) {
   const box = $('#sc-result');
@@ -7207,12 +7301,15 @@ function scanShow(r) {
     <div class="sc-who">${deptBadge(r.department)}<div><b>${esc(r.borrower_name)}</b><span>${esc(r.department_full || r.department)} · เบิก ${esc(fmtDateTime(r.created_at))}</span></div></div>
     <ul class="sc-items">${r.items.map((l, i) => `<li style="--i:${i}">${artImg(l)}<span class="sc-iname">${esc(l.name)}<small>${esc(l.code || '')}</small></span><b>${fmtNum(l.qty)}<small>${esc(l.unit || '')}</small></b></li>`).join('')}</ul>
     <p class="sc-sum">${fmtNum(r.items.length)} รายการ · รวม <b>${fmtNum(units)}</b> หน่วย</p>
+    <p class="sc-print" id="sc-print" role="status" hidden></p>
     <div class="sc-acts">
       ${done ? '' : `<button type="button" class="btn primary lg sc-give" id="sc-give">${SCAN_ICON.ok} จ่ายของแล้ว · ยืนยันรับของ</button>`}
       <button type="button" class="btn lg sc-next" id="sc-next">${done ? 'สแกนใบถัดไป' : 'ยกเลิก · สแกนใบอื่น'}</button>
       <a class="link sc-more" href="#/requests?doc=${encodeURIComponent(r.request_no)}">ดูใบเบิกเต็ม ›</a>
+      ${canPrintDirect ? '<button type="button" class="link sc-more" id="sc-reprint">พิมพ์ใบเบิกอีกครั้ง</button>' : ''}
     </div>`;
   $('#sc-next').addEventListener('click', resumeScan);
+  $('#sc-reprint')?.addEventListener('click', () => scanPrint(r, { again: true }));
   $('#sc-give')?.addEventListener('click', () => {
     setReceived(r.id, true);
     const nr = requestsView().find((x) => x.id === r.id) || r;
