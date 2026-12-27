@@ -809,8 +809,8 @@ async function login(pin, user) {
   ssSet('user', user);
   lsSet('last-user', user);
   renderMode();
-  // เข้าสู่ระบบแล้วไปหน้างานวันนี้ทันที (ยกเว้นเปิดมาจากลิงก์/QR ของใบเบิกใบใดใบหนึ่ง หรืออยู่หน้าเครื่องพิมพ์ใบเบิก ให้อยู่หน้าเดิม)
-  const target = /[?&]doc=/.test(location.hash) || currentRoute() === 'print' ? null : '#/today';
+  // เข้าสู่ระบบแล้วไปหน้างานวันนี้ทันที (ยกเว้นเปิดมาจากลิงก์/QR ของใบเบิกใบใดใบหนึ่ง หรือเครื่องที่เคาน์เตอร์เปิดหน้าสแกน/เครื่องพิมพ์ใบเบิกไว้ ให้อยู่หน้าเดิม)
+  const target = /[?&]doc=/.test(location.hash) || ['print', 'scan'].includes(currentRoute()) ? null : '#/today';
   if (target && location.hash !== target) location.hash = target;
   else route();
   hud.success();
@@ -3015,7 +3015,7 @@ async function printButton(r, btn) {
 // ===================== เครื่องพิมพ์ใบเบิก (#/print): สแกนตั๋ว QR แล้วพิมพ์ใบเบิกทันที =====================
 // เปิดค้างบนคอมในห้องพัสดุที่ต่อปริ้นเตอร์ USB และตัวรับสัญญาณของเครื่องสแกนไร้สาย (เครื่องสแกนทำงานเหมือนคีย์บอร์ด)
 // อ่านการสแกนจากปุ่มที่กด (BorrowCore.scanChar) จึงได้ข้อความถูกแม้ Windows ตั้งแป้นพิมพ์ภาษาไทย
-const printer = { started: false, buf: '', lastKey: 0, recent: {}, fails: 0, busy: false, wake: null, hold: 0, blurBeep: 0 };
+const printer = { started: false, recent: {}, fails: 0, busy: false, wake: null, hold: 0, blurBeep: 0 };
 const PRINT_AUTO_KEY = 'print-auto';
 function leavePrinter() {
   printer.started = false;
@@ -3157,24 +3157,52 @@ function stationBlock() {
   el.classList.toggle('warn', !!html && printer.started);
   el.innerHTML = html;
 }
+// ---------- ตัวรับเครื่องสแกน QR (เช่น CLABEL T585HW) ใช้ร่วมกันทั้งหน้า #/print และ #/scan ----------
+// เครื่องสแกนส่งข้อความมาเหมือนพิมพ์คีย์บอร์ดเร็ว ๆ แล้วปิดท้ายด้วย Enter (บางเครื่องตั้งเป็น Tab, Ctrl+J หรือไม่มีตัวปิดท้าย รับได้ทุกแบบ)
+const gun = { buf: '', lastKey: 0, mute: 0, idle: 0 };
+const GUN_FULL = /[?&]doc=[^&#]+&t=[a-z0-9]{12,}$/; // ลิงก์ตั๋วครบทั้งเลขที่และรหัสลับแล้ว ไม่ต้องรอ Enter
+function gunSink() {
+  if (!isAdmin() || $('dialog[open]:not(.hud)')) return null;
+  const key = currentRoute();
+  if (key === 'print') return printer.started ? handleScan : null;
+  return key === 'scan' ? gunScan : null;
+}
+function gunFire(sink, field) {
+  clearTimeout(gun.idle);
+  const text = gun.buf;
+  gun.buf = '';
+  // Enter ที่ตามมาทีหลัง (CR+LF) ต้องไม่ไปกดปุ่ม "จ่ายของแล้ว" ที่เพิ่งขึ้นมาและได้โฟกัสอยู่
+  gun.mute = performance.now() + 500;
+  if (field) { field.value = ''; field.blur(); }
+  primeSound();
+  sink(text);
+}
 addEventListener('keydown', (e) => {
-  if (currentRoute() !== 'print' || !printer.started || !isAdmin()) return;
-  if (e.target.closest?.('input, textarea, select')) return;
+  const sink = gunSink();
+  if (!sink) return;
   const now = performance.now();
-  if (now - printer.lastKey > 250) printer.buf = '';
-  printer.lastKey = now;
-  if (e.code === 'Enter' || e.code === 'NumpadEnter') {
-    if (!printer.buf) return;
+  const end = ['Enter', 'NumpadEnter', 'Tab'].includes(e.code) || (e.ctrlKey && e.code === 'KeyJ');
+  if (end && now < gun.mute) { e.preventDefault(); e.stopPropagation(); return; }
+  if (!end && (e.ctrlKey || e.altKey || e.metaKey)) return;
+  if (now - gun.lastKey > 250) gun.buf = '';
+  // ช่องพิมพ์เลขที่ใบเบิกมีเคอร์เซอร์อยู่: คนพิมพ์เองปล่อยตามปกติ แต่ถ้าเป็นลิงก์ตั๋วแปลว่ามาจากเครื่องสแกน รับแทนแล้วล้างช่อง
+  const field = e.target.closest?.('input:not([type=checkbox]), textarea') || null;
+  if (end) {
+    if (gun.buf.length < 6 || (field && !/[?&]doc=/.test(gun.buf))) { gun.buf = ''; return; }
     e.preventDefault();
-    const code = printer.buf;
-    printer.buf = '';
-    handleScan(code);
+    e.stopPropagation();
+    gunFire(sink, field);
     return;
   }
   const ch = BorrowCore.scanChar(e.code, e.shiftKey);
-  if (ch) { printer.buf += ch; e.preventDefault(); }
+  if (!ch) return;
+  gun.lastKey = now;
+  gun.buf += ch;
+  if (!field) e.preventDefault();
+  clearTimeout(gun.idle);
+  if (GUN_FULL.test(gun.buf)) gun.idle = setTimeout(() => { const to = gunSink(); if (to) gunFire(to, field); }, 180);
 }, true);
-['blur', 'focus'].forEach((ev) => addEventListener(ev, () => { if (currentRoute() === 'print') stationBlock(); }));
+['blur', 'focus'].forEach((ev) => addEventListener(ev, () => { if (currentRoute() === 'print') stationBlock(); else if (currentRoute() === 'scan') gunPanel(); }));
 
 function renderPrintStation(page) {
   document.body.classList.add('station-mode');
@@ -5093,7 +5121,7 @@ function renderToday(page) {
         </ul>
       </section>
       <div class="shortcuts">
-        <a class="card shortcut" href="#/scan"><span class="sc-ic">${SCAN_ICON.qr}</span><span><b>สแกนตั๋ว (กล้อง)</b><small>ดูรายการแล้วกดจ่ายของ</small></span></a>
+        <a class="card shortcut" href="#/scan"><span class="sc-ic">${SCAN_ICON.qr}</span><span><b>สแกนตั๋ว</b><small>ดูรายการแล้วกดจ่ายของ</small></span></a>
         <a class="card shortcut" href="#/print"><span class="sc-ic">${ICON.doc}</span><span><b>เครื่องพิมพ์ใบเบิก</b><small>เครื่องสแกนที่เคาน์เตอร์ · พิมพ์ใบเบิกทันที</small></span></a>
         <a class="card shortcut" href="#/board"><span class="sc-ic tv">${ICON.tv}</span><span><b>Live board</b><small>เปิดบนจอทีวีห้องพัสดุ</small></span></a>
         <a class="card shortcut" href="#/dashboard"><span class="sc-ic">${ICON.withdraw}</span><span><b>ภาพรวม</b><small>สต็อก มูลค่า และกราฟ</small></span></a>
@@ -6937,6 +6965,8 @@ function alertSignal() {
 $('#btn-help').addEventListener('click', showTour);
 // เปิดเองทุกครั้งที่เข้าเว็บ (ไม่แสดงซ้อนหน้าต่างอื่น · ข้ามเมื่อเป็นการทดสอบอัตโนมัติ)
 function autoTour() {
+  // เครื่องที่เคาน์เตอร์ (#/scan) เปิดมายังไม่ได้เข้าระบบ: ถามรหัสเลย ไม่ใช่ป๊อปอัปสอนใช้งาน
+  if (/^#\/?scan\b/.test(location.hash)) { if (!isAdmin() && !modalOpen()) $('#btn-admin').click(); return; }
   if (navigator.webdriver || currentRoute() === 'board' || currentRoute() === 'print') return;
   if (modalOpen() || $('.hud')) { setTimeout(autoTour, 1500); return; }
   showTour();
@@ -7059,8 +7089,12 @@ function renderScan(page) {
       <aside class="sc-side">
         <div class="sc-head">
           <span class="sc-kick"><i></i>สแกนตั๋วรับของ</span>
-          <h1>จ่อ QR บนตั๋วที่กล้อง</h1>
+          <h1 id="sc-h1"></h1>
           <p>${canPrintDirect ? 'ระบบเปิดใบเบิกและพิมพ์ออกเครื่องพิมพ์ทันที ไม่ต้องกดอะไร' : 'ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน'}</p>
+        </div>
+        <div class="sc-src" role="group" aria-label="อ่าน QR ด้วย">
+          <button type="button" data-src="gun">${SCAN_ICON.qr}เครื่องสแกน</button>
+          <button type="button" data-src="cam">${SCAN_ICON.cam}กล้อง</button>
         </div>
         ${canPrintDirect ? `<label class="check sc-autoprint"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>
         <p class="sc-kiosk" id="sc-kiosk"${scanPrintOn() && !scanKiosk() ? '' : ' hidden'}><b>ยังมีหน้าต่าง Print ให้กดทุกครั้ง?</b> Chrome ปกติจะถามก่อนพิมพ์เสมอ ให้ปิดหน้านี้แล้วเปิดจากไอคอน <b>สแกนตั๋ว-พิมพ์ใบเบิก</b> บนหน้าจอ (ทางลัด Chrome <code>--kiosk-printing</code> ที่ลงท้ายด้วย <code>#/scan?station=1</code>)</p>` : ''}
@@ -7071,12 +7105,21 @@ function renderScan(page) {
           <button type="submit" class="btn">เปิด</button></div>
         </form>
         <div class="sc-recent" id="sc-recent"></div>
+        <details class="sc-gunhelp" id="sc-gunhelp">
+          <summary>เครื่องสแกนยิงแล้วไม่มีอะไรขึ้น?</summary>
+          <ol>
+            <li>เสียบสาย USB หรือตัวรับสัญญาณของเครื่องสแกนที่คอมเครื่องนี้ แล้วคลิกที่หน้านี้ 1 ครั้ง</li>
+            <li>เปิด Notepad แล้วยิง QR บนตั๋ว ถ้าไม่มีตัวหนังสือขึ้น แปลว่าเครื่องสแกนไม่ได้อยู่โหมดคีย์บอร์ด ให้สแกนบาร์โค้ด <b>USB Keyboard / HID</b> ในคู่มือของเครื่อง</li>
+            <li>ถ้าอ่าน QR บนจอมือถือไม่ติด เพิ่มความสว่างจอ และถือห่างประมาณ 10–15 ซม.</li>
+          </ol>
+          <p class="sc-raw">ข้อความล่าสุดที่เครื่องสแกนส่งมา: <code id="sc-raw">ยังไม่มี</code></p>
+        </details>
       </aside>
     </section>`);
   scanIdle();
   drawRecent();
-  const video = $('#sc-video');
-  $('#sc-start').addEventListener('click', () => { primeSound(); startCam(); });
+  $('#sc-start').addEventListener('click', () => { primeSound(); setScanSrc('cam'); });
+  $('.sc-src').addEventListener('click', (e) => { const b = e.target.closest('[data-src]'); if (b) { b.blur(); setScanSrc(b.dataset.src); } });
   $('#sc-flip').addEventListener('click', (e) => {
     const on = $('#sc-cam').classList.toggle('mirror');
     e.currentTarget.setAttribute('aria-pressed', String(on));
@@ -7091,6 +7134,7 @@ function renderScan(page) {
     lsSet(SCAN_PRINT_KEY, e.target.checked ? '1' : '0');
     $('#sc-kiosk').hidden = !e.target.checked || scanKiosk();
     scanIdle();
+    gunPanel();
   });
   $('#sc-manual').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -7103,7 +7147,45 @@ function renderScan(page) {
   });
   page.addEventListener('pointerdown', primeSound, { once: true });
   scanWake();
-  startCam(video);
+  setScanSrc(scanSrc(), false);
+}
+// อ่าน QR ด้วยอะไร: 'gun' = เครื่องสแกน USB (ไม่เปิดกล้อง) · 'cam' = เว็บแคม · จำไว้ในเครื่องนี้
+// เลือกกล้องอยู่ก็ยังยิงเครื่องสแกนได้เสมอ
+const SCAN_SRC_KEY = 'scan-src';
+const scanSrc = () => (lsGet(SCAN_SRC_KEY) === 'gun' ? 'gun' : 'cam');
+function setScanSrc(src, save = true) {
+  if (save) lsSet(SCAN_SRC_KEY, src);
+  const isGun = src === 'gun';
+  $('.sc').classList.toggle('gun', isGun);
+  $$('.sc-src [data-src]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === src)));
+  $('#sc-h1').textContent = isGun ? 'ยิงเครื่องสแกนที่ QR บนตั๋ว' : 'จ่อ QR บนตั๋วที่กล้อง';
+  if ($('#sc-result').classList.contains('idle')) scanIdle();
+  if (isGun) { stopCam(); gunPanel(); } else startCam();
+}
+function stopCam() {
+  scan.gen++;
+  clearTimeout(scan.timer);
+  scan.stream?.getTracks().forEach((t) => t.stop());
+  scan.stream = null;
+}
+// จอซ้ายตอนใช้เครื่องสแกน: พร้อมรับ หรือเตือนว่าหน้าต่างนี้ไม่ได้อยู่ด้านหน้า (การยิงจะไปลงโปรแกรมอื่น)
+function gunPanel() {
+  const off = $('#sc-off');
+  if (!off || !$('.sc.gun')) return;
+  const front = document.hasFocus();
+  off.hidden = false;
+  off.classList.toggle('lost', !front);
+  $('.sc-off-ic', off).innerHTML = front ? SCAN_ICON.qr : SCAN_ICON.warn;
+  $('#sc-off-t').textContent = front ? 'พร้อมรับเครื่องสแกน' : 'คลิกที่หน้าจอนี้ก่อน';
+  $('#sc-off-p').textContent = front ? `ยิงไปที่ QR บนมือถือของผู้เบิก${scanPrintOn() ? ' ใบเบิกจะพิมพ์ออกทันที' : ''}` : 'หน้าต่างนี้ไม่ได้อยู่ด้านหน้า การสแกนจะไปลงโปรแกรมอื่นแทน';
+  $('#sc-start').hidden = true;
+}
+function gunScan(text) {
+  const raw = $('#sc-raw');
+  if (raw) raw.textContent = text.replace(/([?&]t=).+$/, '$1…'); // ไม่โชว์รหัสลับของตั๋วบนจอ
+  const doc = ticketDoc(text);
+  if (doc) onScan(doc);
+  else scanBad('QR นี้ไม่ใช่ตั๋วเบิกพัสดุ', `เครื่องสแกนอ่านได้ "${text.slice(0, 60)}" ให้ผู้เบิกเปิดตั๋วในโทรศัพท์แล้วยิงใหม่`);
 }
 async function scanWake() {
   if (scan.wake || !navigator.wakeLock || document.visibilityState !== 'visible') return;
@@ -7112,11 +7194,11 @@ async function scanWake() {
 document.addEventListener('visibilitychange', () => { if (currentRoute() === 'scan' && document.visibilityState === 'visible') scanWake(); });
 
 async function startCam() {
-  const gen = ++scan.gen;
-  clearTimeout(scan.timer);
-  scan.stream?.getTracks().forEach((t) => t.stop());
-  scan.stream = null;
+  stopCam();
+  const gen = scan.gen;
   const off = $('#sc-off');
+  off?.classList.remove('lost');
+  if (off) $('.sc-off-ic', off).innerHTML = SCAN_ICON.cam;
   const say = (t, p, btn) => {
     if (!off) return;
     off.hidden = false;
@@ -7151,7 +7233,7 @@ async function startCam() {
     if (gen !== scan.gen) return;
     const denied = e.name === 'NotAllowedError' || e.name === 'SecurityError';
     say(denied ? 'ยังไม่ได้อนุญาตให้ใช้กล้อง' : e.name === 'NotFoundError' ? 'ไม่พบกล้องที่เครื่องนี้' : 'เปิดกล้องไม่สำเร็จ',
-      denied ? 'กดไอคอน 🔒 หรือ 📷 ที่แถบที่อยู่ด้านบน → อนุญาตกล้อง แล้วกด เปิดกล้อง' : e.name === 'NotFoundError' ? 'ต่อเว็บแคมแล้วกด เปิดกล้อง · หรือพิมพ์เลขที่ใบเบิกด้านขวาแทน' : `${esc(e.message || e.name)} · ปิดโปรแกรมอื่นที่ใช้กล้องอยู่แล้วลองใหม่`, true);
+      denied ? 'กดไอคอน 🔒 หรือ 📷 ที่แถบที่อยู่ด้านบน → อนุญาตกล้อง แล้วกด เปิดกล้อง' : e.name === 'NotFoundError' ? 'ถ้าใช้เครื่องสแกน USB ยิงได้เลย (หรือเลือก <b>เครื่องสแกน</b> ด้านขวา) · ถ้าใช้เว็บแคม ต่อกล้องแล้วกด เปิดกล้อง' : `${esc(e.message || e.name)} · ปิดโปรแกรมอื่นที่ใช้กล้องอยู่แล้วลองใหม่`, true);
   }
 }
 async function listCams(stream) {
@@ -7253,7 +7335,7 @@ function scanIdle() {
   box.innerHTML = `
     <ol class="sc-steps">
       <li><span>1</span><div><b>ผู้เบิกเปิดตั๋วในโทรศัพท์</b><small>หน้าเบิกสำเร็จ · ภาพตั๋วในแกลเลอรี่ · หรือเมนู เช็คตั๋ว</small></div></li>
-      <li><span>2</span><div><b>จ่อ QR ให้กล้อง</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้${scanPrintOn() ? ' และพิมพ์ออกทันที' : ''}</small></div></li>
+      <li><span>2</span><div><b>${scanSrc() === 'gun' ? 'ยิงเครื่องสแกนที่ QR' : 'จ่อ QR ให้กล้อง'}</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้${scanPrintOn() ? ' และพิมพ์ออกทันที' : ''}</small></div></li>
       <li><span>3</span><div><b>จ่ายของ แล้วกดยืนยัน</b><small>ระบบบันทึกว่ารับของแล้ว ในหน้าประวัติเบิก</small></div></li>
     </ol>`;
 }
