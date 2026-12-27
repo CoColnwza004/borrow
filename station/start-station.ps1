@@ -281,9 +281,10 @@ static void Guard() {
       if (StationPid != 0 && pid == (uint)StationPid) { page = f; continue; }
       if (page == System.IntPtr.Zero) continue;
       if (now - person < 1000 || now > System.Threading.Interlocked.Read(ref until)) { page = System.IntPtr.Zero; continue; }
-      if (now - first > 10000) { first = now; tries = 0; }
-      if (++tries > 20) { notes.Enqueue("gave up keeping the page in front of " + Describe(f)); page = System.IntPtr.Zero; continue; }
       string who = Describe(f);
+      if (System.Text.RegularExpressions.Regex.IsMatch(who, "^(explorer|StartMenuExperienceHost|SearchHost|SearchApp|ShellExperienceHost|ShellHost|LockApp)/")) { page = System.IntPtr.Zero; continue; }   // Task View, taskbar, Start: a person, also by touchpad
+      if (now - first > 10000) { first = now; tries = 0; }
+      if (++tries > 20) { notes.Enqueue("gave up keeping the page in front of " + who); page = System.IntPtr.Zero; continue; }
       bool ok = Raise(page);
       if (ok || tries == 1) notes.Enqueue((ok ? "page back in front of " : "could not yet pass ") + who);
     } catch { }

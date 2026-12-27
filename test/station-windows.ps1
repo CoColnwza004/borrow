@@ -85,10 +85,16 @@ Check 'page back in front of a window that pushed in' ([T.W]::Front() -eq $b.Pro
 [void][T.W]::SetCursorPos(200, 150); [T.W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [T.W]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 Start-Sleep 2
 Check 'a clicked window stays in front' ([T.W]::Front() -eq $thief.Id) "front pid $([T.W]::Front()), clicked $($thief.Id)"
+# Windows' own windows (Task View, Start, here: Run) are opened by a person, also without a key or a click (touchpad)
+Stop-Process -Id $thief.Id -Force -ErrorAction SilentlyContinue
+[void](Call '/front' 'POST'); Start-Sleep 2
+(New-Object -ComObject Shell.Application).FileRun()
+Start-Sleep 2
+$who = (Get-Process -Id ([T.W]::Front())).ProcessName
+Check 'a Windows window stays in front' ($who -eq 'explorer') $who
 Start-Sleep 3
 $notes = @(Get-Content "$dir\station.log" | Where-Object { $_ -match 'page back in front of' })
 Check 'written in the log' ($notes.Count -ge 1) ($notes -join ' | ')
-Stop-Process -Id $thief.Id -Force -ErrorAction SilentlyContinue
 
 # Remembered login: encrypted on disk, comes back the same
 [void](Call '/login' 'POST' "printer`n9876")
