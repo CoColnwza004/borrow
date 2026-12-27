@@ -1,12 +1,14 @@
-# Installs the print station for the signed-in Windows user (admin only for the one browser policy):
-#  - copies start-station.ps1 to %LOCALAPPDATA%\print-station
+# Installs the print station for the signed-in Windows user (admin only for the browser policies):
+#  - stops the station if it is running, then copies start-station.ps1 to %LOCALAPPDATA%\print-station
 #  - Startup folder: shortcut that runs it hidden at every sign-in (replaces the older shortcut that opened #/print)
 #  - Desktop: shortcut to run it now / again
-#  - Chrome and Edge print to the Windows default printer, not the printer used last
-#    (policy PrintPreviewUseSystemDefaultPrinter, machine-wide: asks for admin once via UAC)
+#  - Chrome and Edge policies, machine-wide, one UAC prompt:
+#      LoopbackNetworkAllowedForUrls / LocalNetworkAccessAllowedForUrls  = our web site may talk to the helper on 127.0.0.1
+#      PrintPreviewUseSystemDefaultPrinter = when the helper is not running, print on the Windows default printer
+#  - starts the station
 # Run:  install-station.cmd  (double-click)  or  powershell -ExecutionPolicy Bypass -File install-station.ps1
 # Remove: install-station.ps1 -Uninstall
-param([string]$Url = 'https://pakkred-supply.pkkhossupply.workers.dev/#/scan?station=1', [switch]$Uninstall)
+param([string]$Url = 'https://pakkred-supply.pkkhossupply.workers.dev/#/scan?station=1', [switch]$Uninstall, [switch]$NoStart)
 $ErrorActionPreference = 'Stop'
 # Thai names built from code points (this file is ASCII: Windows PowerShell 5.1 reads it as ANSI)
 $name = -join [char[]](0x0E2A,0x0E41,0x0E01,0x0E19,0x0E15,0x0E31,0x0E4B,0x0E27,0x2D,0x0E1E,0x0E34,0x0E21,0x0E1E,0x0E4C,0x0E43,0x0E1A,0x0E40,0x0E1A,0x0E34,0x0E01)   # scan ticket - print slip
@@ -21,16 +23,29 @@ function Remove-StationLink([string]$folder, [string]$base) {
   if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force; Write-Host "removed $p" }
 }
 
+# Stop the running station (older versions too): the helper first, then its own Chrome window. Other Chrome windows are not touched.
+function Stop-Station {
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*print-station\start-station.ps1*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $b = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$dir*" -and $_.CommandLine -notlike '*--type=*' })
+  foreach ($x in $b) { $p = Get-Process -Id $x.ProcessId -ErrorAction SilentlyContinue; if ($p) { [void]$p.CloseMainWindow() } }
+  if ($b) { Start-Sleep 3 }
+  foreach ($x in $b) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+Stop-Station
 if ($Uninstall) {
   Remove-StationLink $startup $name
   Remove-StationLink $desktop $name
+  Remove-Item -LiteralPath (Join-Path $dir 'login.dat') -Force -ErrorAction SilentlyContinue
   Write-Host 'Uninstalled (the Chrome profile in %LOCALAPPDATA%\print-station is kept).'
-  Write-Host 'To also undo the browser policy, as admin: reg delete "HKLM\SOFTWARE\Policies\Google\Chrome" /v PrintPreviewUseSystemDefaultPrinter /f'
+  Write-Host 'The Chrome/Edge policies are kept: see chrome://policy.'
   exit
 }
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-station.ps1') -Destination $script -Force
+Unblock-File -LiteralPath $script
 
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Url `"$Url`""
@@ -54,20 +69,32 @@ foreach ($folder in @($startup, $desktop)) {
 # The old Startup shortcut opened #/print in the same Chrome profile: one window is enough
 Remove-StationLink $startup $old
 
-# Chrome normally preselects the printer used last; this policy makes it use the Windows default
-# (= the USB printer start-station.ps1 picked). Policies live under HKLM and need admin: one UAC prompt.
-function Test-PrintPolicy {
-  foreach ($k in @('HKLM:\SOFTWARE\Policies\Google\Chrome', 'HKCU:\Software\Policies\Google\Chrome')) {
-    if ((Get-ItemProperty -Path $k -Name PrintPreviewUseSystemDefaultPrinter -ErrorAction SilentlyContinue).PrintPreviewUseSystemDefaultPrinter -eq 1) { return $true }
+# Browser policies live under HKLM and need admin: one UAC prompt, only for what is missing.
+$site = ([Uri]$Url).GetLeftPart([UriPartial]::Authority)
+function Get-PolicyCommands {
+  foreach ($root in @('SOFTWARE\Policies\Google\Chrome', 'SOFTWARE\Policies\Microsoft\Edge')) {
+    if ((Get-ItemProperty -Path "HKLM:\$root" -Name PrintPreviewUseSystemDefaultPrinter -ErrorAction SilentlyContinue).PrintPreviewUseSystemDefaultPrinter -ne 1) {
+      "reg add `"HKLM\$root`" /v PrintPreviewUseSystemDefaultPrinter /t REG_DWORD /d 1 /f"
+    }
+    # Lists of web sites, one numbered value each: keep what is there and add ours at the end
+    foreach ($name in @('LoopbackNetworkAllowedForUrls', 'LocalNetworkAccessAllowedForUrls')) {
+      $max = 0
+      $found = $false
+      $k = Get-Item -Path "HKLM:\$root\$name" -ErrorAction SilentlyContinue
+      if ($k) { foreach ($v in $k.GetValueNames()) { if ($k.GetValue($v) -eq $site) { $found = $true }; if ($v -match '^\d+$') { $max = [Math]::Max($max, [int]$v) } } }
+      if (-not $found) { "reg add `"HKLM\$root\$name`" /v $($max + 1) /t REG_SZ /d `"$site`" /f" }
+    }
   }
-  return $false
 }
-if (-not (Test-PrintPolicy)) {
-  Write-Host 'Windows will ask for admin permission once (Chrome/Edge: print to the default printer)...'
-  $reg = 'reg add "HKLM\SOFTWARE\Policies\Google\Chrome" /v PrintPreviewUseSystemDefaultPrinter /t REG_DWORD /d 1 /f & reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v PrintPreviewUseSystemDefaultPrinter /t REG_DWORD /d 1 /f'
-  try { Start-Process -FilePath cmd.exe -ArgumentList "/c $reg" -Verb RunAs -Wait -WindowStyle Hidden } catch { }
-  if (Test-PrintPolicy) { Write-Host 'Browser policy set.' }
-  else { Write-Warning 'Browser policy NOT set (admin permission refused). Printing still works, but after switching printers Chrome may keep the printer it used last.' }
+$todo = @(Get-PolicyCommands)
+if ($todo) {
+  Write-Host 'Windows will ask for admin permission once (browser settings for this web site)...'
+  try { Start-Process -FilePath cmd.exe -ArgumentList "/c $($todo -join ' & ')" -Verb RunAs -Wait -WindowStyle Hidden } catch { }
+  if (@(Get-PolicyCommands)) { Write-Warning 'Browser settings NOT set (admin permission refused). When Chrome asks to access other apps and services on this device, click Allow.' }
+  else { Write-Host 'Browser settings done.' }
 }
-Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows' -Name LegacyDefaultPrinterMode -Value 1 -Type DWord
-Write-Host 'Installed. It runs at every sign-in; double-click the desktop shortcut to start it now.'
+if (-not $NoStart) {
+  Start-Process -FilePath $ps -ArgumentList $argLine -WorkingDirectory $dir -WindowStyle Hidden
+  Write-Host 'Starting the station...'
+}
+Write-Host 'Installed. It opens by itself at every sign-in; the desktop shortcut opens it again after Exit.'

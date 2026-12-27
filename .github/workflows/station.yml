@@ -1,0 +1,16 @@
+# ทดสอบโปรแกรมสถานีพิมพ์ (station/) บน Windows จริง รันเฉพาะเมื่อแก้ไฟล์ของโปรแกรม ไม่เรียกเว็บจริงหรือ Google Sheet
+name: station
+on:
+  push:
+    paths: ['station/**', 'docs/station/**', 'test/station-windows.*', '.github/workflows/station.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and use the station
+        shell: powershell
+        run: ./test/station-windows.ps1

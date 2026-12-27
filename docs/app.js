@@ -691,6 +691,7 @@ function renderMode() {
 
 $('#btn-admin').addEventListener('click', safe(async () => {
   if (isAdmin()) {
+    stationForget();
     clearLogin();
     state.sheet = null;
     ssDel(ADMIN_CACHE_KEY);
@@ -722,6 +723,7 @@ function pinForm(error = '', user = '') {
       <p class="pc-msg${error ? ' err' : ''}" role="alert">${error ? esc(error) : DEMO ? 'โหมดทดลอง: ชื่อผู้ใช้ admin รหัส 1234' : 'ใส่ชื่อผู้ใช้ แล้วกดรหัส PIN'}</p>
       <label class="pc-user">${ICON.user}<input id="pc-user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next"
         placeholder="ชื่อผู้ใช้ (username)" aria-label="ชื่อผู้ใช้" value="${esc(user || lsGet('last-user'))}"></label>
+      ${station.info ? '<label class="pc-keep"><input type="checkbox" id="pc-keep" checked> จำไว้ในคอมเครื่องนี้ เปิดคอมแล้วพร้อมสแกนเลย</label>' : ''}
       <div class="pc-dots${error ? ' shake' : ''}" aria-hidden="true">${'<i></i>'.repeat(PIN_LENGTH)}</div>
       <span class="vh" aria-live="polite" id="pc-count"></span>
     </div>
@@ -772,8 +774,9 @@ function pinForm(error = '', user = '') {
         return;
       }
       busy = true;
+      const keep = !!$('#pc-keep', d)?.checked;
       // ให้เห็นจุดสุดท้ายเต็มก่อนหน้าใส่รหัสหายไป
-      setTimeout(() => close(() => login(pin, u)), motionOK() ? 160 : 0);
+      setTimeout(() => close(() => login(pin, u, keep)), motionOK() ? 160 : 0);
     }
   };
   const back = () => { if (busy) return; if (pin) { pin = pin.slice(0, -1); draw(); } else close(); };
@@ -791,7 +794,7 @@ function pinForm(error = '', user = '') {
   if (error && motionOK()) navigator.vibrate?.([70, 50, 70]);
 }
 
-async function login(pin, user) {
+async function login(pin, user, keep = false) {
   const hud = loginHud();
   state.pin = pin;
   state.user = user;
@@ -808,9 +811,10 @@ async function login(pin, user) {
   sessionStorage.setItem('pin', state.pin);
   ssSet('user', user);
   lsSet('last-user', user);
+  if (keep) stationCall('/login', { post: true, body: `${user}\n${pin}` }).catch((e) => toast('จำการเข้าสู่ระบบไม่สำเร็จ: ' + e.message, true));
   renderMode();
   // เข้าสู่ระบบแล้วไปหน้างานวันนี้ทันที (ยกเว้นเปิดมาจากลิงก์/QR ของใบเบิกใบใดใบหนึ่ง หรือเครื่องที่เคาน์เตอร์เปิดหน้าสแกน/เครื่องพิมพ์ใบเบิกไว้ ให้อยู่หน้าเดิม)
-  const target = /[?&]doc=/.test(location.hash) || ['print', 'scan'].includes(currentRoute()) ? null : '#/today';
+  const target = /[?&]doc=/.test(location.hash) || currentRoute() === 'scan' ? null : '#/today';
   if (target && location.hash !== target) location.hash = target;
   else route();
   hud.success();
@@ -1002,21 +1006,21 @@ const ROUTES = {
   suppliers: { title: 'บริษัทผู้จำหน่าย', render: renderSuppliers, admin: true, group: 'suppliers' },
   tempdn: { title: 'ใบส่งของชั่วคราว', render: renderTempNotes, admin: true, group: 'suppliers' },
   board: { title: 'Live board', render: renderBoard, admin: true, group: 'reports' },
-  scan: { title: 'สแกนตั๋วรับของ', render: renderScan, admin: true, group: 'today' },
-  // เครื่องพิมพ์ใบเบิก: เปิดได้โดยไม่ต้องเข้าระบบก่อน (หน้านี้ขึ้นจอให้เข้าสู่ระบบเอง) · แท็บย่อยของงานวันนี้
-  print: { title: 'เครื่องพิมพ์ใบเบิก', render: renderPrintStation, group: 'today' },
+  // สแกนตั๋ว + เครื่องพิมพ์ใบเบิก (เดิมแยกเป็น #/print ลิงก์เดิมพามาที่นี่)
+  scan: { title: 'สแกนตั๋ว · พิมพ์ใบเบิก', render: renderScan, admin: true, group: 'today' },
   help: { title: 'วิธีใช้งาน', render: renderHelp },
 };
 
 function currentRoute() {
   // เจ้าหน้าที่ที่เปิดหน้าแรก = หน้างานวันนี้
-  const key = location.hash.replace(/^#\/?/, '').split('?')[0] || (isAdmin() ? 'today' : 'home');
+  const at = location.hash.replace(/^#\/?/, '').split('?')[0];
+  const key = at === 'print' ? 'scan' : at || (isAdmin() ? 'today' : 'home');
   return ROUTES[key] && (!ROUTES[key].admin || isAdmin()) ? key : 'home';
 }
 const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 function renderNav() {
-  // เมนูเจ้าหน้าที่แบ่งตามงาน (6 ข้อ): งานวันนี้ (+ สแกนตั๋ว + เครื่องพิมพ์ใบเบิก) · เบิกพัสดุ · พัสดุคงเหลือ · ประวัติ (ใบเบิก + สต็อก)
+  // เมนูเจ้าหน้าที่แบ่งตามงาน (6 ข้อ): งานวันนี้ (+ สแกนตั๋ว · พิมพ์ใบเบิก) · เบิกพัสดุ · พัสดุคงเหลือ · ประวัติ (ใบเบิก + สต็อก)
   // · รายงาน (รายงาน + ภาพรวม + สถิติ + งบ + Live board) · ตั้งค่า (รายการตัวเลือก + บริษัท + ใบส่งของชั่วคราว + Google Sheet) มีแท็บย่อยในหน้า
   const pub = [['home', 'หน้าแรก'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['tickets', 'เช็คตั๋ว'], ['help', 'วิธีใช้งาน']];
   const staff = [['today', 'งานวันนี้', 'today'], ['request', 'เบิกพัสดุ'], ['items', 'พัสดุคงเหลือ'], ['requests', 'ประวัติ', 'history'], ['reports', 'รายงาน', 'reports'], ['suppliers', 'บริษัท', 'suppliers'], ['settings', 'ตั้งค่า', 'settings']];
@@ -1205,7 +1209,7 @@ function countUp(root) {
 
 // แท็บย่อยของหน้าที่รวมกัน
 const SUBTABS = {
-  today: [['today', 'งานวันนี้'], ['scan', 'สแกนตั๋ว'], ['print', 'เครื่องพิมพ์ใบเบิก']],
+  today: [['today', 'งานวันนี้'], ['scan', 'สแกนตั๋ว · พิมพ์ใบเบิก']],
   history: [['requests', 'ใบเบิก'], ['movements', 'ความเคลื่อนไหวสต็อก']],
   // ตัวเลขบนแท็บใบส่งของชั่วคราว = ใบที่ยังไม่ได้กรอกเลขจริง
   suppliers: [['suppliers', 'บริษัท'], ['tempdn', () => `ใบส่งของชั่วคราว${tempDeliveriesView().length ? ` <span class="seg-count warn">${fmtNum(tempDeliveriesView().length)}</span>` : ''}`]],
@@ -1219,7 +1223,6 @@ function render(enter = false) {
   if (key !== 'board') leaveBoard();
   clearInterval(pageTimer);
   pageTimer = null;
-  if (key !== 'print') leavePrinter();
   leaveScan();
   document.title = `${TEST_SITE ? '[ทดสอบ] ' : ''}${ROUTES[key].title} · ระบบเบิกพัสดุ`;
   renderNav();
@@ -1237,7 +1240,7 @@ function render(enter = false) {
   }
   document.body.classList.toggle('home-bg', key === 'home');
   page.classList.toggle('wide', key === 'request' || key === 'scan'); // หน้าเบิกกว้างกว่าปกติ (2 คอลัมน์บนคอม/iPad แนวนอน)
-  // แท็บย่อยเป็นเมนูของเจ้าหน้าที่ (หน้าเครื่องพิมพ์ใบเบิกเปิดได้ก่อนเข้าระบบ ไม่ต้องแสดง)
+  // แท็บย่อยเป็นเมนูของเจ้าหน้าที่ 
   const tabs = isAdmin() ? SUBTABS[ROUTES[key].group] : null;
   if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${typeof label === 'function' ? label() : label}</a>`).join('')}</nav>`);
   ROUTES[key].render(page);
@@ -2979,6 +2982,8 @@ let printing = Promise.resolve();
 function printSlip(r) {
   const job = printing.then(async () => {
     const imgs = await PdfDoc.pageImages(r, CONFIG.HOSPITAL_NAME, CONFIG.STAFF_NAME);
+    // คอมที่เปิดโปรแกรมสถานีพิมพ์ไว้: ส่งเข้าปริ้นเตอร์ที่เลือกไว้ตรง ๆ ไม่มีหน้าต่างให้กด
+    if (station.info) return stationPrint(imgs, r.request_no);
     let root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.append(root); }
     root.innerHTML = imgs.map((src) => `<img src="${src}" alt="">`).join('');
@@ -3012,36 +3017,104 @@ async function printButton(r, btn) {
   }
 }
 
-// ===================== เครื่องพิมพ์ใบเบิก (#/print): สแกนตั๋ว QR แล้วพิมพ์ใบเบิกทันที =====================
-// เปิดค้างบนคอมในห้องพัสดุที่ต่อปริ้นเตอร์ USB และตัวรับสัญญาณของเครื่องสแกนไร้สาย (เครื่องสแกนทำงานเหมือนคีย์บอร์ด)
-// อ่านการสแกนจากปุ่มที่กด (BorrowCore.scanChar) จึงได้ข้อความถูกแม้ Windows ตั้งแป้นพิมพ์ภาษาไทย
-const printer = { started: false, recent: {}, fails: 0, busy: false, wake: null, hold: 0, blurBeep: 0 };
-const PRINT_AUTO_KEY = 'print-auto';
-function leavePrinter() {
-  printer.started = false;
-  printer.wake?.release?.().catch(() => {});
-  printer.wake = null;
-  document.body.classList.remove('station-mode');
-}
-function stationTone(kind) {
-  if (!audioCtx || audioCtx.state !== 'running') return;
+// ===================== สถานีสแกน-พิมพ์: คุยกับโปรแกรมในคอม (station/start-station.ps1) =====================
+// เว็บมองไม่เห็นรายชื่อปริ้นเตอร์และสาย USB เอง จึงถามโปรแกรมเล็ก ๆ ในคอมเครื่องเดียวกัน (127.0.0.1 เท่านั้น):
+// ปริ้นเตอร์ที่มีและสถานะ · พิมพ์ตรงไปยังเครื่องที่เลือก · เครื่องสแกนเสียบอยู่ไหม · จำการเข้าสู่ระบบ · ปิดโปรแกรม
+// ถามเฉพาะหน้าต่างที่เปิดจากไอคอน "สแกนตั๋ว-พิมพ์ใบเบิก" (scanKiosk) เบราว์เซอร์ของคนอื่นไม่ถูกถามสิทธิ์
+const STATION_URL = 'http://127.0.0.1:17653';
+const STATION_VERSION = 2;
+const STATION_ZIP = 'station/print-station.zip';
+const station = { info: null, fails: 0, asking: false, restoring: false, jobsAt: 0, offAt: 0, shotAt: 0 };
+const STATION_ERR = {
+  'printer-missing': 'ไม่พบปริ้นเตอร์ที่เลือกไว้ เลือกปริ้นเตอร์ใหม่ในช่อง "ปริ้นเตอร์"',
+  'printer-prompt': 'ปริ้นเตอร์ที่เลือกเป็นตัวบันทึกไฟล์ ไม่ได้พิมพ์ลงกระดาษ เลือกปริ้นเตอร์จริงในช่อง "ปริ้นเตอร์"',
+};
+const PRINTER_STATE = {
+  offline: 'ออฟไลน์ ตรวจว่าเปิดเครื่องและเสียบสายแล้ว', paper: 'กระดาษหมด', toner: 'หมึกหมด', door: 'ฝาเปิดอยู่', jam: 'กระดาษติด',
+  error: 'เครื่องแจ้งข้อผิดพลาด ดูที่หน้าปริ้นเตอร์', paused: 'หยุดพักอยู่ใน Windows', missing: 'ไม่พบปริ้นเตอร์',
+};
+async function stationCall(path, { post = false, body = '', ms = 8000 } = {}) {
+  let res;
   try {
-    const t = audioCtx.currentTime;
-    const notes = kind === 'ok' ? [[660, 0], [990, 0.14]] : kind === 'warn' ? [[440, 0], [440, 0.3]] : [[220, 0], [196, 0.22]];
-    notes.forEach(([f, at]) => {
-      const o = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      o.type = kind === 'ok' ? 'sine' : 'square';
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t + at);
-      g.gain.exponentialRampToValueAtTime(kind === 'ok' ? 0.25 : 0.08, t + at + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.35);
-      o.connect(g).connect(audioCtx.destination);
-      o.start(t + at);
-      o.stop(t + at + 0.4);
-    });
-  } catch { /* ไม่มีเสียงก็ไม่เป็นไร */ }
+    res = await fetch(STATION_URL + path, { method: post ? 'POST' : 'GET', headers: { 'X-Station': '1' }, body: post ? body : undefined, signal: AbortSignal.timeout(ms) });
+  } catch { throw new Error('โปรแกรมสถานีพิมพ์ในคอมไม่ตอบ ปิดแล้วเปิดใหม่จากไอคอนบนหน้าจอ'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(STATION_ERR[data.error] || `ปริ้นเตอร์แจ้งว่า: ${data.error || res.status}`);
+  return data;
 }
+async function stationPoll(ms) {
+  if (!scanKiosk() || station.asking) return;
+  station.asking = true;
+  try {
+    stationSet(await stationCall('/status', { ms }));
+  } catch {
+    if (++station.fails >= 2) station.info = null; // พลาดครั้งเดียวอาจแค่กำลังพิมพ์อยู่
+  } finally {
+    station.asking = false;
+  }
+  drawStation();
+}
+function stationSet(info) {
+  station.info = info;
+  station.fails = 0;
+  station.offAt = info.scanner.link === 'off' ? station.offAt || Date.now() : 0;
+  station.jobsAt = info.printer.jobs ? station.jobsAt || Date.now() : 0;
+}
+async function stationConfig(q) {
+  stationSet(await stationCall('/config?' + new URLSearchParams(q), { post: true }));
+  drawStation();
+}
+const stationPrint = (imgs, title) =>
+  stationCall('/print?title=' + encodeURIComponent(title), { post: true, body: imgs.map((u) => u.split(',')[1]).join('\n'), ms: 90e3 });
+// หน้าทดสอบ: ไม่ใช้ใบเบิกจริง จึงไม่มีชื่อผู้เบิกติดออกมา
+async function stationTestPage() {
+  await document.fonts.load('700 60px Sarabun').catch(() => {});
+  const c = document.createElement('canvas');
+  c.width = 1240;
+  c.height = 1754;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = g.fillStyle = '#000';
+  g.lineWidth = 4;
+  g.strokeRect(70, 70, c.width - 140, c.height - 140);
+  g.textAlign = 'center';
+  [['700 64px', 'ทดสอบปริ้นเตอร์', 420], ['400 38px', station.info?.printer.name || '', 510], ['400 34px', new Date().toLocaleString('th-TH'), 575],
+    ['400 34px', 'ถ้าเห็นกรอบครบทั้ง 4 ด้าน ปริ้นเตอร์พร้อมพิมพ์ใบเบิก', 690]].forEach(([font, text, y]) => { g.font = `${font} Sarabun, sans-serif`; g.fillText(text, c.width / 2, y, c.width - 220); });
+  return stationPrint([c.toDataURL('image/jpeg', 0.92)], 'test');
+}
+// เปิดคอมแล้วพร้อมสแกนเลย: ใช้การเข้าสู่ระบบที่จำไว้ในคอมเครื่องนี้ (โปรแกรมสถานีเข้ารหัสไว้กับบัญชี Windows)
+// อินเทอร์เน็ตอาจยังไม่มาตอนเพิ่งเปิดเครื่อง ลองใหม่จนกว่าจะได้ · รหัสถูกเปลี่ยน = ลืมรหัสเดิมแล้วถามใหม่
+async function stationRestore() {
+  if (!scanKiosk()) return;
+  station.restoring = true;
+  try {
+    await stationPoll(60e3); // ครั้งแรก Chrome อาจถามสิทธิ์ รอให้กดอนุญาต
+    setInterval(stationPoll, 3000);
+    if (state.pin || !station.info?.login) return;
+    const { user, pin } = await stationCall('/login');
+    while (pin && !state.pin) {
+      state.user = user;
+      state.pin = pin;
+      try {
+        await store.act('checkPin', undefined, { quiet: true });
+        sessionStorage.setItem('pin', pin);
+        ssSet('user', user);
+        lsSet('last-user', user);
+        renderMode();
+      } catch (e) {
+        clearLogin();
+        if (/PIN|รหัสผิด/.test(e.message)) { stationForget(); break; }
+        $('#page').innerHTML = `<div class="st-wait" role="status"><span class="spinner"></span><b>กำลังรออินเทอร์เน็ต…</b><p>เชื่อมต่อได้แล้วหน้านี้จะพร้อมสแกนเอง</p></div>`;
+        await sleep(5000);
+      }
+    }
+  } catch { /* อ่านไม่ได้: ให้เจ้าหน้าที่ใส่รหัสเอง */ } finally {
+    station.restoring = false;
+  }
+}
+const stationForget = () => { if (station.info) stationCall('/login', { post: true }).catch(() => {}); };
+
 // อ่านออกเสียงภาษาไทย (ถ้าเครื่องมีเสียงภาษาไทย) เช่น "ใบเบิก WD69-012 มาถึงแล้ว"
 function stationSpeak(text) {
   try {
@@ -3053,119 +3126,109 @@ function stationSpeak(text) {
     speechSynthesis.speak(u);
   } catch { /* ไม่รองรับ */ }
 }
-async function stationSync() {
-  if (DEMO) { state.db = demoView(0); return; }
-  try {
-    await store.load();
-    applyPendingReceived();
-    printer.fails = 0;
-  } catch (e) {
-    printer.fails++;
-    if (/PIN/.test(e.message)) { clearLogin(); renderMode(); }
-  }
-}
-// ป้ายสถานะใหญ่กลางจอ: kind = idle / ok / dup / err
-function stationShow(kind, html) {
-  const box = $('#ps-status');
-  if (!box) return;
-  clearTimeout(printer.hold);
-  box.className = 'ps-status ' + kind;
-  box.innerHTML = html;
-  if (kind !== 'idle') printer.hold = setTimeout(() => stationShow('idle', stationIdle()), kind === 'ok' ? 15e3 : 10e3);
-}
-const stationIdle = () => `<span class="ps-ic">${ICON.doc}</span><b>พร้อมรับการสแกน</b><span>ผู้เบิกยื่นตั๋ว QR ให้เครื่องสแกนที่เคาน์เตอร์ ใบเบิกจะพิมพ์ทันที</span>`;
-async function handleScan(raw, { manual = false } = {}) {
-  const key = String(raw || '').replace(/\s+/g, '').toLowerCase();
-  if (!key) return;
-  if (printer.recent[key] && Date.now() - printer.recent[key] < 60e3) {
-    stationShow('dup', `<b>สแกนซ้ำ</b><span>ใบนี้เพิ่งพิมพ์ไปแล้ว ไม่พิมพ์ซ้ำ (กด "พิมพ์ใหม่" ในรายการด้านล่างถ้าต้องการ)</span>`);
-    return;
-  }
-  let t;
-  try {
-    t = BorrowCore.findTicket(state.db, key, { manual });
-  } catch (e) {
-    if (!/ไม่พบใบเบิก/.test(e.message)) { stationTone('err'); stationShow('err', `<b>${esc(e.message)}</b><span>ให้ผู้เบิกเปิดตั๋วจากหน้า "เช็คตั๋ว" แล้วสแกนใหม่ หรือพิมพ์เลขที่ใบเบิกในช่องด้านล่าง</span>`); return; }
-    // ใบที่เพิ่งส่งอาจยังไม่อยู่ในข้อมูลที่โหลดไว้ ดึงจากชีตใหม่แล้วหาอีกครั้ง
-    stationShow('idle', '<span class="spinner"></span><b>กำลังหาใบเบิก…</b>');
-    await stationSync();
-    try { t = BorrowCore.findTicket(state.db, key, { manual }); } catch (e2) {
-      stationTone('err');
-      stationShow('err', `<b>${esc(e2.message)}</b><span>${printer.fails ? 'เชื่อมต่อ Google Sheet ไม่ได้ ตรวจอินเทอร์เน็ต' : 'ตรวจเลขที่ใบเบิกอีกครั้ง'}</span>`);
-      return;
+// ทุก 1 นาทีที่เปิดหน้าสแกนค้างไว้: ดึงใบเบิกใหม่ และพิมพ์ใบใหม่ให้เองถ้าเปิดไว้
+const PRINT_AUTO_KEY = 'print-auto';
+let autoPrinting = false;
+async function stationTick() {
+  if (!DEMO) {
+    try {
+      await store.load();
+      applyPendingReceived();
+      rvCache.db = null;
+    } catch (e) {
+      if (/PIN/.test(e.message)) { stationForget(); clearLogin(); renderMode(); route(); $('#btn-admin').click(); return; }
     }
   }
-  const r = t.request;
-  if (r.received_at) {
-    stationTone('err');
-    stationShow('err', `<b>ใบเบิก ${esc(r.request_no)} รับของไปแล้ว</b><span>เมื่อ ${esc(fmtDateTime(r.received_at))} ไม่พิมพ์ซ้ำ</span>`);
-    return;
-  }
-  printer.recent[key] = Date.now();
-  stationTone('ok');
-  stationSpeak(`ใบเบิก ${r.request_no.replace('-', ' ')} มาถึงแล้ว`);
-  stationShow('ok', `<span class="ps-no">${esc(r.request_no)}</span><b>${esc(r.department)} · มาถึงแล้ว</b>
-    <span>${esc(r.borrower_name)} · ${fmtNum(BorrowCore.lines(state.db, r.id).length)} รายการ · กำลังพิมพ์ใบเบิก</span>
-    ${t.merged_from_no ? `<span class="ps-merged">ตั๋ว ${esc(t.merged_from_no)} ถูกรวมอยู่ในใบนี้</span>` : ''}`);
-  const view = requestView(r);
-  store.act('markArrived', { id: r.id }, { quiet: true }).then(drawStationList).catch((e) => {
-    toast(/ไม่รู้จักคำสั่ง/.test(e.message) ? 'บันทึกเวลาที่มาถึงไม่ได้: Apps Script ยังเป็นเวอร์ชันเก่า (วาง AllInOne.gs ล่าสุด แล้ว Deploy → New version)' : 'บันทึกเวลาที่มาถึงไม่สำเร็จ: ' + e.message, true);
-  });
-  try { await printSlip(view); } catch (e) { stationTone('err'); stationShow('err', `<b>พิมพ์ไม่สำเร็จ</b><span>${esc(e.message)}</span>`); }
-}
-// โหมดพิมพ์ทุกใบอัตโนมัติ (ตั้งต้นปิด): ใบใหม่ของวันนี้ที่ยังไม่พิมพ์ พิมพ์ทีละใบ
-async function stationAutoPrint() {
-  if (lsGet(PRINT_AUTO_KEY) !== '1' || printer.busy || !isAdmin()) return;
-  printer.busy = true;
+  if (currentRoute() !== 'scan') return;
+  drawRecent();
+  if (lsGet(PRINT_AUTO_KEY) !== '1' || autoPrinting || !isAdmin()) return;
+  autoPrinting = true;
   try {
     for (const r of BorrowCore.printQueue(state.db, today())) {
-      if (currentRoute() !== 'print' || lsGet(PRINT_AUTO_KEY) !== '1') break;
+      if (currentRoute() !== 'scan' || lsGet(PRINT_AUTO_KEY) !== '1') break;
       await printSlip(requestView(r));
       await store.act('markPrinted', { ids: [r.id] }, { quiet: true });
-      drawStationList();
+      drawRecent();
       await sleep(3000);
     }
   } catch (e) {
     toast('พิมพ์อัตโนมัติไม่สำเร็จ: ' + e.message, true);
   } finally {
-    printer.busy = false;
+    autoPrinting = false;
   }
 }
-function drawStationList() {
-  const el = $('#ps-list');
-  if (!el) return;
-  const d = today();
-  const rows = state.db.requests.filter((r) => (r.arrived_at || '').startsWith(d) || (r.printed_at || '').startsWith(d))
-    .sort((a, b) => (b.arrived_at || b.printed_at).localeCompare(a.arrived_at || a.printed_at));
-  el.innerHTML = rows.map((r) => `<li class="ps-row">
-      <span class="ps-time">${esc((r.arrived_at || r.printed_at).slice(11, 16))}</span>
-      <span class="ps-who"><b>${esc(r.request_no)}</b> ${esc(r.department)}<span class="muted small"> · ${esc(r.borrower_name)}</span></span>
-      <span class="pill ${r.received_at ? 'in' : r.arrived_at ? 'low' : ''}">${r.received_at ? 'รับของแล้ว' : r.arrived_at ? 'สแกนตั๋ว' : 'พิมพ์อัตโนมัติ'}</span>
-      <button type="button" class="btn sm" data-reprint="${r.id}">พิมพ์ใหม่</button></li>`).join('') ||
-    '<li class="empty">วันนี้ยังไม่มีใครสแกนตั๋ว</li>';
+// เครื่องสแกน: link = เสียบอยู่ไหม (on / off / pick = มีคีย์บอร์ดหลายตัว ให้เลือก / '' = ไม่รู้) · ready = ยิงตอนนี้แล้วเข้าหน้านี้ไหม
+function gunState() {
+  // หาไม่เจอในรายชื่ออุปกรณ์ แต่ยิงเข้ามาได้หลังจากนั้น = ใช้งานได้จริง เชื่อการยิงมากกว่า
+  const seen = station.offAt && station.shotAt > station.offAt;
+  const link = seen ? 'on' : station.info?.scanner.link || '';
+  const front = document.hasFocus();
+  return { link, front, ready: front && link !== 'off' };
 }
-// จอเตือน: ยังไม่ได้เข้าระบบ / เชื่อมต่อไม่ได้ / ยังไม่กดเริ่ม / หน้าต่างนี้ไม่ได้อยู่ด้านหน้า (การสแกนจะไปลงโปรแกรมอื่น)
-function stationBlock() {
-  const el = $('#ps-block');
-  if (!el) return;
-  let html = '';
-  if (!isAdmin()) html = `<b>เข้าสู่ระบบเจ้าหน้าที่ก่อน</b><span>เครื่องนี้ยังไม่ได้เข้าสู่ระบบ จึงยังรับการสแกนไม่ได้</span><button type="button" class="btn primary lg" data-ps-login>เข้าสู่ระบบ</button>`;
-  else if (printer.fails >= 3) html = `<b>หยุดรับการสแกน: เชื่อมต่อ Google Sheet ไม่ได้</b><span>ตรวจสาย LAN / อินเทอร์เน็ตของคอมเครื่องนี้ ระบบลองเชื่อมต่อใหม่ทุก 1 นาที</span>`;
-  else if (!printer.started) html = `<b>คลิกที่นี่เพื่อเริ่มรับการสแกน</b><span>เปิดเสียงแจ้งเตือน และให้หน้าต่างนี้อยู่ด้านหน้า</span>`;
-  else if (!document.hasFocus()) html = `<b>คลิกที่หน้าจอนี้ก่อน</b><span>หน้าต่างนี้ไม่ได้อยู่ด้านหน้า การสแกนจะไปลงโปรแกรมอื่นแทน</span>`;
-  el.hidden = !html;
-  el.classList.toggle('warn', !!html && printer.started);
+const stPill = (tone, text) => `<span class="pill ${tone}">${esc(text)}</span>`;
+// วาดเฉพาะส่วนที่เปลี่ยน: ช่องเลือกที่เปิดค้างอยู่ต้องไม่หุบเองทุก 3 วินาที
+function stFill(sel, el, html) {
+  if (!el || el.dataset.html === html || document.activeElement === el) return;
+  el.dataset.html = html;
   el.innerHTML = html;
+  el.value = sel;
 }
-// ---------- ตัวรับเครื่องสแกน QR (เช่น CLABEL T585HW) ใช้ร่วมกันทั้งหน้า #/print และ #/scan ----------
+function drawStation() {
+  const box = $('#st');
+  if (!box) return;
+  gunPanel();
+  const i = station.info, g = gunState();
+  // --- เครื่องสแกน
+  const shot = station.shotAt ? `ยิงล่าสุด ${new Date(station.shotAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.` : 'ยังไม่มีการยิงตั้งแต่เปิดหน้านี้';
+  $('#st-gun').innerHTML = `${g.link === 'on' ? stPill('in', 'เชื่อมต่ออยู่') : g.link === 'off' ? stPill('out', 'ไม่ได้เชื่อมต่อ') : stPill('', g.link === 'pick' ? 'เลือกเครื่องสแกนก่อน' : 'ตรวจสายไม่ได้')}
+    ${g.ready ? stPill('in', 'พร้อมใช้งาน') : stPill('low', 'ยังไม่พร้อม')}`;
+  $('#st-gun-sub').textContent = g.link === 'off' ? 'เสียบสาย USB หรือตัวรับสัญญาณของเครื่องสแกนที่คอมเครื่องนี้'
+    : !g.front ? 'หน้าต่างนี้ไม่ได้อยู่ด้านหน้า คลิกที่หน้านี้ 1 ครั้ง' : [i?.scanner.name, shot].filter(Boolean).join(' · ');
+  const kb = i?.keyboards || [];
+  const gsel = $('#st-gun-sel');
+  // รู้แน่จากชื่ออุปกรณ์แล้วว่าตัวไหนคือเครื่องสแกน: ไม่ต้องให้เลือก
+  gsel.hidden = !i || (!i.picked_scanner && (!kb.length || (g.link === 'on' && kb.some((k) => k.likely && k.id === i.scanner.id))));
+  const gopts = kb.map((k) => `<option value="${esc(k.id)}">${esc(k.name || 'อุปกรณ์ ' + k.id.replace(/VID_|PID_/g, '').replace('&', ':'))}</option>`).join('');
+  stFill(i?.picked_scanner || '', gsel, `<option value="">${g.link === 'pick' ? 'ตัวไหนคือเครื่องสแกน?' : 'หาเครื่องสแกนให้เอง'}</option>${gopts}${i?.picked_scanner && !kb.some((k) => k.id === i.picked_scanner) ? `<option value="${esc(i.picked_scanner)}">เครื่องที่เลือกไว้ (ไม่ได้เสียบ)</option>` : ''}`);
+  // --- ปริ้นเตอร์
+  const p = i?.printer;
+  const stuck = p?.jobs && Date.now() - station.jobsAt > 25e3;
+  $('#st-prn').innerHTML = !i ? stPill('', 'ตามที่ตั้งใน Windows') : p.virtual ? stPill('low', 'ไม่ใช่ปริ้นเตอร์กระดาษ')
+    : p.state !== 'ok' ? stPill('out', p.state === 'missing' ? 'ไม่พบปริ้นเตอร์' : 'ยังไม่พร้อม') : stuck ? stPill('low', `งานค้าง ${fmtNum(p.jobs)} งาน`) : stPill('in', 'พร้อมพิมพ์');
+  $('#st-prn-sub').textContent = !i ? 'เปิดจากไอคอนโปรแกรมสถานี จึงจะเลือกปริ้นเตอร์ตรงนี้ได้' : p.virtual ? 'ตัวนี้บันทึกเป็นไฟล์ เลือกปริ้นเตอร์จริงด้านล่าง'
+    : PRINTER_STATE[p.state] || (stuck ? 'ดูที่หน้าปริ้นเตอร์ว่ากระดาษหมดหรือติดอยู่ไหม' : p.jobs ? 'กำลังพิมพ์…' : p.picked ? 'เลือกไว้เอง' : `เลือกให้เอง: ${p.name}`);
+  const psel = $('#st-prn-sel');
+  psel.hidden = $('#st-test').hidden = !i;
+  if (i) {
+    const list = [...i.printers].sort((a, b) => a.virtual - b.virtual || a.name.localeCompare(b.name, 'th'));
+    stFill(p.picked, psel, `<option value="">เลือกให้เอง (เครื่อง USB ที่เสียบอยู่ก่อน)</option>${list.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}${x.virtual ? ' (บันทึกเป็นไฟล์)' : x.state === 'offline' ? ' (ออฟไลน์)' : ''}</option>`).join('')}${p.picked && !list.some((x) => x.name === p.picked) ? `<option value="${esc(p.picked)}">${esc(p.picked)} (ไม่พบ)</option>` : ''}`);
+  }
+  // --- โปรแกรมในคอม
+  const app = $('#st-app');
+  const old = i && i.v < STATION_VERSION;
+  app.hidden = !!i && !old;
+  $('#st-app-t').textContent = old ? 'มีโปรแกรมสถานีรุ่นใหม่' : scanKiosk() ? 'ยังเชื่อมกับโปรแกรมสถานีในคอมไม่ได้' : 'คอมเครื่องนี้ต่อปริ้นเตอร์และเครื่องสแกนใช่ไหม?';
+  $('#st-app-p').textContent = old || scanKiosk() ? 'ดาวน์โหลดแล้วติดตั้งทับของเดิมได้เลย · ถ้า Chrome ถามขอเข้าถึงอุปกรณ์ในเครื่อง ให้กด อนุญาต'
+    : 'ติดตั้งโปรแกรมสถานี แล้วหน้านี้จะเปิดเองตอนเปิดคอม เลือกปริ้นเตอร์ได้ และพิมพ์โดยไม่ต้องกดอะไร';
+  $('#sc-exit').hidden = !scanKiosk();
+  $('#st-front-row').hidden = !i;
+  if (i) $('#st-front').checked = i.front;
+}
+// ---------- ตัวรับเครื่องสแกน QR (เช่น CLABEL T585HW) ----------
+// อ่านจากปุ่มที่กด (BorrowCore.scanChar) จึงได้ข้อความถูกแม้ Windows ตั้งแป้นพิมพ์ภาษาไทย
 // เครื่องสแกนส่งข้อความมาเหมือนพิมพ์คีย์บอร์ดเร็ว ๆ แล้วปิดท้ายด้วย Enter (บางเครื่องตั้งเป็น Tab, Ctrl+J หรือไม่มีตัวปิดท้าย รับได้ทุกแบบ)
 const gun = { buf: '', lastKey: 0, mute: 0, idle: 0 };
 const GUN_FULL = /[?&]doc=[^&#]+&t=[a-z0-9]{12,}$/; // ลิงก์ตั๋วครบทั้งเลขที่และรหัสลับแล้ว ไม่ต้องรอ Enter
 function gunSink() {
   if (!isAdmin() || $('dialog[open]:not(.hud)')) return null;
-  const key = currentRoute();
-  if (key === 'print') return printer.started ? handleScan : null;
-  return key === 'scan' ? gunScan : null;
+  if (currentRoute() === 'scan') return gunScan;
+  return scanKiosk() ? gunElsewhere : null;
+}
+// คอมสถานีที่เปิดหน้าอื่นค้างไว้: ยิงตั๋วแล้วพากลับมาหน้าสแกนเอง
+async function gunElsewhere(text) {
+  location.hash = '#/scan';
+  for (let i = 0; i < 40 && !$('#sc-result'); i++) await sleep(80);
+  if ($('#sc-result')) gunScan(text);
 }
 function gunFire(sink, field) {
   clearTimeout(gun.idle);
@@ -3188,7 +3251,7 @@ addEventListener('keydown', (e) => {
   // ช่องพิมพ์เลขที่ใบเบิกมีเคอร์เซอร์อยู่: คนพิมพ์เองปล่อยตามปกติ แต่ถ้าเป็นลิงก์ตั๋วแปลว่ามาจากเครื่องสแกน รับแทนแล้วล้างช่อง
   const field = e.target.closest?.('input:not([type=checkbox]), textarea') || null;
   if (end) {
-    if (gun.buf.length < 6 || (field && !/[?&]doc=/.test(gun.buf))) { gun.buf = ''; return; }
+    if (gun.buf.length < 6 || ((field || sink !== gunScan) && !/[?&]doc=/.test(gun.buf))) { gun.buf = ''; return; }
     e.preventDefault();
     e.stopPropagation();
     gunFire(sink, field);
@@ -3198,94 +3261,11 @@ addEventListener('keydown', (e) => {
   if (!ch) return;
   gun.lastKey = now;
   gun.buf += ch;
-  if (!field) e.preventDefault();
+  if (!field && sink === gunScan) e.preventDefault();
   clearTimeout(gun.idle);
   if (GUN_FULL.test(gun.buf)) gun.idle = setTimeout(() => { const to = gunSink(); if (to) gunFire(to, field); }, 180);
 }, true);
-['blur', 'focus'].forEach((ev) => addEventListener(ev, () => { if (currentRoute() === 'print') stationBlock(); else if (currentRoute() === 'scan') gunPanel(); }));
-
-function renderPrintStation(page) {
-  document.body.classList.add('station-mode');
-  const url = location.origin + location.pathname + '#/print';
-  page.insertAdjacentHTML('beforeend', `
-    <div class="page-head"><h1>เครื่องพิมพ์ใบเบิก</h1><p class="lead">เปิดหน้านี้ค้างไว้บนคอมที่ต่อปริ้นเตอร์ · ผู้เบิกสแกนตั๋ว QR ที่เคาน์เตอร์ ใบเบิกพิมพ์ทันที</p></div>
-    <div class="ps-block" id="ps-block" role="alert" hidden></div>
-    <section class="ps-status idle" id="ps-status" aria-live="assertive">${stationIdle()}</section>
-    <div class="ps-tools">
-      <form class="ps-manual" id="ps-manual" autocomplete="off">
-        <label for="ps-no">สแกนไม่ติด / ใบเก่าไม่มีตั๋ว: พิมพ์เลขที่ใบเบิก</label>
-        <div><input id="ps-no" placeholder="WD69-012" autocapitalize="characters"><button class="btn primary">พิมพ์ใบเบิก</button></div>
-      </form>
-      <div class="ps-opts">
-        <label class="check"><input type="checkbox" id="ps-auto"> พิมพ์ใบใหม่ทุกใบอัตโนมัติ (ไม่ต้องรอสแกน)</label>
-        <button type="button" class="btn sm" id="ps-test">พิมพ์ทดสอบ (ใบล่าสุด)</button>
-        <span class="muted small" id="ps-sync"></span>
-      </div>
-    </div>
-    <section class="card"><div class="card-head"><h3>วันนี้</h3></div><ul class="rows ps-list" id="ps-list"></ul></section>
-    <details class="card ps-setup">
-      <summary>วิธีตั้งเครื่องพิมพ์ใบเบิก (ทำครั้งเดียว)</summary>
-      <ol>
-        <li><b>ปริ้นเตอร์:</b> Windows → การตั้งค่า → Bluetooth และอุปกรณ์ → เครื่องพิมพ์และสแกนเนอร์ → ปิด "ให้ Windows จัดการเครื่องพิมพ์เริ่มต้นของฉัน" → เลือกปริ้นเตอร์ USB → ตั้งเป็นค่าเริ่มต้น · กระดาษ A4</li>
-        <li><b>ทางลัด:</b> คลิกขวาที่หน้าจอ → ใหม่ → ทางลัด → วางบรรทัดนี้ (พิมพ์ทันทีโดยไม่มีหน้าต่างให้กด)
-          <code class="ps-code">"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing --user-data-dir=C:\\print-station --app=${esc(url)}</code></li>
-        <li><b>เปิดเองตอนเปิดคอม:</b> กด Windows + R พิมพ์ <code>shell:startup</code> แล้วคัดลอกทางลัดไปวางในโฟลเดอร์นั้น</li>
-        <li><b>บัญชี:</b> แนะนำสร้างบัญชีเจ้าหน้าที่ชื่อ <code>printer</code> ไว้ใช้กับเครื่องนี้ (ตั้งค่า → บัญชีเจ้าหน้าที่)</li>
-        <li><b>เครื่องสแกน:</b> แบบ 2D อ่านจอมือถือได้ · ไร้สาย 2.4 GHz เสียบตัวรับสัญญาณ USB ที่คอมเครื่องนี้ · ตั้งให้ส่ง Enter ท้ายการสแกน (ค่าตั้งต้นของเครื่องส่วนใหญ่) · ลองสแกนจากเคาน์เตอร์ตอนปิดประตูห้องก่อนใช้จริง</li>
-        <li><b>ทดสอบ:</b> กด "พิมพ์ทดสอบ" ต้องได้กระดาษโดยไม่มีหน้าต่างให้กด แล้วลองสแกนตั๋วจริงจากมือถือ</li>
-      </ol>
-    </details>`);
-  const auto = $('#ps-auto');
-  auto.checked = lsGet(PRINT_AUTO_KEY) === '1';
-  auto.addEventListener('change', () => { lsSet(PRINT_AUTO_KEY, auto.checked ? '1' : ''); if (auto.checked) stationAutoPrint(); });
-  $('#ps-block').addEventListener('click', safe(async (e) => {
-    if (e.target.closest('[data-ps-login]')) { $('#btn-admin').click(); return; }
-    primeSound();
-    printer.started = true;
-    stationTone('ok');
-    if (!printer.wake && navigator.wakeLock) navigator.wakeLock.request('screen').then((w) => { printer.wake = w; }).catch(() => {});
-    window.focus();
-    stationBlock();
-  }));
-  $('#ps-manual').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const v = $('#ps-no').value;
-    $('#ps-no').value = '';
-    $('#ps-no').blur();
-    handleScan(v, { manual: true });
-  });
-  $('#ps-test').addEventListener('click', safe(async () => {
-    const last = [...state.db.requests].sort((a, b) => b.id - a.id)[0];
-    if (!last) { toast('ยังไม่มีใบเบิกให้พิมพ์ทดสอบ', true); return; }
-    await printSlip(requestView(last));
-  }));
-  $('#ps-list').addEventListener('click', safe(async (e) => {
-    const b = e.target.closest('[data-reprint]');
-    if (!b) return;
-    const r = state.db.requests.find((x) => x.id === Number(b.dataset.reprint));
-    if (r) await printSlip(requestView(r));
-    b.blur();
-  }));
-  drawStationList();
-  stationBlock();
-  if (!isAdmin()) return;
-  const tick = async () => {
-    await stationSync();
-    if (currentRoute() !== 'print') return;
-    drawStationList();
-    stationBlock();
-    $('#ps-sync').textContent = printer.fails ? `เชื่อมต่อไม่สำเร็จ ${printer.fails} ครั้ง` : 'อัปเดต ' + new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-    await stationAutoPrint();
-  };
-  tick();
-  pageTimer = setInterval(tick, 60e3);
-  // หน้าต่างไม่ได้อยู่ด้านหน้า: เตือนด้วยเสียงทุก 30 วินาทีจนกว่าจะคลิกกลับมา
-  printer.blurBeep = printer.blurBeep || setInterval(() => {
-    if (currentRoute() !== 'print' || !printer.started) return;
-    stationBlock();
-    if (!document.hasFocus()) stationTone('warn');
-  }, 30e3);
-}
+['blur', 'focus'].forEach((ev) => addEventListener(ev, drawStation));
 
 async function downloadPdf(r, btn) {
   const label = btn.innerHTML;
@@ -5121,8 +5101,7 @@ function renderToday(page) {
         </ul>
       </section>
       <div class="shortcuts">
-        <a class="card shortcut" href="#/scan"><span class="sc-ic">${SCAN_ICON.qr}</span><span><b>สแกนตั๋ว</b><small>ดูรายการแล้วกดจ่ายของ</small></span></a>
-        <a class="card shortcut" href="#/print"><span class="sc-ic">${ICON.doc}</span><span><b>เครื่องพิมพ์ใบเบิก</b><small>เครื่องสแกนที่เคาน์เตอร์ · พิมพ์ใบเบิกทันที</small></span></a>
+        <a class="card shortcut" href="#/scan"><span class="sc-ic">${SCAN_ICON.qr}</span><span><b>สแกนตั๋ว · พิมพ์ใบเบิก</b><small>ยิง QR แล้วใบเบิกพิมพ์ออกทันที</small></span></a>
         <a class="card shortcut" href="#/board"><span class="sc-ic tv">${ICON.tv}</span><span><b>Live board</b><small>เปิดบนจอทีวีห้องพัสดุ</small></span></a>
         <a class="card shortcut" href="#/dashboard"><span class="sc-ic">${ICON.withdraw}</span><span><b>ภาพรวม</b><small>สต็อก มูลค่า และกราฟ</small></span></a>
       </div>`;
@@ -6515,7 +6494,7 @@ function staffForm(a, box) {
     if (form.active) payload.active = form.active.checked;
     staffCache = await store.act('saveStaff', payload, { busy: ['กำลังบันทึกบัญชี', name], done: () => [isNew ? 'เพิ่มบัญชีเรียบร้อย' : 'บันทึกบัญชีเรียบร้อย', `${name} · ${username}`] });
     if (mine) { setMe({ ...state.me, name }); renderMode(); }
-    if (mine && pin) { state.pin = pin; sessionStorage.setItem('pin', pin); }
+    if (mine && pin) { state.pin = pin; sessionStorage.setItem('pin', pin); if (station.info?.login) stationCall('/login', { post: true, body: `${state.user}\n${pin}` }).catch(() => {}); }
     closeModal();
     drawStaffCard(box);
   }));
@@ -6966,8 +6945,8 @@ $('#btn-help').addEventListener('click', showTour);
 // เปิดเองทุกครั้งที่เข้าเว็บ (ไม่แสดงซ้อนหน้าต่างอื่น · ข้ามเมื่อเป็นการทดสอบอัตโนมัติ)
 function autoTour() {
   // เครื่องที่เคาน์เตอร์ (#/scan) เปิดมายังไม่ได้เข้าระบบ: ถามรหัสเลย ไม่ใช่ป๊อปอัปสอนใช้งาน
-  if (/^#\/?scan\b/.test(location.hash)) { if (!isAdmin() && !modalOpen()) $('#btn-admin').click(); return; }
-  if (navigator.webdriver || currentRoute() === 'board' || currentRoute() === 'print') return;
+  if (/^#\/?(scan|print)\b/.test(location.hash)) { if (!isAdmin() && !modalOpen() && !station.restoring) $('#btn-admin').click(); return; }
+  if (navigator.webdriver || currentRoute() === 'board') return;
   if (modalOpen() || $('.hud')) { setTimeout(autoTour, 1500); return; }
   showTour();
   buzzWhenTouched($('dialog.tour'));
@@ -7000,7 +6979,7 @@ function buzzWhenTouched(d) {
 
 // ===================== สแกนตั๋วรับของ (เครื่องที่เคาน์เตอร์ เปิดเว็บแคม ผู้เบิกยื่นโทรศัพท์ให้สแกน QR) =====================
 // อ่าน QR ในเครื่องนี้เท่านั้น ไม่ส่งภาพออกไปไหน: ใช้ BarcodeDetector ของเบราว์เซอร์ถ้ามี ไม่มีก็ใช้ vendor/jsqr.js (Apache-2.0)
-const scan = { stream: null, timer: 0, det: null, lib: null, canvas: null, paused: false, last: '', lastAt: 0, wake: null, resume: 0, recent: [], gen: 0 };
+const scan = { src: 'gun', stream: null, timer: 0, det: null, lib: null, canvas: null, paused: false, last: '', lastAt: 0, wake: null, resume: 0, recent: [], gen: 0 };
 const SCAN_ICON = {
   cam: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 4h5.2l1.6 2H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3.8l1.6-2ZM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></svg>',
   qr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3V3Zm2 2v4h4V5H5Zm8-2h8v8h-8V3Zm2 2v4h4V5h-4ZM3 13h8v8H3v-8Zm2 2v4h4v-4H5Zm1-9h2v2H6V6Zm10 0h2v2h-2V6ZM6 16h2v2H6v-2Zm7-3h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-2h4v2h-2v2h-2v-4Zm-4 4h2v4h-2v-4Zm4 2h4v2h-4v-2Z"/></svg>',
@@ -7043,13 +7022,16 @@ async function scanPrint(r, { again = false } = {}) {
   }
   scanPrinted[r.id] = Date.now();
   scanPrintNote('busy', '<span class="spinner"></span> กำลังพิมพ์ใบเบิก…');
-  if (!again) store.act('markArrived', { id: r.id }, { quiet: true }).catch(() => {});
+  if (!again) store.act('markArrived', { id: r.id }, { quiet: true }).then(drawRecent).catch(() => {});
   try {
-    await printSlip(r);
-    scanPrintNote('ok', `${SCAN_ICON.ok} ส่งใบเบิกเข้าเครื่องพิมพ์แล้ว`);
+    const out = await printSlip(r);
+    if (out && out.state !== 'ok') scanPrintNote('bad', `${SCAN_ICON.warn} ส่งไปที่ ${esc(out.printer)} แล้ว แต่ปริ้นเตอร์${PRINTER_STATE[out.state] ? ': ' + esc(PRINTER_STATE[out.state]) : 'ยังไม่พร้อม'}`);
+    else scanPrintNote('ok', `${SCAN_ICON.ok} ${out ? `พิมพ์ที่ ${esc(out.printer)} แล้ว` : 'ส่งใบเบิกเข้าเครื่องพิมพ์แล้ว'}`);
+    return !out || out.state === 'ok';
   } catch (e) {
     delete scanPrinted[r.id];
-    scanPrintNote('bad', `พิมพ์ไม่สำเร็จ: ${esc(e.message)}`);
+    scanPrintNote('bad', `${SCAN_ICON.warn} พิมพ์ไม่สำเร็จ: ${esc(e.message)}`);
+    scanBeep(false);
   }
 }
 
@@ -7064,40 +7046,57 @@ function leaveScan() {
   document.body.classList.remove('scan-mode');
 }
 
+const SCAN_GIVE_KEY = 'scan-give'; // บันทึก "จ่ายของแล้ว" ให้เองเมื่อพิมพ์เสร็จ (ตั้งต้นปิด)
 function renderScan(page) {
   leaveScan();
   document.body.classList.add('scan-mode');
   const mirror = lsGet('scan-mirror') !== '0';
   page.insertAdjacentHTML('beforeend', `
-    <section class="sc">
-      <div class="sc-cam${mirror ? ' mirror' : ''}" id="sc-cam">
-        <video id="sc-video" playsinline muted autoplay></video>
-        <div class="sc-frame" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="sc-laser"></span></div>
-        <p class="sc-hint" id="sc-hint">${SCAN_ICON.qr}ยื่น QR บนตั๋วให้กล้อง ห่างประมาณ 1 คืบ</p>
-        <div class="sc-off" id="sc-off">
-          <span class="sc-off-ic">${SCAN_ICON.cam}</span>
-          <b id="sc-off-t">กำลังเปิดกล้อง…</b>
-          <p id="sc-off-p">ถ้าเบราว์เซอร์ถาม ให้กด <b>อนุญาต</b> ใช้กล้อง</p>
-          <button type="button" class="btn primary lg" id="sc-start" hidden>${SCAN_ICON.cam} เปิดกล้อง</button>
+    <section class="sc gun">
+      <div class="sc-main">
+        <div class="sc-cam${mirror ? ' mirror' : ''}" id="sc-cam">
+          <video id="sc-video" playsinline muted autoplay></video>
+          <div class="sc-frame" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="sc-laser"></span></div>
+          <p class="sc-hint" id="sc-hint">${SCAN_ICON.qr}ยื่น QR บนตั๋วให้กล้อง ห่างประมาณ 1 คืบ</p>
+          <div class="sc-off" id="sc-off">
+            <span class="sc-off-ic">${SCAN_ICON.qr}</span>
+            <b id="sc-off-t">พร้อมรับเครื่องสแกน</b>
+            <p id="sc-off-p"></p>
+            <button type="button" class="btn primary lg" id="sc-start" hidden>${SCAN_ICON.cam} เปิดกล้อง</button>
+          </div>
+          <div class="sc-tools">
+            <select id="sc-dev" aria-label="เลือกกล้อง" hidden></select>
+            <button type="button" class="sc-tool" id="sc-flip" aria-pressed="${mirror}" title="กลับภาพซ้าย-ขวา">${SCAN_ICON.flip}<span>กลับภาพ</span></button>
+          </div>
+          <button type="button" class="sc-tool sc-swap" id="sc-swap"></button>
         </div>
-        <div class="sc-tools">
-          <select id="sc-dev" aria-label="เลือกกล้อง" hidden></select>
-          <button type="button" class="sc-tool" id="sc-flip" aria-pressed="${mirror}" title="กลับภาพซ้าย-ขวา">${SCAN_ICON.flip}<span>กลับภาพ</span></button>
-          <button type="button" class="sc-tool" id="sc-full" title="เต็มจอ">${SCAN_ICON.full}<span>เต็มจอ</span></button>
-        </div>
+        <section class="card st" id="st" aria-label="สถานะเครื่อง">
+          <div class="st-row">
+            <span class="st-ic">${SCAN_ICON.qr}</span>
+            <div class="st-txt"><div class="st-top"><b>เครื่องสแกน</b><span id="st-gun" role="status"></span></div><small id="st-gun-sub"></small>
+              <select id="st-gun-sel" aria-label="เลือกเครื่องสแกน" hidden></select></div>
+          </div>
+          <div class="st-row">
+            <span class="st-ic">${ICON.doc}</span>
+            <div class="st-txt"><div class="st-top"><b>ปริ้นเตอร์</b><span id="st-prn" role="status"></span></div><small id="st-prn-sub"></small>
+              <div class="st-pick"><select id="st-prn-sel" aria-label="เลือกปริ้นเตอร์" hidden></select><button type="button" class="btn" id="st-test" hidden>พิมพ์ทดสอบ</button></div></div>
+          </div>
+          <div class="st-app" id="st-app" hidden>
+            <b id="st-app-t"></b><p id="st-app-p"></p>
+            <details><summary>วิธีติดตั้ง (ทำครั้งเดียว)</summary><ol>
+              <li>กด <b>ดาวน์โหลดโปรแกรม</b> แล้วคลิกขวาที่ไฟล์ zip เลือก <b>แยกทั้งหมด</b></li>
+              <li>ในโฟลเดอร์ที่ได้ ดับเบิลคลิก <b>install-station.cmd</b> · ถ้าขึ้นจอฟ้า กด More info แล้ว Run anyway</li>
+              <li>Windows ถามสิทธิ์ผู้ดูแล กด <b>ใช่</b> · ขึ้นว่า Installed. แล้วโปรแกรมจะเปิดให้เอง</li></ol></details>
+            <a class="btn primary" href="${STATION_ZIP}" download>ดาวน์โหลดโปรแกรม</a>
+          </div>
+        </section>
       </div>
       <aside class="sc-side">
         <div class="sc-head">
-          <span class="sc-kick"><i></i>สแกนตั๋วรับของ</span>
-          <h1 id="sc-h1"></h1>
-          <p>${canPrintDirect ? 'ระบบเปิดใบเบิกและพิมพ์ออกเครื่องพิมพ์ทันที ไม่ต้องกดอะไร' : 'ระบบเปิดใบเบิกให้ทันที ตรวจรายการ จ่ายของ แล้วกดยืนยัน'}</p>
+          <div><h1>สแกนตั๋ว</h1>
+          <p>${scanPrintOn() ? 'ยิง QR บนตั๋ว ใบเบิกพิมพ์ออกเอง แล้วยิงใบถัดไปได้เลย' : 'ยิง QR บนตั๋ว ระบบเปิดใบเบิกให้ทันที'}</p></div>
+          <button type="button" class="btn sc-exit" id="sc-exit" hidden>${SCAN_ICON.x} ออกจากโปรแกรม</button>
         </div>
-        <div class="sc-src" role="group" aria-label="อ่าน QR ด้วย">
-          <button type="button" data-src="gun">${SCAN_ICON.qr}เครื่องสแกน</button>
-          <button type="button" data-src="cam">${SCAN_ICON.cam}กล้อง</button>
-        </div>
-        ${canPrintDirect ? `<label class="check sc-autoprint"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>
-        <p class="sc-kiosk" id="sc-kiosk"${scanPrintOn() && !scanKiosk() ? '' : ' hidden'}><b>ยังมีหน้าต่าง Print ให้กดทุกครั้ง?</b> Chrome ปกติจะถามก่อนพิมพ์เสมอ ให้ปิดหน้านี้แล้วเปิดจากไอคอน <b>สแกนตั๋ว-พิมพ์ใบเบิก</b> บนหน้าจอ (ทางลัด Chrome <code>--kiosk-printing</code> ที่ลงท้ายด้วย <code>#/scan?station=1</code>)</p>` : ''}
         <div class="sc-result" id="sc-result" aria-live="polite"></div>
         <form class="sc-manual" id="sc-manual" autocomplete="off">
           <label for="sc-doc">ไม่มี QR? พิมพ์เลขที่ใบเบิก</label>
@@ -7105,10 +7104,19 @@ function renderScan(page) {
           <button type="submit" class="btn">เปิด</button></div>
         </form>
         <div class="sc-recent" id="sc-recent"></div>
-        <details class="sc-gunhelp" id="sc-gunhelp">
+        <details class="sc-gunhelp">
+          <summary>ตั้งค่าการทำงานอัตโนมัติ</summary>
+          <div class="sc-opts">
+            ${canPrintDirect ? `<label class="check wrap"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>
+            <label class="check wrap"><input type="checkbox" id="sc-auto"${lsGet(PRINT_AUTO_KEY) === '1' ? ' checked' : ''}> พิมพ์ใบเบิกใหม่ทุกใบที่ส่งเข้ามา โดยไม่ต้องรอสแกน</label>` : ''}
+            <label class="check wrap"><input type="checkbox" id="sc-autogive"${lsGet(SCAN_GIVE_KEY) === '1' ? ' checked' : ''}> บันทึก "จ่ายของแล้ว" ให้เองเมื่อพิมพ์เสร็จ (เปิดเฉพาะเมื่อจ่ายของพร้อมกับที่สแกน)</label>
+            <label class="check wrap" id="st-front-row" hidden><input type="checkbox" id="st-front"> ดึงหน้านี้กลับมาด้านหน้าเอง เมื่อไม่มีใครใช้คอม 1 นาที</label>
+          </div>
+        </details>
+        <details class="sc-gunhelp">
           <summary>เครื่องสแกนยิงแล้วไม่มีอะไรขึ้น?</summary>
           <ol>
-            <li>เสียบสาย USB หรือตัวรับสัญญาณของเครื่องสแกนที่คอมเครื่องนี้ แล้วคลิกที่หน้านี้ 1 ครั้ง</li>
+            <li>ดูช่อง <b>เครื่องสแกน</b> ด้านซ้ายว่าเชื่อมต่ออยู่ แล้วคลิกที่หน้านี้ 1 ครั้ง</li>
             <li>เปิด Notepad แล้วยิง QR บนตั๋ว ถ้าไม่มีตัวหนังสือขึ้น แปลว่าเครื่องสแกนไม่ได้อยู่โหมดคีย์บอร์ด ให้สแกนบาร์โค้ด <b>USB Keyboard / HID</b> ในคู่มือของเครื่อง</li>
             <li>ถ้าอ่าน QR บนจอมือถือไม่ติด เพิ่มความสว่างจอ และถือห่างประมาณ 10–15 ซม.</li>
           </ol>
@@ -7118,23 +7126,33 @@ function renderScan(page) {
     </section>`);
   scanIdle();
   drawRecent();
-  $('#sc-start').addEventListener('click', () => { primeSound(); setScanSrc('cam'); });
-  $('.sc-src').addEventListener('click', (e) => { const b = e.target.closest('[data-src]'); if (b) { b.blur(); setScanSrc(b.dataset.src); } });
+  $('#sc-start').addEventListener('click', () => { primeSound(); startCam(); });
+  $('#sc-swap').addEventListener('click', (e) => { e.currentTarget.blur(); primeSound(); setScanSrc(scan.src === 'gun' ? 'cam' : 'gun'); });
   $('#sc-flip').addEventListener('click', (e) => {
     const on = $('#sc-cam').classList.toggle('mirror');
     e.currentTarget.setAttribute('aria-pressed', String(on));
     lsSet('scan-mirror', on ? '1' : '0');
   });
-  $('#sc-full').addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen?.();
-    else $('.sc').requestFullscreen?.().catch(() => {});
-  });
   $('#sc-dev').addEventListener('change', (e) => { lsSet('scan-cam', e.target.value); startCam(); });
-  $('#sc-print-on')?.addEventListener('change', (e) => {
-    lsSet(SCAN_PRINT_KEY, e.target.checked ? '1' : '0');
-    $('#sc-kiosk').hidden = !e.target.checked || scanKiosk();
-    scanIdle();
-    gunPanel();
+  $('#sc-print-on')?.addEventListener('change', (e) => { lsSet(SCAN_PRINT_KEY, e.target.checked ? '1' : '0'); scanIdle(); drawStation(); });
+  $('#sc-auto')?.addEventListener('change', (e) => { lsSet(PRINT_AUTO_KEY, e.target.checked ? '1' : ''); if (e.target.checked) stationTick(); });
+  $('#sc-autogive').addEventListener('change', (e) => lsSet(SCAN_GIVE_KEY, e.target.checked ? '1' : ''));
+  // โฟกัสออกจากช่องเลือกทันที ไม่ให้การยิงครั้งถัดไปไปเปลี่ยนตัวเลือก
+  $('#st-prn-sel').addEventListener('change', safe(async (e) => { e.target.blur(); await stationConfig({ printer: e.target.value }); }));
+  $('#st-gun-sel').addEventListener('change', safe(async (e) => { e.target.blur(); await stationConfig({ scanner: e.target.value }); }));
+  $('#st-front').addEventListener('change', safe(async (e) => { await stationConfig({ front: e.target.checked ? '1' : '0' }); }));
+  $('#st-test').addEventListener('click', safe(async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      const out = await stationTestPage();
+      toast(out.state === 'ok' ? `ส่งหน้าทดสอบไปที่ ${out.printer} แล้ว` : `ส่งไปที่ ${out.printer} แล้ว แต่ปริ้นเตอร์${PRINTER_STATE[out.state] || 'ยังไม่พร้อม'}`, out.state !== 'ok');
+    } finally { b.disabled = false; b.blur(); }
+  }));
+  $('#sc-exit').addEventListener('click', async () => {
+    await stationCall('/exit', { post: true }).catch(() => {});
+    window.close();
+    setTimeout(() => toast('ปิดหน้าต่างเองไม่ได้ กด Alt + F4 เพื่อออก', true), 5000);
   });
   $('#sc-manual').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -7146,21 +7164,20 @@ function renderScan(page) {
     onScan(ticketDoc(v) || v.toUpperCase(), true);
   });
   page.addEventListener('pointerdown', primeSound, { once: true });
+  primeSound(); // คอมสถานีเปิดเสียงได้เลยโดยไม่ต้องคลิกก่อน (ทางลัดตั้งค่าไว้ให้)
   scanWake();
-  setScanSrc(scanSrc(), false);
+  setScanSrc('gun');
+  if (scanKiosk() || lsGet(PRINT_AUTO_KEY) === '1') pageTimer = setInterval(stationTick, 60e3);
 }
-// อ่าน QR ด้วยอะไร: 'gun' = เครื่องสแกน USB (ไม่เปิดกล้อง) · 'cam' = เว็บแคม · จำไว้ในเครื่องนี้
-// เลือกกล้องอยู่ก็ยังยิงเครื่องสแกนได้เสมอ
-const SCAN_SRC_KEY = 'scan-src';
-const scanSrc = () => (lsGet(SCAN_SRC_KEY) === 'gun' ? 'gun' : 'cam');
-function setScanSrc(src, save = true) {
-  if (save) lsSet(SCAN_SRC_KEY, src);
+// อ่าน QR ด้วยเครื่องสแกนเสมอ · กล้อง ('cam') เป็นตัวสำรอง เปิดเมื่อกดปุ่มเท่านั้น และไม่จำไว้ · เปิดกล้องอยู่ก็ยังยิงเครื่องสแกนได้
+function setScanSrc(src) {
+  scan.src = src;
   const isGun = src === 'gun';
   $('.sc').classList.toggle('gun', isGun);
-  $$('.sc-src [data-src]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === src)));
-  $('#sc-h1').textContent = isGun ? 'ยิงเครื่องสแกนที่ QR บนตั๋ว' : 'จ่อ QR บนตั๋วที่กล้อง';
+  $('#sc-swap').innerHTML = isGun ? `${SCAN_ICON.cam}เครื่องสแกนยิงไม่ติด? ใช้กล้องแทน` : `${SCAN_ICON.qr}กลับไปใช้เครื่องสแกน`;
   if ($('#sc-result').classList.contains('idle')) scanIdle();
-  if (isGun) { stopCam(); gunPanel(); } else startCam();
+  if (isGun) stopCam(); else startCam();
+  drawStation();
 }
 function stopCam() {
   scan.gen++;
@@ -7168,19 +7185,22 @@ function stopCam() {
   scan.stream?.getTracks().forEach((t) => t.stop());
   scan.stream = null;
 }
-// จอซ้ายตอนใช้เครื่องสแกน: พร้อมรับ หรือเตือนว่าหน้าต่างนี้ไม่ได้อยู่ด้านหน้า (การยิงจะไปลงโปรแกรมอื่น)
+// จอซ้ายตอนใช้เครื่องสแกน: พร้อมรับ · ไม่ได้เสียบเครื่องสแกน · หรือหน้าต่างนี้ไม่ได้อยู่ด้านหน้า (การยิงจะไปลงโปรแกรมอื่น)
 function gunPanel() {
   const off = $('#sc-off');
   if (!off || !$('.sc.gun')) return;
-  const front = document.hasFocus();
+  const { link, front, ready } = gunState();
   off.hidden = false;
-  off.classList.toggle('lost', !front);
-  $('.sc-off-ic', off).innerHTML = front ? SCAN_ICON.qr : SCAN_ICON.warn;
-  $('#sc-off-t').textContent = front ? 'พร้อมรับเครื่องสแกน' : 'คลิกที่หน้าจอนี้ก่อน';
-  $('#sc-off-p').textContent = front ? `ยิงไปที่ QR บนมือถือของผู้เบิก${scanPrintOn() ? ' ใบเบิกจะพิมพ์ออกทันที' : ''}` : 'หน้าต่างนี้ไม่ได้อยู่ด้านหน้า การสแกนจะไปลงโปรแกรมอื่นแทน';
+  off.classList.toggle('lost', !ready);
+  $('.sc-off-ic', off).innerHTML = ready ? SCAN_ICON.qr : SCAN_ICON.warn;
+  $('#sc-off-t').textContent = ready ? 'พร้อมรับเครื่องสแกน' : front ? 'ไม่พบเครื่องสแกน' : 'คลิกที่หน้าจอนี้ก่อน';
+  $('#sc-off-p').textContent = ready ? `ยิงไปที่ QR บนมือถือของผู้เบิก${scanPrintOn() ? ' ใบเบิกจะพิมพ์ออกทันที' : ''}`
+    : front ? 'เสียบสาย USB หรือตัวรับสัญญาณของเครื่องสแกน เสียบแล้วหน้านี้จะพร้อมเอง' : 'หน้าต่างนี้ไม่ได้อยู่ด้านหน้า การสแกนจะไปลงโปรแกรมอื่นแทน';
   $('#sc-start').hidden = true;
 }
 function gunScan(text) {
+  station.shotAt = Date.now();
+  drawStation();
   const raw = $('#sc-raw');
   if (raw) raw.textContent = text.replace(/([?&]t=).+$/, '$1…'); // ไม่โชว์รหัสลับของตั๋วบนจอ
   const doc = ticketDoc(text);
@@ -7233,7 +7253,7 @@ async function startCam() {
     if (gen !== scan.gen) return;
     const denied = e.name === 'NotAllowedError' || e.name === 'SecurityError';
     say(denied ? 'ยังไม่ได้อนุญาตให้ใช้กล้อง' : e.name === 'NotFoundError' ? 'ไม่พบกล้องที่เครื่องนี้' : 'เปิดกล้องไม่สำเร็จ',
-      denied ? 'กดไอคอน 🔒 หรือ 📷 ที่แถบที่อยู่ด้านบน → อนุญาตกล้อง แล้วกด เปิดกล้อง' : e.name === 'NotFoundError' ? 'ถ้าใช้เครื่องสแกน USB ยิงได้เลย (หรือเลือก <b>เครื่องสแกน</b> ด้านขวา) · ถ้าใช้เว็บแคม ต่อกล้องแล้วกด เปิดกล้อง' : `${esc(e.message || e.name)} · ปิดโปรแกรมอื่นที่ใช้กล้องอยู่แล้วลองใหม่`, true);
+      denied ? 'กดไอคอน 🔒 หรือ 📷 ที่แถบที่อยู่ด้านบน → อนุญาตกล้อง แล้วกด เปิดกล้อง' : e.name === 'NotFoundError' ? 'ต่อกล้องแล้วกด เปิดกล้อง หรือพิมพ์เลขที่ใบเบิกด้านขวา' : `${esc(e.message || e.name)} · ปิดโปรแกรมอื่นที่ใช้กล้องอยู่แล้วลองใหม่`, true);
   }
 }
 async function listCams(stream) {
@@ -7335,7 +7355,7 @@ function scanIdle() {
   box.innerHTML = `
     <ol class="sc-steps">
       <li><span>1</span><div><b>ผู้เบิกเปิดตั๋วในโทรศัพท์</b><small>หน้าเบิกสำเร็จ · ภาพตั๋วในแกลเลอรี่ · หรือเมนู เช็คตั๋ว</small></div></li>
-      <li><span>2</span><div><b>${scanSrc() === 'gun' ? 'ยิงเครื่องสแกนที่ QR' : 'จ่อ QR ให้กล้อง'}</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้${scanPrintOn() ? ' และพิมพ์ออกทันที' : ''}</small></div></li>
+      <li><span>2</span><div><b>${scan.src !== 'cam' ? 'ยิงเครื่องสแกนที่ QR' : 'จ่อ QR ให้กล้อง'}</b><small>ได้ยินเสียงติ๊ด ใบเบิกจะขึ้นตรงนี้${scanPrintOn() ? ' และพิมพ์ออกทันที' : ''}</small></div></li>
       <li><span>3</span><div><b>จ่ายของ แล้วกดยืนยัน</b><small>ระบบบันทึกว่ารับของแล้ว ในหน้าประวัติเบิก</small></div></li>
     </ol>`;
 }
@@ -7360,16 +7380,31 @@ async function onScan(doc, typed = false) {
     if (currentRoute() !== 'scan') return;
     r = findTicket(doc);
   }
+  // ตั๋วของใบที่ถูกรวม = เปิดใบหลักที่รวมเข้าไป
+  let from = '';
+  if (!r) {
+    try {
+      const t = BorrowCore.findTicket(state.db, doc, { manual: true });
+      from = t.merged_from_no;
+      r = requestsView().find((x) => x.id === t.request.id);
+    } catch { /* ไม่พบจริง ๆ */ }
+  }
   if (!r) { scanBad(`ไม่พบใบเบิก ${doc}`, typed ? 'ตรวจเลขที่ใบเบิกอีกครั้ง (เช่น WD69-001)' : 'ใบเบิกนี้อาจถูกลบไปแล้ว หรือเป็นตั๋วของระบบอื่น'); return; }
   const done = !!r.received_at;
   scanBeep(!done);
   scanFlash(done ? 'warn' : 'ok');
   scan.recent = [{ id: r.id, no: r.request_no, name: r.borrower_name, at: Date.now() }, ...scan.recent.filter((x) => x.id !== r.id)].slice(0, 6);
   drawRecent();
-  scanShow(r);
+  scanShow(r, from);
+  if (!done && !typed) stationSpeak(`ใบเบิก ${r.request_no.replace('-', ' ')} มาถึงแล้ว`);
   if (!done && scanPrintOn()) {
     const fresh = !(scanPrinted[r.id] && Date.now() - scanPrinted[r.id] < 60e3);
-    await scanPrint(r);
+    const printed = await scanPrint(r);
+    if (printed && lsGet(SCAN_GIVE_KEY) === '1') {
+      setReceived(r.id, true);
+      if (scan.recent[0]?.id === r.id) { $('#sc-give')?.remove(); $('#sc-print')?.insertAdjacentHTML('beforeend', '<span>· บันทึกจ่ายของแล้ว</span>'); }
+      drawRecent();
+    }
     // พิมพ์แล้วสแกนใบถัดไปต่อได้เลย (ใบเบิกยังแสดงค้างไว้ · QR ใบเดิมที่ยังจ่ออยู่ไม่ถูกอ่านซ้ำ 30 วินาที)
     if (fresh && currentRoute() === 'scan' && $('#sc-give')) {
       scan.lastAt = Date.now() + 26e3;
@@ -7378,7 +7413,7 @@ async function onScan(doc, typed = false) {
     }
   }
 }
-function scanShow(r) {
+function scanShow(r, from = '') {
   const box = $('#sc-result');
   if (!box) return;
   const done = !!r.received_at;
@@ -7389,14 +7424,15 @@ function scanShow(r) {
       <div class="sc-badge">${done ? SCAN_ICON.warn : SCAN_ICON.ok}</div>
       <div><small>${done ? 'ตั๋วนี้รับของไปแล้ว' : 'ตั๋วถูกต้อง · รอจ่ายของ'}</small><h2>${esc(r.request_no)}</h2></div>
     </div>
+    ${from ? `<p class="sc-done">ตั๋ว ${esc(from)} ถูกรวมอยู่ในใบนี้</p>` : ''}
     ${done ? `<p class="sc-done">รับของเมื่อ <b>${esc(fmtDateTime(r.received_at))}</b>${r.received_by ? ` · โดย ${esc(r.received_by)}` : ''} · ตรวจสอบก่อนจ่ายซ้ำ</p>` : ''}
+    <p class="sc-print" id="sc-print" role="status" hidden></p>
     <div class="sc-who">${deptBadge(r.department)}<div><b>${esc(r.borrower_name)}</b><span>${esc(r.department_full || r.department)} · เบิก ${esc(fmtDateTime(r.created_at))}</span></div></div>
     <ul class="sc-items">${r.items.map((l, i) => `<li style="--i:${i}">${artImg(l)}<span class="sc-iname">${esc(l.name)}<small>${esc(l.code || '')}</small></span><b>${fmtNum(l.qty)}<small>${esc(l.unit || '')}</small></b></li>`).join('')}</ul>
     <p class="sc-sum">${fmtNum(r.items.length)} รายการ · รวม <b>${fmtNum(units)}</b> หน่วย</p>
-    <p class="sc-print" id="sc-print" role="status" hidden></p>
     <div class="sc-acts">
       ${done ? '' : `<button type="button" class="btn primary lg sc-give" id="sc-give">${SCAN_ICON.ok} จ่ายของแล้ว · ยืนยันรับของ</button>`}
-      <button type="button" class="btn lg sc-next" id="sc-next">${done ? 'สแกนใบถัดไป' : 'ยกเลิก · สแกนใบอื่น'}</button>
+      <button type="button" class="btn lg sc-next" id="sc-next">${done ? 'สแกนใบถัดไป' : 'ปิดใบนี้'}</button>
       <a class="link sc-more" href="#/requests?doc=${encodeURIComponent(r.request_no)}">ดูใบเบิกเต็ม ›</a>
       ${canPrintDirect ? '<button type="button" class="link sc-more" id="sc-reprint">พิมพ์ใบเบิกอีกครั้ง</button>' : ''}
     </div>`;
@@ -7415,23 +7451,35 @@ function scanShow(r) {
     drawRecent();
     pauseScan(2600);
   });
-  if (!done) $('#sc-give').focus({ preventScroll: true });
+  // พิมพ์เองอยู่แล้ว = สถานีที่ยิงต่อเนื่อง: ไม่โฟกัสปุ่มยืนยัน กัน Enter จากเครื่องสแกนไปกดให้
+  if (!done && !scanPrintOn()) $('#sc-give').focus({ preventScroll: true });
 }
+// ใบเบิกที่มาถึง/พิมพ์วันนี้ (จากทุกเครื่อง) + ใบที่สแกนในหน้านี้
 function drawRecent() {
   const el = $('#sc-recent');
   if (!el) return;
-  el.innerHTML = scan.recent.length ? `<h3>สแกนล่าสุด</h3><ul>${scan.recent.map((x) => {
-    const r = state.db.requests.find((q) => q.id === x.id);
-    return `<li><button type="button" data-scan-doc="${esc(x.no)}"><b>${esc(x.no)}</b><span>${esc(x.name)}</span>${r?.received_at ? tag('good', 'รับแล้ว') : tag('info', 'ยังไม่รับ')}</button></li>`;
-  }).join('')}</ul>` : '';
-  $$('[data-scan-doc]', el).forEach((b) => b.addEventListener('click', () => onScan(b.dataset.scanDoc, true)));
+  const d = today();
+  const here = new Map(scan.recent.map((x) => [x.id, x.at]));
+  const at = (r) => (r.arrived_at || '').startsWith(d) ? r.arrived_at : (r.printed_at || '').startsWith(d) ? r.printed_at : '';
+  const rows = state.db.requests.filter((r) => at(r) || here.has(r.id)).sort((a, b) => (here.get(b.id) || 0) - (here.get(a.id) || 0) || at(b).localeCompare(at(a)));
+  el.innerHTML = `<h3>วันนี้ ${fmtNum(rows.length)} ใบ</h3>` + (rows.length ? `<ul>${rows.slice(0, 30).map((r) => `<li>
+    <button type="button" data-scan-id="${r.id}"><time>${esc(at(r).slice(11, 16))}</time><b>${esc(r.request_no)}</b><span>${esc(r.borrower_name)} · ${esc(r.department)}</span>${r.received_at ? tag('good', 'รับแล้ว') : tag('info', 'ยังไม่รับ')}</button>
+    ${canPrintDirect ? `<button type="button" class="sc-again" data-scan-print="${r.id}" aria-label="พิมพ์ ${esc(r.request_no)} อีกครั้ง">พิมพ์อีก</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">ยังไม่มีใครมารับของวันนี้</p>');
+  const view = (id) => requestsView().find((r) => r.id === Number(id));
+  $$('[data-scan-id]', el).forEach((b) => b.addEventListener('click', () => { const r = view(b.dataset.scanId); b.blur(); if (r) scanShow(r); }));
+  $$('[data-scan-print]', el).forEach((b) => b.addEventListener('click', () => { const r = view(b.dataset.scanPrint); b.blur(); if (r) { scanShow(r); scanPrint(r, { again: true }); } }));
 }
 
 // ===================== Boot =====================
 (async () => {
   renderMode();
+  station.restoring = scanKiosk();
   setTimeout(autoTour, 800);
   $('#page').innerHTML = '<div class="skel" role="status"><span class="vh">กำลังโหลดข้อมูล...</span><i class="sk sk-h1"></i><i class="sk sk-lead"></i><div class="sk-grid"><i class="sk sk-card"></i><i class="sk sk-card"></i></div></div>';
+  if (scanKiosk()) {
+    await stationRestore();
+    if (!isAdmin()) setTimeout(autoTour, 300);
+  }
   // เปิดหน้าทันทีจากข้อมูลที่เก็บไว้ครั้งก่อน แล้วดึงยอดล่าสุดจาก Google Sheets ตามมา (ฟอร์มที่กรอกไว้ไม่หาย)
   if (!DEMO && !state.pin) {
     try {

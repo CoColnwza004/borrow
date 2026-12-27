@@ -2178,3 +2178,16 @@ test('core: findTickets includes the preparation stage and the ticket token', ()
   const [r] = Core.run(db, 'findTickets', { first_name: 'สมชาย', department: 'งานธุรการ' }, { ...user, now }).requests;
   assert.deepEqual([r.token, r.stage, r.stage_label, r.stage_at], ['tok000000001', 'ready', 'พร้อมรับ', '2026-12-20 09:30:00']);
 });
+
+test('print station: the download is up to date, ASCII only, and the page may reach the helper', () => {
+  const { build, OUT } = require('../scripts/build-station.js');
+  assert.ok(build().equals(fs.readFileSync(OUT)), 'แก้ station/ แล้วต้องรัน node scripts/build-station.js');
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  const ps = read('station/start-station.ps1'), app = read('docs/app.js');
+  // Windows PowerShell 5.1 อ่านไฟล์ที่ไม่มี BOM เป็น ANSI: ตัวอักษรไทยในสคริปต์จะเพี้ยน
+  for (const f of ['install-station.cmd', 'install-station.ps1', 'start-station.ps1']) assert.ok(!/[^\x00-\x7f]/.test(read('station/' + f)), f);
+  const url = app.match(/const STATION_URL = '([^']+)'/)[1];
+  assert.equal(url, 'http://127.0.0.1:' + ps.match(/\$Port = (\d+)/)[1]);
+  assert.equal(app.match(/const STATION_VERSION = (\d+)/)[1], ps.match(/\$version = (\d+)/)[1]);
+  assert.match(read('netlify.toml'), new RegExp(`connect-src [^;]*${url.replace(/\./g, '\\.')}[ ;]`));
+});
