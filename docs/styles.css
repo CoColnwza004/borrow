@@ -2733,17 +2733,17 @@ body.board-mode .nav { background: none; }
 
 /* ช่วยเหลือ / ติดต่อ */
 .hx-help {
-  margin-top: clamp(34px, 6vw, 80px); display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 8px 22px; align-items: center;
+  margin-top: clamp(34px, 6vw, 80px); display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 8px 22px; align-items: center;
   padding: 26px 30px; border-radius: 32px;
   background: linear-gradient(135deg, rgba(255, 255, 255, .9), rgba(228, 246, 238, .7)); border: 1px solid rgba(255, 255, 255, .75); box-shadow: var(--spec), var(--gsh);
 }
-.hx-help > img { width: 96px; height: 96px; filter: drop-shadow(0 12px 16px rgba(29, 102, 221, .2)); }
+.hx-help > img { width: 56px; height: 56px; filter: drop-shadow(0 12px 16px rgba(29, 102, 221, .2)); }
 .hx-help h2 { font-size: clamp(22px, 2.6vw, 28px); }
 .hx-help p { color: var(--text-2); margin-top: 4px; }
 .hx-help-act { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 860px) {
-  .hx-help { grid-template-columns: 64px minmax(0, 1fr); padding: 20px; border-radius: 26px; }
-  .hx-help > img { width: 64px; height: 64px; }
+  .hx-help { grid-template-columns: 44px minmax(0, 1fr); column-gap: 14px; padding: 20px; border-radius: 26px; }
+  .hx-help > img { width: 44px; height: 44px; align-self: start; }
   .hx-help-act { grid-column: 1 / -1; justify-content: stretch; }
   .hx-help-act .btn { flex: 1 1 140px; }
 }
@@ -3866,7 +3866,7 @@ dialog.ask .wdc-note { font-size: 13.5px; color: var(--text-2); padding-top: 2px
 .hp-faq details { border-radius: 16px; transition: background .2s; }
 .hp-faq details[open] { background: var(--surface-2); box-shadow: 0 0 0 1px var(--separator); }
 .hp-contact { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 28px; background: linear-gradient(160deg, #fff, #eaf3ff); }
-.hp-contact img { width: 72px; height: 72px; object-fit: contain; margin-bottom: 4px; }
+.hp-contact img { width: 48px; height: 48px; object-fit: contain; margin-bottom: 4px; }
 .hp-contact h2 { font-family: var(--font-display); font-size: 22px; font-weight: 600; }
 .hp-contact p { font-size: 15px; line-height: 1.55; color: var(--text-2); }
 .hp-contact .contact-btns { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 8px; }
