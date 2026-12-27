@@ -1,6 +1,7 @@
 # Installs the print station for the signed-in Windows user (admin only for the browser policies):
 #  - stops the station if it is running, then copies start-station.ps1 to %LOCALAPPDATA%\print-station
-#  - Startup folder: shortcut that runs it hidden at every sign-in (replaces the older shortcut that opened #/print)
+#  - HKCU ...\CurrentVersion\Run: runs it hidden at every sign-in. Not the Startup folder, which older versions used:
+#    on the counter PC (Windows 10) the shortcut there was never run, while Run entries were.
 #  - Desktop: shortcut to run it now / again
 #  - Chrome and Edge policies, machine-wide, one UAC prompt:
 #      LoopbackNetworkAllowedForUrls / LocalNetworkAccessAllowedForUrls  = our web site may talk to the helper on 127.0.0.1
@@ -17,6 +18,9 @@ $dir = Join-Path $env:LOCALAPPDATA 'print-station'
 $startup = [Environment]::GetFolderPath('Startup')
 $desktop = [Environment]::GetFolderPath('Desktop')
 $script = Join-Path $dir 'start-station.ps1'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$approvedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+$runName = 'PakkredPrintStation'
 
 function Remove-StationLink([string]$folder, [string]$base) {
   $p = Join-Path $folder "$base.lnk"
@@ -35,6 +39,7 @@ function Stop-Station {
 
 Stop-Station
 if ($Uninstall) {
+  Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
   Remove-StationLink $startup $name
   Remove-StationLink $desktop $name
   Remove-Item -LiteralPath (Join-Path $dir 'login.dat') -Force -ErrorAction SilentlyContinue
@@ -48,10 +53,13 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-station.ps1') -Destinatio
 Unblock-File -LiteralPath $script
 
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Url `"$Url`""
+$argLine = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
+# Windows ignores a Run entry over 260 characters, so name the address only when it is not the usual one
+if ($PSBoundParameters.ContainsKey('Url')) { $argLine += " -Url `"$Url`"" }
+if ("$ps $argLine".Length -gt 260) { Write-Warning 'The start command is too long: Windows may not open the station at sign-in.' }
 $icon = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $sh = New-Object -ComObject WScript.Shell
-foreach ($folder in @($startup, $desktop)) {
+foreach ($folder in @($desktop)) {
   # WScript.Shell cannot save a Thai file name: save under an ASCII name, then rename
   $tmp = Join-Path $folder 'print-station-tmp.lnk'
   $l = $sh.CreateShortcut($tmp)
@@ -66,8 +74,14 @@ foreach ($folder in @($startup, $desktop)) {
   Rename-Item -LiteralPath $tmp -NewName "$name.lnk"
   Write-Host "shortcut: $(Join-Path $folder "$name.lnk")"
 }
-# The old Startup shortcut opened #/print in the same Chrome profile: one window is enough
+# Sign-in: one way only, so remove what older versions left in the Startup folder
+Remove-StationLink $startup $name
 Remove-StationLink $startup $old
+if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+Set-ItemProperty -Path $runKey -Name $runName -Value "$ps $argLine"
+# Turned off in Task Manager earlier: installing again turns it on
+Remove-ItemProperty -Path $approvedKey -Name $runName -ErrorAction SilentlyContinue
+Write-Host 'opens at sign-in: yes'
 
 # Browser policies live under HKLM and need admin: one UAC prompt, only for what is missing.
 $site = ([Uri]$Url).GetLeftPart([UriPartial]::Authority)

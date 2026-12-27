@@ -31,8 +31,11 @@ Add-Printer -Name 'Slip printer' -DriverName $driver -PortName $pdf
 Expand-Archive docs/station/print-station.zip C:\dl -Force
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\dl\print-station\install-station.ps1 -Url $url | Write-Host
 Check 'installer exit code' ($LASTEXITCODE -eq 0) $LASTEXITCODE
-$links = @(Get-ChildItem ([Environment]::GetFolderPath('Startup')), ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Where-Object { (New-Object -ComObject Shell.Application).NameSpace($_.DirectoryName).ParseName($_.Name).GetLink.Path -like '*powershell.exe' })
-Check 'shortcuts on the desktop and at sign-in' ($links.Count -eq 2) $links.Count
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PakkredPrintStation
+Check 'opens at sign-in' ($run -like '*start-station.ps1*' -and $run.Length -le 260) "$($run.Length) characters: $run"
+$links = @(Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Where-Object { (New-Object -ComObject Shell.Application).NameSpace($_.DirectoryName).ParseName($_.Name).GetLink.Path -like '*powershell.exe' })
+$atStart = @(Get-ChildItem ([Environment]::GetFolderPath('Startup')) -Filter *.lnk).Count
+Check 'one desktop icon, nothing in the Startup folder' ($links.Count -eq 1 -and $atStart -eq 0) "$($links.Count), $atStart"
 Check 'browser policy' ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome\LoopbackNetworkAllowedForUrls').'1' -eq $site)
 
 # It started by itself
@@ -117,7 +120,7 @@ Check 'window to the front' $f.ok
 [void](Call '/exit' 'POST'); Start-Sleep 8
 $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*$dir*" }).Count
 Check 'exit closes everything' ((Count-Helpers) -eq 0 -and $left -eq 0) "helpers $(Count-Helpers), chrome $left"
-& $start; [void](Wait-Station)
-Check 'opens again from the icon' $true
+Start-Process cmd.exe -ArgumentList "/c $run" -WindowStyle Hidden; [void](Wait-Station)
+Check 'the sign-in command opens it' $true
 Get-Content "$dir\station.log" | ForEach-Object { Write-Host $_ }
 if ($fails) { exit 1 }

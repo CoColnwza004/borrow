@@ -1,4 +1,4 @@
-# Print station helper (runs at Windows sign-in from the Startup folder; see install-station.ps1)
+# Print station helper (runs at Windows sign-in from the Run key; see install-station.ps1)
 #  1. Opens the scan page full screen in its own Chrome window (Edge if there is no Chrome).
 #  2. Answers that page on http://127.0.0.1:17653 (this computer only, this web site only):
 #     which printers there are and how they are doing, which one to use, is the QR scanner plugged in,
