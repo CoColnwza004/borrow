@@ -270,6 +270,7 @@ static void Guard() {
   System.IntPtr page = System.IntPtr.Zero;   // the page's window while it is, or should be, in front
   long person = -10000, first = 0;
   int tries = 0;
+  string over = null;   // the window the page was just pulled over (Windows switches a moment later)
   while (true) {
     System.Threading.Thread.Sleep(30);
     try {
@@ -278,15 +279,19 @@ static void Guard() {
       System.IntPtr f = GetForegroundWindow();
       if (f == System.IntPtr.Zero) continue;   // in between two windows, or the lock screen
       uint pid; GetWindowThreadProcessId(f, out pid);
-      if (StationPid != 0 && pid == (uint)StationPid) { page = f; continue; }
+      if (StationPid != 0 && pid == (uint)StationPid) {
+        page = f;
+        if (over != null) { notes.Enqueue("page back in front of " + over); over = null; }
+        continue;
+      }
       if (page == System.IntPtr.Zero) continue;
-      if (now - person < 1000 || now > System.Threading.Interlocked.Read(ref until)) { page = System.IntPtr.Zero; continue; }
+      if (now - person < 1000 || now > System.Threading.Interlocked.Read(ref until)) { page = System.IntPtr.Zero; over = null; continue; }
       string who = Describe(f);
-      if (System.Text.RegularExpressions.Regex.IsMatch(who, "^(explorer|StartMenuExperienceHost|SearchHost|SearchApp|ShellExperienceHost|ShellHost|LockApp)/")) { page = System.IntPtr.Zero; continue; }   // Task View, taskbar, Start: a person, also by touchpad
+      if (System.Text.RegularExpressions.Regex.IsMatch(who, "^(explorer|StartMenuExperienceHost|SearchHost|SearchApp|ShellExperienceHost|ShellHost|LockApp)/")) { page = System.IntPtr.Zero; over = null; continue; }   // Task View, taskbar, Start: a person, also by touchpad
       if (now - first > 10000) { first = now; tries = 0; }
-      if (++tries > 20) { notes.Enqueue("gave up keeping the page in front of " + who); page = System.IntPtr.Zero; continue; }
-      bool ok = Raise(page);
-      if (ok || tries == 1) notes.Enqueue((ok ? "page back in front of " : "could not yet pass ") + who);
+      if (++tries > 20) { notes.Enqueue("gave up keeping the page in front of " + who); page = System.IntPtr.Zero; over = null; continue; }
+      over = who;
+      Raise(page);
     } catch { }
   }
 }
