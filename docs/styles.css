@@ -2577,7 +2577,9 @@ thead th { background: rgba(238, 245, 254, .7); }
 .hero-3d h1 { font-size: clamp(40px, 5.2vw, 66px); }
 .slip-ic, .sheet-ic { background: var(--gel); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), inset 0 -2px 6px rgba(9, 40, 110, .3), 0 10px 20px -12px rgba(29, 102, 221, .85); }
 .nav-help, .nav-bell { width: 38px; height: 38px; font-size: 16px; }
-.nav-bell svg { width: 19px; height: 19px; }
+.nav-bell svg { width: 15px; height: 15px; }
+/* ป้ายตัวเลขเล็กและอยู่มุมนอกวงกลม ไม่บังกระดิ่ง */
+.nav-bell .bell-badge { top: -5px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 16px; }
 .bell-badge { background: linear-gradient(180deg, #f6a03c, #e07d10); box-shadow: 0 0 0 2px #fff; }
 .nav-bell.urgent .bell-badge { background: linear-gradient(180deg, #e5574d, #c3271e); }
 .nav-toggle { flex: none; }
