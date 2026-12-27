@@ -4,15 +4,17 @@
 #     which printers there are and how they are doing, which one to use, is the QR scanner plugged in,
 #     print these pages, remember the staff login (encrypted for this Windows user), exit.
 #  3. Brings the scan page back to the front when nobody has used the computer for a minute,
-#     because a scanner types into whatever window is in front.
-# It never reads what is typed or scanned: scans go to the web page like keyboard input.
+#     because a scanner types into whatever window is in front. Also right away when a printer driver puts
+#     its own window in front while printing (Canon IJ Status Monitor does), so the next scan is not lost.
+# It never reads what is typed or scanned: scans go to the web page like keyboard input. To tell a person who
+# switches windows from a window that pushes itself in front, it only looks at mouse buttons, Alt+Tab and the Windows key.
 # ASCII only on purpose: Windows PowerShell 5.1 reads scripts without a BOM as the ANSI code page.
 param(
   [string]$Url = 'https://pakkred-supply.pkkhossupply.workers.dev/#/scan?station=1',
   [int]$Port = 17653,
   [switch]$NoBrowser   # answer the page only (tests)
 )
-$version = 2
+$version = 3
 $ErrorActionPreference = 'SilentlyContinue'
 $dir = Join-Path $env:LOCALAPPDATA 'print-station'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -220,7 +222,73 @@ Add-Type -Namespace Pakkred -Name Win -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LastInput i);
 public static uint IdleSeconds() { LastInput i = new LastInput(); i.size = 8; if (!GetLastInputInfo(ref i)) return 0; return unchecked((uint)System.Environment.TickCount - i.time) / 1000; }
 public static uint FrontPid() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
-public static bool ToFront(System.IntPtr h) { if (SetForegroundWindow(h) && GetForegroundWindow() == h) return true; ShowWindow(h, 6); ShowWindow(h, 3); SetForegroundWindow(h); return GetForegroundWindow() == h; }
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint SendInput(uint n, byte[] input, int size);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(System.IntPtr h);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);
+// Windows lets a program change the front window only if it made the last input: send one empty mouse move (moves nothing)
+static bool Raise(System.IntPtr h) {
+  if (GetForegroundWindow() == h) return true;
+  int size = System.IntPtr.Size == 8 ? 40 : 28;
+  SendInput(1, new byte[size], size);
+  if (IsIconic(h)) ShowWindow(h, 9);
+  SetForegroundWindow(h);
+  return GetForegroundWindow() == h;
+}
+public static bool ToFront(System.IntPtr h) { if (Raise(h)) return true; ShowWindow(h, 6); ShowWindow(h, 3); SetForegroundWindow(h); return GetForegroundWindow() == h; }
+
+// ---- Keeps the scan page in front while printing ----
+// Works only for a while after a print, only if the page was in front, and never against a person who switches windows.
+public static volatile int StationPid = 0;
+static long until = 0;
+static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+static readonly System.Collections.Queue notes = System.Collections.Queue.Synchronized(new System.Collections.Queue());
+public static void HoldFor(int seconds) { System.Threading.Interlocked.Exchange(ref until, clock.ElapsedMilliseconds + seconds * 1000L); }
+public static string NextNote() { return notes.Count > 0 ? (string)notes.Dequeue() : null; }
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct Spot { public int x; public int y; }
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetCursorPos(out Spot p);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern System.IntPtr WindowFromPoint(Spot p);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern System.IntPtr GetAncestor(System.IntPtr h, uint what);
+static bool Down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+static bool Used(int key) { return GetAsyncKeyState(key) != 0; }   // down now, or pressed since the last look
+static bool PersonSwitches(System.IntPtr page) {
+  if (Used(1) | Used(2) | Used(4)) { Spot p; GetCursorPos(out p); if (GetAncestor(WindowFromPoint(p), 2) != page) return true; }   // a click on the page itself is no switch
+  return Used(0x5B) || Used(0x5C) || (Down(0x12) && (Down(9) || Down(0x1B) || Down(0x73))) || (Down(0x11) && Down(0x1B));
+}
+static string Describe(System.IntPtr h) {
+  uint p; GetWindowThreadProcessId(h, out p);
+  System.Text.StringBuilder c = new System.Text.StringBuilder(128); GetClassName(h, c, 128);
+  string n = "?"; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch { }
+  return n + "/" + c;
+}
+public static void StartGuard() {
+  System.Threading.Thread t = new System.Threading.Thread(Guard);
+  t.IsBackground = true;
+  t.Start();
+}
+static void Guard() {
+  System.IntPtr page = System.IntPtr.Zero;   // the page's window while it is, or should be, in front
+  long person = -10000, first = 0;
+  int tries = 0;
+  while (true) {
+    System.Threading.Thread.Sleep(30);
+    try {
+      long now = clock.ElapsedMilliseconds;
+      if (PersonSwitches(page)) person = now;
+      System.IntPtr f = GetForegroundWindow();
+      if (f == System.IntPtr.Zero) continue;   // in between two windows, or the lock screen
+      uint pid; GetWindowThreadProcessId(f, out pid);
+      if (StationPid != 0 && pid == (uint)StationPid) { page = f; continue; }
+      if (page == System.IntPtr.Zero) continue;
+      if (now - person < 1000 || now > System.Threading.Interlocked.Read(ref until)) { page = System.IntPtr.Zero; continue; }
+      if (now - first > 10000) { first = now; tries = 0; }
+      if (++tries > 20) { notes.Enqueue("gave up keeping the page in front of " + Describe(f)); page = System.IntPtr.Zero; continue; }
+      string who = Describe(f);
+      bool ok = Raise(page);
+      if (ok || tries == 1) notes.Enqueue((ok ? "page back in front of " : "could not yet pass ") + who);
+    } catch { }
+  }
+}
 '@
 function Show-Station {
   $b = Get-StationBrowser
@@ -266,7 +334,9 @@ function Invoke-Station([string]$method, [string]$path, [hashtable]$q, [string]$
       foreach ($line in $body.Split("`n")) { if ($line.Trim()) { $images += , [Convert]::FromBase64String($line.Trim()) } }
       if ($images.Count -eq 0) { throw 'no-pages' }
       $title = $(if ($q.title) { $q.title } else { 'slip' })
+      if ($config.front) { [Pakkred.Win]::HoldFor(120) }   # the driver's own window can come at any time while it prints
       Send-Pages $images $p.name $title
+      if ($config.front) { [Pakkred.Win]::HoldFor(120) }
       Write-StationLog "printed $title ($($images.Count) page) on $($p.name), state $($p.state)"
       return @{ ok = $true; printer = $p.name; state = $p.state }
     }
@@ -382,6 +452,7 @@ if (-not $NoBrowser -and -not (Get-StationBrowser)) {
   Start-StationBrowser
 }
 
+if (-not $NoBrowser) { [Pakkred.Win]::StartGuard() }
 $waiting = New-Object System.Collections.ArrayList
 $tick = 0
 $next = [DateTime]::UtcNow.AddSeconds(3)
@@ -397,7 +468,10 @@ while (-not $script:quit) {
     $tick++
     if ($tick % 2) { Update-Keyboards } else { Update-Printers }
     if (-not $NoBrowser) {
-      if (Get-StationBrowser) {
+      $b = Get-StationBrowser
+      [Pakkred.Win]::StationPid = $(if ($b) { [int]$b.ProcessId } else { 0 })
+      while ($n = [Pakkred.Win]::NextNote()) { Write-StationLog $n }
+      if ($b) {
         $gone = 0
         if ($config.front -and [Pakkred.Win]::IdleSeconds() -ge 60) { [void](Show-Station) }
       } elseif (++$gone -ge 4) { Write-StationLog 'window closed'; break }

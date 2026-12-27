@@ -37,7 +37,7 @@ Check 'browser policy' ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome
 
 # It started by itself
 $s = Wait-Station
-Check 'status' ($s.v -eq 2) ($s | ConvertTo-Json -Depth 5 -Compress)
+Check 'status' ($s.v -eq 3) ($s | ConvertTo-Json -Depth 5 -Compress)
 for ($i = 0; $i -lt 30; $i++) { $b = Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*$dir*" -and $_.CommandLine -notlike '*--type=*' }; if ($b) { break }; Start-Sleep 1 }
 Check 'browser window opened full screen' ([bool]$b -and $b.CommandLine -like '*--start-fullscreen*')
 
@@ -62,6 +62,33 @@ if ($ask) {
   [void](Call '/config?printer=Microsoft%20Print%20to%20PDF' 'POST')
   try { [void](Call '/print?title=x' 'POST' $page); Check 'refuses a printer that asks for a file name' $false } catch { Check 'refuses a printer that asks for a file name' ($_.Exception.Message -match '500') }
 }
+
+# A printer driver that puts its own window in front while printing (Canon does): the page comes back by itself.
+# A person who clicks another window is left alone.
+[void](Call '/config?printer=Slip%20printer' 'POST')
+Add-Type -Namespace T -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e); public static uint Front() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }'
+@'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Namespace T -Name S -MemberDefinition '[DllImport("user32.dll")] public static extern uint SendInput(uint n, byte[] i, int s); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();'
+$f = New-Object Windows.Forms.Form; $f.StartPosition = 'Manual'; $f.Left = 0; $f.Top = 0; $f.Width = 400; $f.Height = 300; $f.TopMost = $true
+$f.add_Shown({ [void][T.S]::SendInput(1, (New-Object byte[] 40), 40); [void][T.S]::SetForegroundWindow($f.Handle); Set-Content C:\thief.txt ([T.S]::GetForegroundWindow() -eq $f.Handle) })
+$t = New-Object Windows.Forms.Timer; $t.Interval = 15000; $t.add_Tick({ $f.Close() }); $t.Start()
+[void]$f.ShowDialog()
+'@ | Set-Content C:\thief.ps1
+[void](Call '/front' 'POST'); Start-Sleep 1
+Check 'page in front before printing' ([T.W]::Front() -eq $b.ProcessId)
+[void](Call '/print?title=WD69-002' 'POST' $page)
+$thief = Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\thief.ps1' -PassThru
+for ($i = 0; $i -lt 40 -and -not (Test-Path C:\thief.txt); $i++) { Start-Sleep -Milliseconds 250 }
+Start-Sleep -Milliseconds 700
+Check 'page back in front of a window that pushed in' ([T.W]::Front() -eq $b.ProcessId) "window took the front: $(Get-Content C:\thief.txt), front pid $([T.W]::Front()), page $($b.ProcessId)"
+[void][T.W]::SetCursorPos(200, 150); [T.W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [T.W]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep 2
+Check 'a clicked window stays in front' ([T.W]::Front() -eq $thief.Id) "front pid $([T.W]::Front()), clicked $($thief.Id)"
+Start-Sleep 3
+$notes = @(Get-Content "$dir\station.log" | Where-Object { $_ -match 'page back in front of' })
+Check 'written in the log' ($notes.Count -ge 1) ($notes -join ' | ')
+Stop-Process -Id $thief.Id -Force -ErrorAction SilentlyContinue
 
 # Remembered login: encrypted on disk, comes back the same
 [void](Call '/login' 'POST' "printer`n9876")

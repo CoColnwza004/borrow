@@ -3022,7 +3022,7 @@ async function printButton(r, btn) {
 // ปริ้นเตอร์ที่มีและสถานะ · พิมพ์ตรงไปยังเครื่องที่เลือก · เครื่องสแกนเสียบอยู่ไหม · จำการเข้าสู่ระบบ · ปิดโปรแกรม
 // ถามเฉพาะหน้าต่างที่เปิดจากไอคอน "สแกนตั๋ว-พิมพ์ใบเบิก" (scanKiosk) เบราว์เซอร์ของคนอื่นไม่ถูกถามสิทธิ์
 const STATION_URL = 'http://127.0.0.1:17653';
-const STATION_VERSION = 2;
+const STATION_VERSION = 3;
 const STATION_ZIP = 'station/print-station.zip';
 const station = { info: null, fails: 0, asking: false, restoring: false, jobsAt: 0, offAt: 0, shotAt: 0 };
 const STATION_ERR = {
@@ -7110,7 +7110,7 @@ function renderScan(page) {
             ${canPrintDirect ? `<label class="check wrap"><input type="checkbox" id="sc-print-on"${scanPrintOn() ? ' checked' : ''}> พิมพ์ใบเบิกทันทีที่สแกน</label>
             <label class="check wrap"><input type="checkbox" id="sc-auto"${lsGet(PRINT_AUTO_KEY) === '1' ? ' checked' : ''}> พิมพ์ใบเบิกใหม่ทุกใบที่ส่งเข้ามา โดยไม่ต้องรอสแกน</label>` : ''}
             <label class="check wrap"><input type="checkbox" id="sc-autogive"${lsGet(SCAN_GIVE_KEY) === '1' ? ' checked' : ''}> บันทึก "จ่ายของแล้ว" ให้เองเมื่อพิมพ์เสร็จ (เปิดเฉพาะเมื่อจ่ายของพร้อมกับที่สแกน)</label>
-            <label class="check wrap" id="st-front-row" hidden><input type="checkbox" id="st-front"> ดึงหน้านี้กลับมาด้านหน้าเอง เมื่อไม่มีใครใช้คอม 1 นาที</label>
+            <label class="check wrap" id="st-front-row" hidden><input type="checkbox" id="st-front"> ดึงหน้านี้กลับมาด้านหน้าเอง เมื่อปริ้นเตอร์เปิดหน้าต่างแทรกตอนพิมพ์ หรือไม่มีใครใช้คอม 1 นาที</label>
           </div>
         </details>
         <details class="sc-gunhelp">
