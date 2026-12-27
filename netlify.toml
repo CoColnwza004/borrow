@@ -8,7 +8,8 @@
   for = "/*"
   [headers.values]
     # อนุญาตเฉพาะสคริปต์และฟอนต์ของเว็บนี้เอง และเรียกข้อมูลจาก Google Apps Script เท่านั้น
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    # (127.0.0.1:17653 = โปรแกรมสถานีพิมพ์ในคอมเครื่องเดียวกัน station/start-station.ps1)
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com http://127.0.0.1:17653; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
