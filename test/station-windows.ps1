@@ -12,7 +12,7 @@ $api = 'http://127.0.0.1:17653'
 $h = @{ Origin = $site; 'X-Station' = '1' }
 function Call([string]$path, [string]$method = 'GET', $body = $null) {
   $a = @{ Uri = "$api$path"; Method = $method; Headers = $h; TimeoutSec = 60; UseBasicParsing = $true }
-  if ($method -eq 'POST') { $a.Body = $(if ($body) { [Text.Encoding]::UTF8.GetBytes($body) } else { '' }) }
+  if ($method -eq 'POST') { $a.Body = [byte[]][Text.Encoding]::UTF8.GetBytes([string]$body) }
   $r = Invoke-WebRequest @a
   [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
 }
