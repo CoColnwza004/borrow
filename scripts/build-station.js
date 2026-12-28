@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const root = path.join(__dirname, '..');
-const FILES = ['install-station.cmd', 'install-station.ps1', 'open-station.vbs', 'start-station.ps1'];
+const FILES = ['install-station.cmd', 'install-station.ps1', 'open-station.vbs', 'start-station.ps1', 'uninstall-station.cmd'];
 
 // ไฟล์ .zip แบบง่าย: เวลาคงที่ จึงได้ไฟล์เดิมทุกครั้งถ้าเนื้อหาไม่เปลี่ยน · ขึ้นบรรทัดแบบ Windows (CRLF) เพราะ .cmd ต้องการ
 function build() {

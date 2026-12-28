@@ -132,4 +132,15 @@ $again = @(Get-Content "$dir\station.log" | Where-Object { $_ -match 'ended by i
 Check 'comes back after being ended' ($again.Count -eq 2 -and (Count-Helpers) -eq 1) ($again -join ' | ')
 Check 'the sign-in command opens it' $true
 Get-Content "$dir\station.log" | ForEach-Object { Write-Host $_ }
+
+# Remove it while it is running, with the icons older versions left behind
+$oldIcon = Join-Path ([Environment]::GetFolderPath('Desktop')) ((-join [char[]](0x0E40,0x0E04,0x0E23,0x0E37,0x0E48,0x0E2D,0x0E07,0x0E1E,0x0E34,0x0E21,0x0E1E,0x0E4C,0x0E43,0x0E1A,0x0E40,0x0E1A,0x0E34,0x0E01)) + '.lnk')
+Copy-Item -LiteralPath $links[0].FullName -Destination $oldIcon
+Set-Content "$([Environment]::GetFolderPath('Desktop'))\other.lnk" 'x'
+Start-Process cmd.exe -ArgumentList '/c C:\dl\print-station\uninstall-station.cmd < nul' -Wait -WindowStyle Hidden
+Start-Sleep 7
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PakkredPrintStation
+$icons = @(Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | ForEach-Object { $_.Name })
+Check 'uninstall removes everything' (-not (Test-Path $dir) -and -not $run -and (Count-Helpers) -eq 0 -and (Count-Openers) -eq 0) "folder $(Test-Path $dir), run '$run', helpers $(Count-Helpers), openers $(Count-Openers)"
+Check 'uninstall removes only its own icons' ($icons -contains 'other.lnk' -and -not (Test-Path -LiteralPath $oldIcon) -and -not (Test-Path -LiteralPath $links[0].FullName)) "$($icons.Count) left"
 if ($fails) { exit 1 }

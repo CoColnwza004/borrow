@@ -2185,7 +2185,7 @@ test('print station: the download is up to date, ASCII only, and the page may re
   const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
   const ps = read('station/start-station.ps1'), app = read('docs/app.js');
   // Windows PowerShell 5.1 อ่านไฟล์ที่ไม่มี BOM เป็น ANSI: ตัวอักษรไทยในสคริปต์จะเพี้ยน
-  for (const f of ['install-station.cmd', 'install-station.ps1', 'open-station.vbs', 'start-station.ps1']) assert.ok(!/[^\x00-\x7f]/.test(read('station/' + f)), f);
+  for (const f of ['install-station.cmd', 'install-station.ps1', 'open-station.vbs', 'start-station.ps1', 'uninstall-station.cmd']) assert.ok(!/[^\x00-\x7f]/.test(read('station/' + f)), f);
   const url = app.match(/const STATION_URL = '([^']+)'/)[1];
   assert.equal(url, 'http://127.0.0.1:' + ps.match(/\$Port = (\d+)/)[1]);
   assert.equal(app.match(/const STATION_VERSION = (\d+)/)[1], ps.match(/\$version = (\d+)/)[1]);

@@ -8,7 +8,7 @@
 #      PrintPreviewUseSystemDefaultPrinter = when the helper is not running, print on the Windows default printer
 #  - starts the station
 # Run:  install-station.cmd  (double-click)  or  powershell -ExecutionPolicy Bypass -File install-station.ps1
-# Remove: install-station.ps1 -Uninstall
+# Remove: uninstall-station.cmd (double-click)  or  install-station.ps1 -Uninstall
 param([string]$Url = 'https://pakkred-supply.pkkhossupply.workers.dev/#/scan?station=1', [switch]$Uninstall, [switch]$NoStart)
 $ErrorActionPreference = 'Stop'
 # Thai names built from code points (this file is ASCII: Windows PowerShell 5.1 reads it as ANSI)
@@ -43,11 +43,16 @@ function Stop-Station {
 Stop-Station
 if ($Uninstall) {
   Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
-  Remove-StationLink $startup $name
-  Remove-StationLink $desktop $name
-  Remove-Item -LiteralPath (Join-Path $dir 'login.dat') -Force -ErrorAction SilentlyContinue
-  Write-Host 'Uninstalled (the Chrome profile in %LOCALAPPDATA%\print-station is kept).'
-  Write-Host 'The Chrome/Edge policies are kept: see chrome://policy.'
+  Remove-ItemProperty -Path $approvedKey -Name $runName -ErrorAction SilentlyContinue
+  foreach ($folder in @($startup, $desktop)) { foreach ($n in @($name, $old)) { Remove-StationLink $folder $n } }
+  # The program, the remembered login, the log and the station's own Chrome profile. Chrome may hold files for a moment.
+  for ($i = 0; $i -lt 10 -and (Test-Path -LiteralPath $dir); $i++) {
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $dir) { Start-Sleep 1 }
+  }
+  if (Test-Path -LiteralPath $dir) { Write-Warning "Some files are still in use. Restart the computer, then delete $dir"; exit 1 }
+  Write-Host 'Removed. The station does not open at sign-in any more.'
+  Write-Host 'Kept: printers, your normal Chrome, and the Chrome/Edge policies (see chrome://policy).'
   exit
 }
 
