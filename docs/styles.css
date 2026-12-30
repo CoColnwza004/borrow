@@ -2011,6 +2011,11 @@ form.thai-blocked #rf-submit, form.thai-blocked #er-save { opacity: .45; }
 .temp-dn-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface, #fff); border-radius: var(--r-md); padding: 8px 12px; }
 .temp-dn-list li > span { min-width: 0; }
 .temp-dn-list .btn { flex: none; }
+.flow-temp { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin-top: 14px; padding: 12px 16px; border-radius: var(--r-md); background: var(--orange-soft); }
+.flow-temp > span:first-child { flex: 1 1 220px; }
+.flow-temp .small { display: block; margin-top: 2px; }
+.flow-temp-v { flex: none; font-variant-numeric: tabular-nums; }
+.flow-temp-v b { font-size: 18px; }
 .temp-dn-note { background: var(--orange-soft); border-radius: var(--r-md); padding: 10px 14px; font-size: 14px; line-height: 1.6; }
 .temp-dn-act { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; background: var(--orange-soft); border-radius: var(--r-md); margin: 6px 0; }
 .hint.warn-t { color: var(--orange); }
