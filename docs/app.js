@@ -4864,16 +4864,19 @@ function showFlowReport() {
     const t = sum.totals;
     const IN = type !== 'out', OUT = type !== 'in';
     const card = (label, value, sub, money) => `<div class="card stat"><span class="label">${label}</span><span class="value${money ? ' money' : ''}">${value}</span><span class="sub">${sub}</span></div>`;
-    const top = (key, unitKey) => sum.items.filter((x) => x[key]).sort((a, b) => b[key + '_value'] - a[key + '_value'] || b[key] - a[key]).slice(0, 5)
-      .map((x) => `<li>${esc(x.name)} <b>${fmtNum(x[key])}</b> ${esc(x.unit)} <span class="muted small">· ${fmtMoney(x[key + '_value'])} บาท</span></li>`).join('') || '<li class="muted">ไม่มี</li>';
+    const top = (key) => sum.items.filter((x) => x[key + '_qty']).sort((a, b) => b[key + '_value'] - a[key + '_value'] || b[key + '_qty'] - a[key + '_qty']).slice(0, 5)
+      .map((x) => `<li>${esc(x.name)} <b>${fmtNum(x[key + '_qty'])}</b> ${esc(x.unit)} <span class="muted small">· ${fmtMoney(x[key + '_value'])} บาท</span></li>`).join('') || '<li class="muted">ไม่มี</li>';
     $('#fr-preview', body).innerHTML = `
       <div class="stats flow-stats">
         ${IN ? card('รับเข้า', fmtNum(t.in_qty), `หน่วย · ${fmtNum(t.in_count)} ครั้ง`) + card('มูลค่ารับเข้า', fmtMoney(t.in_value), 'บาท', true) : ''}
         ${OUT ? card('จ่ายออก', fmtNum(t.out_qty), `หน่วย · ${fmtNum(t.out_count)} ใบเบิก`) + card('มูลค่าจ่ายออก', fmtMoney(t.out_value), 'บาท', true) : ''}
       </div>
+      ${IN && sum.temp.count ? `<div class="flow-temp"><span><b>ใบส่งของชั่วคราว ${fmtNum(sum.temp.docs)} ใบ</b>
+        <span class="muted small">ไม่รวมในยอดรับเข้าและไม่อยู่ใน PDF / CSV จนกว่าจะใส่เลขจริง · <a href="#/tempdn">ดูใบชั่วคราว</a></span></span>
+        <span class="flow-temp-v"><b>${fmtMoney(sum.temp.value)}</b> บาท</span></div>` : ''}
       <div class="grid-2" style="margin-top:14px">
-        ${IN ? `<div><h4>รับเข้ามูลค่ามากที่สุด</h4><ol class="top-list">${top('in_qty')}</ol></div>` : ''}
-        ${OUT ? `<div><h4>จ่ายออกมูลค่ามากที่สุด</h4><ol class="top-list">${top('out_qty')}</ol></div>` : ''}
+        ${IN ? `<div><h4>รับเข้ามูลค่ามากที่สุด</h4><ol class="top-list">${top('in')}</ol></div>` : ''}
+        ${OUT ? `<div><h4>จ่ายออกมูลค่ามากที่สุด</h4><ol class="top-list">${top('out')}</ol></div>` : ''}
       </div>
       <p class="muted small">PDF มี: ยอดรวม${sum.yearly ? ' · สรุปรายเดือน' : ''} · สรุปตามรายการพัสดุ${IN ? ' · รายการรับเข้าทั้งหมด (บริษัท เลขใบส่งของ)' : ''}</p>`;
     const btn = $('#fr-pdf', body);

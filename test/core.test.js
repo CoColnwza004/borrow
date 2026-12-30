@@ -1282,6 +1282,27 @@ test('core: temporary delivery note gets a ชั่วคราว-N number, co
   assert.equal(paper.available_qty, before + 11, 'ใส่เลขจริงไม่กระทบยอดสต็อก');
 });
 
+test('core: flow report keeps temporary delivery notes out of the received total until the real number is entered', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const at = { ...admin, now: new Date('2026-11-01T10:20:30') };
+  const [paper, gloves] = [db.items[0], db.items[1]];
+  Core.run(db, 'receiveBatch', { delivery_no: 'IV-1', date: '2026-10-10', items: [{ item_id: paper.id, qty: 10, price: '10' }] }, at);
+  Core.run(db, 'receiveBatch', { temp: true, date: '2026-10-11', items: [{ item_id: paper.id, qty: 2, price: '20' }, { item_id: gloves.id, qty: 1, price: '30.5' }] }, at);
+  Core.run(db, 'receiveBatch', { temp: true, date: '2026-10-12', items: [{ item_id: gloves.id, qty: 1, price: '5' }] }, at);
+  let s = Core.flowSummary(db, '2026-10');
+  assert.deepEqual([s.totals.in_value, s.totals.in_qty, s.totals.in_count, s.totals.in_items], [100, 10, 1, 1]);
+  assert.deepEqual(s.temp, { docs: 2, count: 3, qty: 4, value: 75.5 });
+  assert.deepEqual(s.receipts.map((r) => r.delivery_no), ['IV-1']);
+  assert.deepEqual(s.items.map((i) => i.item_id), [paper.id], 'พัสดุที่มีแต่ใบชั่วคราวไม่อยู่ในรายงาน');
+  const y = Core.flowSummary(db, '2026');
+  assert.deepEqual([y.totals.in_value, y.months[9].in_value, y.temp.value], [100, 100, 75.5]);
+  assert.equal(Core.flowSummary(db, '2026-11').temp.count, 0);
+  // ใส่เลขจริงเดือนพฤศจิกายน: นับในเดือนที่รับของ
+  Core.run(db, 'finalizeDelivery', { from: 'ชั่วคราว-1', delivery_no: 'IV-2' }, at);
+  s = Core.flowSummary(db, '2026-10');
+  assert.deepEqual([s.totals.in_value, s.temp], [170.5, { docs: 1, count: 1, qty: 1, value: 5 }]);
+});
+
 test('core: receive a whole delivery note, backdate it, and edit a lot price/date afterwards', () => {
   const db = Core.seed(new Date(), FIXTURE);
   const at = { ...admin, now: new Date('2026-11-01T10:20:30') };

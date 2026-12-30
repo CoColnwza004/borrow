@@ -2229,7 +2229,8 @@ var BorrowCore = (function () {
   }
 
   // สรุปมูลค่ารับเข้า / จ่ายออก period = 'YYYY-MM' หรือ 'YYYY'
-  // รับเข้า = การรับเข้าสต็อกในงวด (ไม่นับยอดยกมาเริ่มต้น) มูลค่าตามราคาของล็อต · จ่ายออก = ใบเบิกในงวด มูลค่าตามราคา ณ วันที่เบิก
+  // รับเข้า = การรับเข้าสต็อกตามใบส่งของจริงในงวด (ไม่นับยอดยกมาเริ่มต้น) มูลค่าตามราคาของล็อต · จ่ายออก = ใบเบิกในงวด มูลค่าตามราคา ณ วันที่เบิก
+  // ใบส่งของชั่วคราวที่ยังไม่ได้ใส่เลขจริง: ไม่รวมในยอดรับเข้า แยกไว้ใน temp (ใส่เลขจริงแล้วจึงนับ ตามวันที่รับเข้า)
   function flowSummary(db, period) {
     period = str(period);
     var n = period.length;
@@ -2244,11 +2245,17 @@ var BorrowCore = (function () {
       }
       return rows[id];
     };
-    var receipts = [];
+    var receipts = [], temp = { docs: 0, count: 0, qty: 0, value: 0 }, tempNos = {};
     db.movements.forEach(function (m) {
       if (!isReceipt(m) || m.created_at.slice(0, n) !== period) return;
       var price = movePrice(db, m);
       var v = round(m.qty * price);
+      if (isTempDelivery(m.delivery_no) || (m.temp_no && !str(m.delivery_no))) {
+        var no = str(m.delivery_no) || m.temp_no;
+        if (!tempNos[no]) { tempNos[no] = 1; temp.docs++; }
+        temp.count++; temp.qty += m.qty; temp.value = round(temp.value + v);
+        return;
+      }
       var r = row(m.item_id);
       r.in_qty += m.qty; r.in_value = round(r.in_value + v);
       t.in_qty += m.qty; t.in_value = round(t.in_value + v); t.in_count++;
@@ -2272,7 +2279,7 @@ var BorrowCore = (function () {
     var list = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return a.code.localeCompare(b.code); });
     list.forEach(function (r) { if (r.in_qty) t.in_items++; if (r.out_qty) t.out_items++; });
     return {
-      period: period, yearly: n === 4, totals: t, items: list,
+      period: period, yearly: n === 4, totals: t, temp: temp, items: list,
       receipts: receipts.sort(function (a, b) { return a.created_at.localeCompare(b.created_at) || a.id - b.id; }),
       months: Object.keys(months).map(function (k) { return months[k]; }),
     };
