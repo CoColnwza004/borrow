@@ -1248,7 +1248,7 @@ function render(enter = false) {
   drawUpdates(key);
 }
 
-// ---------- ประกาศอัปเดตมุมขวาล่าง (ข้อความอยู่ใน updates.js) ----------
+// ---------- ประกาศอัปเดตมุมขวาล่าง เฉพาะเจ้าหน้าที่ที่เข้าระบบแล้ว (ข้อความอยู่ใน updates.js) ----------
 // ขึ้น 3 วันนับจากครั้งแรกที่เครื่องนี้เห็น (หยุดยาวกลับมาก็ยังทันเห็น) · เกิน 14 วันจากวันที่ขึ้นเว็บไม่แสดงแล้ว · กดปิดแล้วไม่ขึ้นอีก
 const UPDATE_DAYS = 3;
 const UPDATE_MAX_AGE = 14;
@@ -1263,12 +1263,12 @@ function currentUpdate() {
 // หน้าเบิก / หน้าสแกน / Live board ไม่ขึ้น: มุมขวาล่างมีปุ่มหรือข้อมูลที่ต้องใช้
 function drawUpdates(key) {
   const old = $('#whats-new');
-  const u = ['request', 'scan', 'board'].includes(key) ? null : currentUpdate();
+  const u = !isAdmin() || ['request', 'scan', 'board'].includes(key) ? null : currentUpdate();
   if (!u) { old?.remove(); return; }
   if (old) return;
   document.body.insertAdjacentHTML('beforeend', `
     <aside class="whats-new" id="whats-new" aria-label="ประกาศอัปเดต">
-      <div class="wn-head"><span class="wn-kick">อัปเดตใหม่ · ${fmtDate(u.date)}${u.staff ? ' · สำหรับเจ้าหน้าที่' : ''}</span>
+      <div class="wn-head"><span class="wn-kick">อัปเดตใหม่ · ${fmtDate(u.date)}</span>
         <button type="button" class="wn-x" data-wn-close aria-label="ปิดประกาศ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg></button></div>
       <b class="wn-title">${esc(u.title)}</b>
       <ul>${u.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -1277,7 +1277,7 @@ function drawUpdates(key) {
 }
 function showUpdates() {
   openModal('ประวัติการอัปเดต', `<ol class="wn-list">${UPDATES.map((u) => `<li>
-    <span class="muted small">${fmtDate(u.date)}${u.staff ? ' · <span class="pill">สำหรับเจ้าหน้าที่</span>' : ''}</span>
+    <span class="muted small">${fmtDate(u.date)}</span>
     <b>${esc(u.title)}</b><ul>${u.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></li>`).join('')}</ol>`);
 }
 document.addEventListener('click', (e) => {
