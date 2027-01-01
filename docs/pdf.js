@@ -522,15 +522,17 @@ const PdfDoc = (() => {
           ${IN ? `<td class="r">${q(x.in_qty)}</td><td class="r">${m(x.in_value)}</td>` : ''}${OUT ? `<td class="r">${q(x.out_qty)}</td><td class="r">${m(x.out_value)}</td>` : ''}</tr>`).join('') || empty(4 + (IN ? 2 : 0) + (OUT ? 2 : 0))}</tbody>
         <tfoot><tr class="pdf-total"><th colspan="4">รวม ${num(items.length)} รายการ</th>${IN ? `<td class="r">${num(t.in_qty)}</td><td class="r"><b>${money(t.in_value)}</b></td>` : ''}${OUT ? `<td class="r">${num(t.out_qty)}</td><td class="r"><b>${money(t.out_value)}</b></td>` : ''}</tr></tfoot></table>`);
     if (IN) {
-      sections.push(`${h2('รายการรับเข้าทั้งหมด', '(เรียงตามวันที่ · ราคาต่อหน่วยของล็อตที่รับเข้า)')}
+      sections.push(`${h2('รายการรับเข้าทั้งหมด', `(เรียงตามวันที่ · ราคาต่อหน่วยของล็อตที่รับเข้า${sum.nodn.count ? ' · แถบสีเหลือง = ยังไม่มีเลขใบส่งของ ไม่รวมในยอด' : ''})`)}
       <table class="pdf-grid pdf-small"><thead><tr><th style="width:13%">วันที่</th><th>รายการ</th><th style="width:8%">จำนวน</th><th style="width:10%">ราคา/หน่วย</th>
         <th style="width:11%">มูลค่า</th><th style="width:18%">บริษัท</th><th style="width:11%">เลขใบส่งของ</th></tr></thead>
-        <tbody>${sum.receipts.map((x) => `<tr><td>${esc(thaiDateTime(x.created_at)).replace(/ (\d{1,2}:\d{2}(:\d{2})?)$/, '<br>$1')}</td><td>${esc(x.name)}<br><span class="muted">${esc(x.code)}</span></td>
-          <td class="r">${num(x.qty)} ${esc(x.unit)}</td><td class="r">${m(x.price)}</td><td class="r">${m(x.value)}</td><td>${esc(x.supplier || '-')}</td><td>${esc(x.delivery_no || '-')}</td></tr>`).join('') || empty(7)}</tbody>
-        <tfoot><tr class="pdf-total"><th colspan="4">รวมรับเข้า ${num(t.in_count)} ครั้ง</th><td class="r"><b>${money(t.in_value)}</b></td><td colspan="2"></td></tr></tfoot></table>`);
+        <tbody>${sum.receipts.map((x) => `<tr${x.no_dn ? ' class="pdf-nodn"' : ''}><td>${esc(thaiDateTime(x.created_at)).replace(/ (\d{1,2}:\d{2}(:\d{2})?)$/, '<br>$1')}</td><td>${esc(x.name)}<br><span class="muted">${esc(x.code)}</span></td>
+          <td class="r">${num(x.qty)} ${esc(x.unit)}</td><td class="r">${m(x.price)}</td><td class="r">${m(x.value)}</td><td>${esc(x.supplier || '-')}</td><td>${x.no_dn ? '<b>ยังไม่มีเลข</b>' : esc(x.delivery_no)}</td></tr>`).join('') || empty(7)}</tbody>
+        <tfoot><tr class="pdf-total"><th colspan="4">รวมรับเข้า ${num(t.in_count)} ครั้ง</th><td class="r"><b>${money(t.in_value)}</b></td><td colspan="2"></td></tr>
+          ${sum.nodn.count ? `<tr class="pdf-nodn"><td colspan="4" class="c"><b>ยังไม่มีเลขใบส่งของ ${num(sum.nodn.count)} รายการ (ไม่รวมในยอด)</b></td><td class="r"><b>${money(sum.nodn.value)}</b></td><td colspan="2"></td></tr>` : ''}</tfoot></table>`);
     }
     const stats = [];
-    if (IN) stats.push(stat('รับเข้า', num(t.in_qty) + ' หน่วย', num(t.in_items) + ' รายการ · ' + num(t.in_count) + ' ครั้ง'), stat('มูลค่ารับเข้า', money(t.in_value), 'บาท'));
+    if (IN) stats.push(stat('รับเข้า', num(t.in_qty) + ' หน่วย', num(t.in_items) + ' รายการ · ' + num(t.in_count) + ' ครั้ง'), stat('มูลค่ารับเข้า', money(t.in_value), 'บาท'),
+      stat('มูลค่าใบส่งของชั่วคราว', money(sum.temp.value), `บาท · ${num(sum.temp.docs)} ใบ · ไม่รวมในยอด`));
     if (OUT) stats.push(stat('จ่ายออก', num(t.out_qty) + ' หน่วย', num(t.out_items) + ' รายการ · ' + num(t.out_count) + ' ใบเบิก'), stat('มูลค่าจ่ายออก', money(t.out_value), 'บาท'));
     const baht = [IN && `รับเข้ารวม ${money(t.in_value)} บาท ( ${bahtText(t.in_value)} )`, OUT && `จ่ายออกรวม ${money(t.out_value)} บาท ( ${bahtText(t.out_value)} )`].filter(Boolean).join(' · ');
     return `<div class="pdf-report">
@@ -539,7 +541,7 @@ const PdfDoc = (() => {
           <div class="pdf-title">${FLOW_TITLE[kind]} ${esc(period)}</div></div>
         <div class="pdf-meta">ข้อมูล ณ ${esc(thaiDateTime(extra.generatedAt))}</div>
       </div>
-      <table class="pdf-stats pdf-keep"><tr>${stats.join('')}</tr></table>
+      <table class="pdf-stats pdf-keep${stats.length > 4 ? ' pdf-stats-5' : ''}"><tr>${stats.join('')}</tr></table>
       <p class="pdf-baht">${baht}</p>
       ${sections.join('\n')}
       <div class="pdf-sign pdf-keep">

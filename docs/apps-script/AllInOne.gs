@@ -1015,6 +1015,8 @@ var BorrowCore = (function () {
   // ใบส่งของชั่วคราว: ของมาถึงแล้วแต่ยังไม่มีเลขใบส่งของ → ระบบตั้งเลข "ชั่วคราว-N" ให้ (นับเป็นการรับจากบริษัทตามปกติ)
   // ใส่เลขใบส่งของจริงภายหลัง (finalizeDelivery หรือแก้ล็อต) = กลายเป็นใบจริงทันที
   var TEMP_DN = 'ชั่วคราว-';
+  // ไม่ได้กรอกเลขใบส่งของ (ว่าง หรือพิมพ์แค่ขีด / จุด)
+  function noDeliveryNo(no) { return !/[^\s.\-–—_]/.test(str(no)); }
   function isTempDelivery(no) { return str(no).indexOf(TEMP_DN) === 0; }
   function nextTempDelivery(db) {
     var n = 0;
@@ -2231,6 +2233,7 @@ var BorrowCore = (function () {
   // สรุปมูลค่ารับเข้า / จ่ายออก period = 'YYYY-MM' หรือ 'YYYY'
   // รับเข้า = การรับเข้าสต็อกตามใบส่งของจริงในงวด (ไม่นับยอดยกมาเริ่มต้น) มูลค่าตามราคาของล็อต · จ่ายออก = ใบเบิกในงวด มูลค่าตามราคา ณ วันที่เบิก
   // ใบส่งของชั่วคราวที่ยังไม่ได้ใส่เลขจริง: ไม่รวมในยอดรับเข้า แยกไว้ใน temp (ใส่เลขจริงแล้วจึงนับ ตามวันที่รับเข้า)
+  // รับเข้าที่ไม่ได้กรอกเลขใบส่งของ: ไม่รวมในยอดเช่นกัน แยกยอดไว้ใน nodn แต่ยังอยู่ใน receipts (no_dn = true) ให้รายงานไฮไลต์
   function flowSummary(db, period) {
     period = str(period);
     var n = period.length;
@@ -2245,7 +2248,7 @@ var BorrowCore = (function () {
       }
       return rows[id];
     };
-    var receipts = [], temp = { docs: 0, count: 0, qty: 0, value: 0 }, tempNos = {};
+    var receipts = [], temp = { docs: 0, count: 0, qty: 0, value: 0 }, tempNos = {}, nodn = { count: 0, qty: 0, value: 0 };
     db.movements.forEach(function (m) {
       if (!isReceipt(m) || m.created_at.slice(0, n) !== period) return;
       var price = movePrice(db, m);
@@ -2254,6 +2257,13 @@ var BorrowCore = (function () {
         var no = str(m.delivery_no) || m.temp_no;
         if (!tempNos[no]) { tempNos[no] = 1; temp.docs++; }
         temp.count++; temp.qty += m.qty; temp.value = round(temp.value + v);
+        return;
+      }
+      if (noDeliveryNo(m.delivery_no)) {
+        var it = byId(db.items, m.item_id) || { code: '', name: '(ลบแล้ว)', unit: '' };
+        nodn.count++; nodn.qty += m.qty; nodn.value = round(nodn.value + v);
+        receipts.push({ id: m.id, created_at: m.created_at, item_id: m.item_id, code: it.code, name: it.name, unit: it.unit, qty: m.qty, price: price, value: v,
+          supplier: m.supplier, delivery_no: '', expiry_date: m.expiry_date, no_dn: true });
         return;
       }
       var r = row(m.item_id);
@@ -2279,7 +2289,7 @@ var BorrowCore = (function () {
     var list = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return a.code.localeCompare(b.code); });
     list.forEach(function (r) { if (r.in_qty) t.in_items++; if (r.out_qty) t.out_items++; });
     return {
-      period: period, yearly: n === 4, totals: t, temp: temp, items: list,
+      period: period, yearly: n === 4, totals: t, temp: temp, nodn: nodn, items: list,
       receipts: receipts.sort(function (a, b) { return a.created_at.localeCompare(b.created_at) || a.id - b.id; }),
       months: Object.keys(months).map(function (k) { return months[k]; }),
     };
