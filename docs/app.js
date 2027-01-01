@@ -39,6 +39,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isAdmin = () => !!state.pin;
+let saving = 0; // คำสั่งบันทึกที่ยังรอ Google Sheet ตอบ
 const today = () => BorrowCore.ymd(new Date());
 // ตัวจัดรูปแบบสร้างครั้งเดียว (toLocaleString สร้างใหม่ทุกครั้ง ช้ามากเมื่อแสดงหลายพันแถว)
 const NUM_FMT = new Intl.NumberFormat('th-TH');
@@ -349,7 +350,9 @@ const store = {
       state.db = demoView(action === 'createRequest' ? result : 0);
       return result;
     }
-    const data = await remote(action, payload);
+    saving++;
+    let data;
+    try { data = await remote(action, payload); } finally { saving--; }
     if (staff) return data.result;
     state.db = BorrowCore.normalize(data.state);
     state.syncedAt = new Date();
@@ -1245,7 +1248,45 @@ function render(enter = false) {
   if (tabs) page.insertAdjacentHTML('beforeend', `<nav class="subtabs" aria-label="เมนูย่อย">${tabs.map(([k, label]) => `<a href="#/${k}" class="${k === key ? 'active' : ''}"${k === key ? ' aria-current="page"' : ''}>${typeof label === 'function' ? label() : label}</a>`).join('')}</nav>`);
   ROUTES[key].render(page);
   if (enter) choreograph(page);
+  drawUpdates(key);
 }
+
+// ---------- ประกาศอัปเดตมุมขวาล่าง เฉพาะเจ้าหน้าที่ที่เข้าระบบแล้ว (ข้อความอยู่ใน updates.js) ----------
+// ขึ้น 3 วันนับจากครั้งแรกที่เครื่องนี้เห็น (หยุดยาวกลับมาก็ยังทันเห็น) · เกิน 14 วันจากวันที่ขึ้นเว็บไม่แสดงแล้ว · กดปิดแล้วไม่ขึ้นอีก
+const UPDATE_DAYS = 3;
+const UPDATE_MAX_AGE = 14;
+const daysSince = (d) => Math.round((new Date(today() + 'T00:00:00') - new Date(d + 'T00:00:00')) / 864e5);
+function currentUpdate() {
+  const u = UPDATES[0];
+  if (!u || daysSince(u.date) < 0 || daysSince(u.date) >= UPDATE_MAX_AGE || lsGet('update-closed') === u.date) return null;
+  const [id, first] = lsGet('update-seen').split('|');
+  if (id !== u.date) { lsSet('update-seen', `${u.date}|${today()}`); return u; }
+  return daysSince(first) < UPDATE_DAYS ? u : null;
+}
+// หน้าเบิก / หน้าสแกน / Live board ไม่ขึ้น: มุมขวาล่างมีปุ่มหรือข้อมูลที่ต้องใช้
+function drawUpdates(key) {
+  const old = $('#whats-new');
+  const u = !isAdmin() || ['request', 'scan', 'board'].includes(key) ? null : currentUpdate();
+  if (!u) { old?.remove(); return; }
+  if (old) return;
+  document.body.insertAdjacentHTML('beforeend', `
+    <aside class="whats-new" id="whats-new" aria-label="ประกาศอัปเดต">
+      <div class="wn-head"><span class="wn-kick">อัปเดตใหม่ · ${fmtDate(u.date)}</span>
+        <button type="button" class="wn-x" data-wn-close aria-label="ปิดประกาศ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg></button></div>
+      <b class="wn-title">${esc(u.title)}</b>
+      <ul>${u.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      <button type="button" class="link wn-all" data-updates>ดูประวัติการอัปเดต</button>
+    </aside>`);
+}
+function showUpdates() {
+  openModal('ประวัติการอัปเดต', `<ol class="wn-list">${UPDATES.map((u) => `<li>
+    <span class="muted small">${fmtDate(u.date)}</span>
+    <b>${esc(u.title)}</b><ul>${u.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></li>`).join('')}</ol>`);
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-updates]')) showUpdates();
+  if (e.target.closest('[data-wn-close]')) { lsSet('update-closed', UPDATES[0].date); $('#whats-new')?.remove(); }
+});
 
 let lastSnapshot = '';
 let lastRoute = '';
@@ -1342,6 +1383,58 @@ setInterval(() => {
 }, 45e3);
 // กลับมาที่แท็บ / แอปบนมือถือ → ดึงยอดล่าสุด
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncFromSheet(); });
+
+// ---------- เว็บอัปเดตตัวเอง: ไม่ต้องกดรีเฟรช ----------
+// เช็ครุ่นของเว็บ (build-info.js ที่ Cloudflare เขียนตอนขึ้นเว็บ) ทุก 5 นาที และเมื่อกลับมาที่แท็บ / แอป
+// มีรุ่นใหม่ → โหลดหน้าใหม่เองเมื่อไม่มีใครใช้งานอยู่ (ไม่มีของที่เลือกไว้ / ข้อความที่พิมพ์ค้าง / หน้าต่างเปิด / กำลังบันทึกหรือพิมพ์)
+// ล็อกอินเจ้าหน้าที่และหน้าที่เปิดอยู่ยังเหมือนเดิม
+const UPDATED_KEY = 'auto-updated';
+const RELOAD_KEY = 'reload-for';
+const justUpdated = ssGet(UPDATED_KEY) === BUILD.commit && !!BUILD.commit;
+ssDel(UPDATED_KEY);
+const typed = new Set(); // ช่องที่ผู้ใช้กรอก (ไม่นับช่องค้นหา)
+['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target.matches('input:not([type=search]), textarea, select')) typed.add(e.target); }, true));
+let lastPress = Date.now();
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => { lastPress = Date.now(); }, { passive: true, capture: true }));
+function canReload() {
+  typed.forEach((el) => { if (!el.isConnected) typed.delete(el); });
+  return !Object.keys(state.picks).length && ![...typed].some((el) => el.value.trim()) && !saving && !printJobs && !rcv.pending.size && !syncing
+    && !document.querySelector('dialog[open], .hud') && !scan.stream && !document.fullscreenElement;
+}
+async function newerVersion() {
+  if (!BUILD.commit || navigator.onLine === false) return '';
+  try {
+    const res = await fetch('build-info.js', { cache: 'no-store' });
+    const commit = res.ok ? (await res.text()).match(/"commit":"([0-9a-f]{7,})"/)?.[1] : '';
+    return commit && commit !== BUILD.commit ? commit : '';
+  } catch { return ''; }
+}
+let newer = '';
+let checkedAt = Date.now();
+let checking = false;
+// idleFor = เวลาที่ต้องไม่มีใครแตะก่อนโหลดใหม่ · เพิ่งกลับมาที่แท็บ: ดูแค่การกด (ขยับเมาส์ไม่นับ)
+async function autoUpdate(back = false) {
+  if (checking || (!back && !newer && Date.now() - checkedAt < 5 * 60e3)) return;
+  const idleFor = currentRoute() === 'scan' ? 120e3 : 30e3;
+  const quiet = () => Date.now() - (back ? lastPress : Math.max(lastPress, lastActive)) >= idleFor && canReload();
+  if (newer && !quiet()) return;
+  checking = true;
+  try {
+    newer = await newerVersion(); // เช็คซ้ำก่อนโหลดใหม่เสมอ: เน็ตหลุดอยู่จะได้ไม่เจอหน้าว่าง
+    checkedAt = Date.now();
+    if (!newer || !quiet()) return;
+    // โหลดแล้วยังได้รุ่นเดิม (ไฟล์ยังกระจายไม่ทั่ว): รอ 10 นาทีค่อยลองอีก ไม่วนโหลดซ้ำ
+    const [tried, at] = ssGet(RELOAD_KEY).split('|');
+    if (tried === newer && Date.now() - Number(at) < 10 * 60e3) return;
+    ssSet(RELOAD_KEY, `${newer}|${Date.now()}`);
+    ssSet(UPDATED_KEY, newer);
+    location.reload();
+  } finally { checking = false; }
+}
+setInterval(() => autoUpdate(), 20e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoUpdate(true); });
+if (justUpdated) setTimeout(() => toast('อัปเดตเว็บเป็นรุ่นล่าสุดแล้ว'), 900);
+
 window.addEventListener('hashchange', route);
 
 // วาดหน้าปัจจุบันใหม่หลังบันทึกข้อมูล
@@ -2979,7 +3072,9 @@ function wireMine() {
 // Chrome ที่เปิดด้วย --kiosk-printing ส่งเข้าปริ้นเตอร์หลักของ Windows ทันทีโดยไม่มีหน้าต่างให้กด
 const canPrintDirect = matchMedia('(pointer: fine)').matches && !PdfDoc.isIOS;
 let printing = Promise.resolve();
+let printJobs = 0;
 function printSlip(r) {
+  printJobs++;
   const job = printing.then(async () => {
     const imgs = await PdfDoc.pageImages(r, CONFIG.HOSPITAL_NAME, CONFIG.STAFF_NAME);
     // คอมที่เปิดโปรแกรมสถานีพิมพ์ไว้: ส่งเข้าปริ้นเตอร์ที่เลือกไว้ตรง ๆ ไม่มีหน้าต่างให้กด
@@ -3002,7 +3097,7 @@ function printSlip(r) {
       root.innerHTML = '';
     }
   });
-  printing = job.catch(() => {});
+  printing = job.catch(() => {}).finally(() => { printJobs--; });
   return job;
 }
 async function printButton(r, btn) {
@@ -6961,7 +7056,7 @@ $('#btn-help').addEventListener('click', showTour);
 function autoTour() {
   // เครื่องที่เคาน์เตอร์ (#/scan) เปิดมายังไม่ได้เข้าระบบ: ถามรหัสเลย ไม่ใช่ป๊อปอัปสอนใช้งาน
   if (/^#\/?(scan|print)\b/.test(location.hash)) { if (!isAdmin() && !modalOpen() && !station.restoring) $('#btn-admin').click(); return; }
-  if (navigator.webdriver || currentRoute() === 'board') return;
+  if (navigator.webdriver || justUpdated || currentRoute() === 'board') return;
   if (modalOpen() || $('.hud')) { setTimeout(autoTour, 1500); return; }
   showTour();
   buzzWhenTouched($('dialog.tour'));

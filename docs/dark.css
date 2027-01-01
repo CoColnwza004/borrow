@@ -347,6 +347,7 @@
   @media (min-width: 1000px) {
     .wd > .slip > .checkout { box-shadow: 0 -12px 18px -14px rgba(0, 0, 0, 0.544); }
   }
+  .whats-new { box-shadow: 0 0 0 1px var(--separator), 0 18px 40px -16px rgba(0, 0, 0, 0.67); }
 }
 /* ---------- ธีมมืด: ค่าที่ปรับเองด้วยมือ (มาหลังส่วนอัตโนมัติ ชนะเสมอ) ---------- */
 @media screen and (prefers-color-scheme: dark) {

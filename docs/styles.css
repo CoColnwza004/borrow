@@ -4298,3 +4298,30 @@ button.link.sc-more { background: none; border: 0; cursor: pointer; font: inheri
 .sc-recent button.sc-again { width: auto; flex: none; font-size: 14px; font-weight: 600; color: var(--accent); }
 .pc-keep { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; font-size: 14px; color: #fff; cursor: pointer; }
 @media (max-width: 900px) { .sc-main { position: static; } }
+
+/* ---------- ประกาศอัปเดตมุมขวาล่าง ---------- */
+.whats-new {
+  position: fixed; z-index: 35; right: max(18px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); width: min(330px, calc(100vw - 24px));
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 18px 14px; border-radius: 22px; color: var(--text);
+  background: var(--surface); box-shadow: 0 0 0 1px var(--separator), 0 18px 40px -16px rgba(14, 34, 64, .35);
+}
+@media (prefers-reduced-motion: no-preference) { .whats-new { animation: wn-in .4s var(--ease-out) both; } }
+@keyframes wn-in { from { opacity: 0; transform: translateY(14px); } }
+.wn-head { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.wn-kick { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.wn-x { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -14px -8px 0; border: 0; border-radius: 50%; background: none; color: var(--text-2); cursor: pointer; }
+.wn-x:hover { background: var(--fill); }
+.wn-x svg { width: 18px; height: 18px; fill: currentColor; }
+.wn-title { font-size: 16px; line-height: 1.4; }
+.whats-new ul, .wn-list ul { margin: 2px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.55; color: var(--text-2); }
+.wn-all { margin-top: 4px; font-size: 14px; }
+.wn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+.wn-list > li { display: flex; flex-direction: column; gap: 2px; }
+.wn-list > li + li { padding-top: 18px; border-top: 1px solid var(--separator); }
+/* มือถือ: เหลือหัวข้อกับลิงก์ ไม่บังเนื้อหา และอยู่เหนือปุ่ม "เลื่อนลง" */
+@media (max-width: 700px) {
+  .whats-new { right: 12px; padding: 10px 16px; }
+  .whats-new ul { display: none; }
+  body:has(.hx-cue:not(.gone), .scroll-hint) .whats-new { bottom: calc(82px + env(safe-area-inset-bottom)); }
+}
+@media print { .whats-new { display: none; } }
