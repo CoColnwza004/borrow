@@ -4834,7 +4834,8 @@ function showLedgerReport() {
 }
 
 // ===================== สรุปมูลค่ารับเข้า / จ่ายออก (เจ้าหน้าที่) =====================
-function showFlowReport() {
+// start = { period, type } เปิดกลับมาที่งวดเดิมหลังใส่เลขใบส่งของจากในรายงาน
+function showFlowReport(start = {}) {
   const thisMonth = today().slice(0, 7);
   const used = [...state.db.movements.filter((m) => m.type === 'receive'), ...state.db.requests].map((x) => x.created_at.slice(0, 7));
   const months = [...new Set([thisMonth, ...used])].filter(Boolean).sort().reverse();
@@ -4849,8 +4850,8 @@ function showFlowReport() {
     </div>
     <div id="fr-preview"></div>
     <div class="actions"><button class="btn" id="fr-csv">ส่งออก CSV</button><span class="spacer"></span><button class="btn primary lg" id="fr-pdf">${ICON.doc} สร้าง PDF</button></div>`);
-  let span = 'month';
-  let type = 'both';
+  let span = start.period?.length === 4 ? 'year' : 'month';
+  let type = start.type || 'both';
   let sum;
   const sel = $('#fr-period', body);
   const fill = (keep) => {
@@ -4874,6 +4875,12 @@ function showFlowReport() {
       ${IN && sum.temp.count ? `<div class="flow-temp"><span><b>ใบส่งของชั่วคราว ${fmtNum(sum.temp.docs)} ใบ</b>
         <span class="muted small">ไม่รวมในยอดรับเข้าและไม่อยู่ใน PDF / CSV จนกว่าจะใส่เลขจริง · <a href="#/tempdn">ดูใบชั่วคราว</a></span></span>
         <span class="flow-temp-v"><b>${fmtMoney(sum.temp.value)}</b> บาท</span></div>` : ''}
+      ${IN && sum.nodn.count ? `<section class="flow-nodn"><div class="flow-nodn-h"><span><b>ยังไม่มีเลขใบส่งของ ${fmtNum(sum.nodn.count)} รายการ</b>
+        <span class="muted small">ไม่รวมในยอดรับเข้า · ใน PDF ไฮไลต์สีเหลืองไว้ · กดที่รายการเพื่อใส่เลข</span></span>
+        <span class="flow-temp-v"><b>${fmtMoney(sum.nodn.value)}</b> บาท</span></div>
+        <ul>${sum.receipts.filter((x) => x.no_dn).map((x) => `<li><button type="button" data-nodn="${x.id}"><span class="flow-nodn-n"><b>${esc(x.name)}</b>
+          <span class="muted small">${fmtDate(x.created_at)} · ${fmtNum(x.qty)} ${esc(x.unit)}${x.supplier ? ' · ' + esc(x.supplier) : ''}</span></span>
+          <span class="flow-nodn-v">${fmtMoney(x.value)}</span></button></li>`).join('')}</ul></section>` : ''}
       <div class="grid-2" style="margin-top:14px">
         ${IN ? `<div><h4>รับเข้ามูลค่ามากที่สุด</h4><ol class="top-list">${top('in')}</ol></div>` : ''}
         ${OUT ? `<div><h4>จ่ายออกมูลค่ามากที่สุด</h4><ol class="top-list">${top('out')}</ol></div>` : ''}
@@ -4924,7 +4931,13 @@ function showFlowReport() {
     preview();
   }));
   sel.addEventListener('change', preview);
-  fill(thisMonth);
+  $('#fr-preview', body).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-nodn]');
+    if (b) { const at = { period: sel.value, type }; receiptForm(Number(b.dataset.nodn), () => showFlowReport(at)); }
+  });
+  $$('#fr-type button', body).forEach((x) => x.classList.toggle('active', x.dataset.k === type));
+  $$('#fr-kind button', body).forEach((x) => x.classList.toggle('active', x.dataset.k === span));
+  fill(start.period || thisMonth);
   preview();
 }
 

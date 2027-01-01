@@ -704,12 +704,12 @@ test('core: receive / issue value summary by month and year (opening balance not
   Core.run(db, 'saveItem', { ...gloves, price: 85.5 }, admin);
   const at = (d) => ({ isAdmin: true, now: new Date(d + 'T09:00:00') });
   // รับเข้าราคาของล็อตนี้ 110 บาท (ไม่ใส่ = ราคาปัจจุบัน)
-  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 50, price: '110', supplier: 'บ.ก' }, at('2026-03-05'));
-  Core.run(db, 'stock', { item_id: gloves.id, type: 'receive', qty: 10 }, at('2026-03-06'));
+  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 50, price: '110', supplier: 'บ.ก', delivery_no: 'IV-1' }, at('2026-03-05'));
+  Core.run(db, 'stock', { item_id: gloves.id, type: 'receive', qty: 10, delivery_no: 'IV-2' }, at('2026-03-06'));
   assert.equal(db.movements.at(-1).price, 85.5);
   assert.throws(() => Core.run(db, 'stock', { item_id: gloves.id, type: 'receive', qty: 1, price: '-5' }, at('2026-03-06')), /ราคาต่อหน่วย/);
   Core.run(db, 'createRequest', { ...person, items: [{ item_id: paper.id, qty: 4 }] }, at('2026-03-10'));
-  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 5 }, at('2026-07-01'));
+  Core.run(db, 'stock', { item_id: paper.id, type: 'receive', qty: 5, delivery_no: 'IV-3' }, at('2026-07-01'));
   // พัสดุใหม่จากเว็บพร้อมจำนวนเริ่มต้น = รับเข้า (ไม่ใช่ยอดยกมา)
   const nid = Core.run(db, 'saveItem', { name: 'เทป', price: 10, initial_qty: 3, receive_price: 9 }, at('2026-07-02'));
   const mar = Core.flowSummary(db, '2026-03');
@@ -717,9 +717,10 @@ test('core: receive / issue value summary by month and year (opening balance not
   assert.deepEqual(mar.receipts.map((r) => [r.code, r.qty, r.price, r.value, r.supplier]), [['OF-001', 50, 110, 5500, 'บ.ก'], ['MD-005', 10, 85.5, 855, '']]);
   assert.deepEqual(mar.items.map((r) => [r.code, r.in_value, r.out_value]), [['MD-005', 855, 0], ['OF-001', 5500, 480]]);
   const y = Core.flowSummary(db, '2026');
-  assert.equal(y.totals.in_value, 6355 + 600 + 27);
+  assert.equal(y.totals.in_value, 6355 + 600);
+  assert.deepEqual(y.nodn, { count: 1, qty: 3, value: 27 }, 'จำนวนเริ่มต้นของพัสดุใหม่ยังไม่มีเลขใบส่งของ');
   assert.equal(y.months.length, 12);
-  assert.deepEqual(y.months.filter((m) => m.in_value || m.out_value).map((m) => [m.month, m.in_value, m.out_value]), [['2026-03', 6355, 480], ['2026-07', 627, 0]]);
+  assert.deepEqual(y.months.filter((m) => m.in_value || m.out_value).map((m) => [m.month, m.in_value, m.out_value]), [['2026-03', 6355, 480], ['2026-07', 600, 0]]);
   assert.ok(y.receipts.some((r) => r.item_id === nid && r.price === 9));
   assert.equal(Core.flowSummary(db, '2026-01').totals.in_qty, 0, 'ยอดยกมาไม่นับเป็นรับเข้า');
   assert.equal(Core.stockSummary(db, '2026-01').totals.received_qty, 0);
@@ -1303,6 +1304,27 @@ test('core: flow report keeps temporary delivery notes out of the received total
   assert.deepEqual([s.totals.in_value, s.temp], [170.5, { docs: 1, count: 1, qty: 1, value: 5 }]);
 });
 
+test('core: flow report leaves receipts without a delivery number out of the total but lists them flagged', () => {
+  const db = Core.seed(new Date(), FIXTURE);
+  const at = { ...admin, now: new Date('2026-11-01T10:20:30') };
+  const [paper, gloves] = [db.items[0], db.items[1]];
+  Core.run(db, 'receiveBatch', { delivery_no: 'IV-1', date: '2026-10-10', items: [{ item_id: paper.id, qty: 10, price: '10' }] }, at);
+  Core.run(db, 'receiveBatch', { delivery_no: '', date: '2026-10-11', items: [{ item_id: gloves.id, qty: 2, price: '20.5' }] }, at);
+  Core.run(db, 'receiveBatch', { delivery_no: ' - ', date: '2026-10-12', items: [{ item_id: paper.id, qty: 1, price: '7' }] }, at);
+  Core.run(db, 'receiveBatch', { temp: true, date: '2026-10-13', items: [{ item_id: paper.id, qty: 1, price: '5' }] }, at);
+  let s = Core.flowSummary(db, '2026-10');
+  assert.deepEqual([s.totals.in_value, s.totals.in_qty, s.totals.in_count, s.totals.in_items], [100, 10, 1, 1]);
+  assert.deepEqual(s.nodn, { count: 2, qty: 3, value: 48 });
+  assert.equal(s.temp.value, 5, 'ใบชั่วคราวแยกยอดของตัวเอง');
+  assert.deepEqual(s.receipts.map((r) => [r.delivery_no, !!r.no_dn, r.value]), [['IV-1', false, 100], ['', true, 41], ['', true, 7]]);
+  assert.deepEqual(s.items.map((i) => i.item_id), [paper.id]);
+  assert.equal(Core.flowSummary(db, '2026').months[9].in_value, 100);
+  // ใส่เลขแล้วนับทันที
+  Core.run(db, 'editReceipt', { id: s.receipts[1].id, date: '2026-10-11', delivery_no: 'IV-2' }, at);
+  s = Core.flowSummary(db, '2026-10');
+  assert.deepEqual([s.totals.in_value, s.nodn.count], [141, 1]);
+});
+
 test('core: receive a whole delivery note, backdate it, and edit a lot price/date afterwards', () => {
   const db = Core.seed(new Date(), FIXTURE);
   const at = { ...admin, now: new Date('2026-11-01T10:20:30') };
@@ -1370,6 +1392,8 @@ test('core: pack size — guessed from the name, set in bulk, shown per unit, an
   assert.throws(() => Core.run(db, 'convertToPieces', { item_id: b.id }, admin), /ขนาดบรรจุมากกว่า 1/);
 });
 
+// ปี พ.ศ. สองหลักของวันนี้: เทสที่ไม่กำหนดวันเองต้องผ่านได้ทุกปี
+const YY = String(new Date().getFullYear() + 543).slice(-2);
 test('core + Apps Script: LINE OA — link with PIN, push on each withdrawal, daily expiry/low-stock summary', () => {
   const { ctx, props, fetched, triggers } = mockAppsScript();
   for (const f of ['core.js', 'apps-script/Code.gs', 'apps-script/Line.gs', 'seed-data.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs', f), 'utf8'), ctx);
@@ -1399,7 +1423,7 @@ test('core + Apps Script: LINE OA — link with PIN, push on each withdrawal, da
   const pushes = fetched.slice(n);
   assert.deepEqual(pushes.map((f) => [f.url.endsWith('push'), f.body.to]), [[true, 'G1'], [true, 'U9']]);
   assert.equal(pushes[0].body.messages[0].type, 'flex', 'ค่าตั้งต้นส่งแบบการ์ด');
-  assert.match(pushes[0].body.messages[0].altText, /มีผู้เบิกพัสดุ WD69-002[\s\S]*สมหญิง[\s\S]*×2/);
+  assert.match(pushes[0].body.messages[0].altText, new RegExp(`มีผู้เบิกพัสดุ WD${YY}-002[\\s\\S]*สมหญิง[\\s\\S]*×2`));
   checkFlex(pushes[0].body.messages[0]);
   assert.equal(pushes[0].opt.headers.Authorization, 'Bearer tok');
   // โหมดสรุปทุกชั่วโมง: เก็บไว้ก่อน แล้วส่งรวมข้อความเดียว
@@ -1408,7 +1432,7 @@ test('core + Apps Script: LINE OA — link with PIN, push on each withdrawal, da
   post({ action: 'createRequest', payload: { borrower_name: 'ข', department: 'ICU', items: [{ item_id: 4, qty: 1 }] } });
   assert.equal(fetched.length, m);
   ctx.lineHourly();
-  assert.match(fetched.at(-1).body.messages[0].altText, /มีผู้เบิกพัสดุ 1 ใบ[\s\S]*WD69-003/);
+  assert.match(fetched.at(-1).body.messages[0].altText, new RegExp(`มีผู้เบิกพัสดุ 1 ใบ[\\s\\S]*WD${YY}-003`));
   checkFlex(fetched.at(-1).body.messages[0]);
   ctx.lineHourly();
   assert.equal(fetched.length, m + 2, 'ไม่มีใบใหม่ ไม่ส่งซ้ำ');
@@ -1627,7 +1651,7 @@ test('core: staff tick "received/signed" on a request, shown in the sheet, clear
   const sheet = Core.sheetData(db).requests;
   const col = sheet.header.indexOf('รับของ/เซ็นแล้ว');
   assert.ok(col > 0 && sheet.header.includes('received_at'));
-  assert.equal(sheet.rows.find((r) => r[0] === 'WD69-001')[col], '✓ 12/11/2569 10:20:30');
+  assert.equal(sheet.rows.find((r) => r[0] === `WD${YY}-001`)[col], '✓ 12/11/2569 10:20:30');
   Core.run(db, 'markReceived', { id: a, received: false }, admin);
   assert.equal(db.requests.find((r) => r.id === a).received_at, '');
   assert.throws(() => Core.run(db, 'markReceived', { id: 999 }, admin), /ไม่พบใบเบิก/);
@@ -1860,7 +1884,7 @@ test('core: backdated history — staff slips on an earlier date count in that m
   assert.equal(db.movements.at(-1).created_at, '2026-10-05 10:00:00');
   assert.equal(Core.monthlySummary(db, '2026-10').totals.withdraw_qty, 6);
   // รับเข้าย้อนหลัง + ยอด ณ สิ้นเดือน ต.ค. สอดคล้องกัน
-  Core.run(db, 'stock', { item_id: gauze.id, type: 'receive', qty: 10, date: '2026-10-01' }, now);
+  Core.run(db, 'stock', { item_id: gauze.id, type: 'receive', qty: 10, date: '2026-10-01', delivery_no: 'IV-9' }, now);
   const oct = Core.stockSummary(db, '2026-10').items.find((r) => r.code === 'MD-006');
   assert.deepEqual([oct.received, oct.issued, oct.balance], [10, 2, 3 + 10 - 2]);
   assert.equal(Core.flowSummary(db, '2026-10').totals.in_qty, 10);
