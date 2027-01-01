@@ -4869,12 +4869,11 @@ function showFlowReport(start = {}) {
       .map((x) => `<li>${esc(x.name)} <b>${fmtNum(x[key + '_qty'])}</b> ${esc(x.unit)} <span class="muted small">· ${fmtMoney(x[key + '_value'])} บาท</span></li>`).join('') || '<li class="muted">ไม่มี</li>';
     $('#fr-preview', body).innerHTML = `
       <div class="stats flow-stats">
-        ${IN ? card('รับเข้า', fmtNum(t.in_qty), `หน่วย · ${fmtNum(t.in_count)} ครั้ง`) + card('มูลค่ารับเข้า', fmtMoney(t.in_value), 'บาท', true) : ''}
+        ${IN ? card('รับเข้า', fmtNum(t.in_qty), `หน่วย · ${fmtNum(t.in_count)} ครั้ง`) + card('มูลค่ารับเข้า', fmtMoney(t.in_value), 'บาท', true)
+          + `<div class="card stat flow-temp"><span class="label">มูลค่าใบส่งของชั่วคราว</span><span class="value money">${fmtMoney(sum.temp.value)}</span>
+            <span class="sub">บาท · ${fmtNum(sum.temp.docs)} ใบ · ไม่รวมในมูลค่ารับเข้า จนกว่าจะใส่เลขจริง${sum.temp.count ? ' · <a href="#/tempdn">ดูใบชั่วคราว</a>' : ''}</span></div>` : ''}
         ${OUT ? card('จ่ายออก', fmtNum(t.out_qty), `หน่วย · ${fmtNum(t.out_count)} ใบเบิก`) + card('มูลค่าจ่ายออก', fmtMoney(t.out_value), 'บาท', true) : ''}
       </div>
-      ${IN && sum.temp.count ? `<div class="flow-temp"><span><b>ใบส่งของชั่วคราว ${fmtNum(sum.temp.docs)} ใบ</b>
-        <span class="muted small">ไม่รวมในยอดรับเข้าและไม่อยู่ใน PDF / CSV จนกว่าจะใส่เลขจริง · <a href="#/tempdn">ดูใบชั่วคราว</a></span></span>
-        <span class="flow-temp-v"><b>${fmtMoney(sum.temp.value)}</b> บาท</span></div>` : ''}
       ${IN && sum.nodn.count ? `<section class="flow-nodn"><div class="flow-nodn-h"><span><b>ยังไม่มีเลขใบส่งของ ${fmtNum(sum.nodn.count)} รายการ</b>
         <span class="muted small">ไม่รวมในยอดรับเข้า · ใน PDF ไฮไลต์สีเหลืองไว้ · กดที่รายการเพื่อใส่เลข</span></span>
         <span class="flow-temp-v"><b>${fmtMoney(sum.nodn.value)}</b> บาท</span></div>

@@ -531,7 +531,8 @@ const PdfDoc = (() => {
           ${sum.nodn.count ? `<tr class="pdf-nodn"><td colspan="4" class="c"><b>ยังไม่มีเลขใบส่งของ ${num(sum.nodn.count)} รายการ (ไม่รวมในยอด)</b></td><td class="r"><b>${money(sum.nodn.value)}</b></td><td colspan="2"></td></tr>` : ''}</tfoot></table>`);
     }
     const stats = [];
-    if (IN) stats.push(stat('รับเข้า', num(t.in_qty) + ' หน่วย', num(t.in_items) + ' รายการ · ' + num(t.in_count) + ' ครั้ง'), stat('มูลค่ารับเข้า', money(t.in_value), 'บาท'));
+    if (IN) stats.push(stat('รับเข้า', num(t.in_qty) + ' หน่วย', num(t.in_items) + ' รายการ · ' + num(t.in_count) + ' ครั้ง'), stat('มูลค่ารับเข้า', money(t.in_value), 'บาท'),
+      stat('มูลค่าใบส่งของชั่วคราว', money(sum.temp.value), `บาท · ${num(sum.temp.docs)} ใบ · ไม่รวมในยอด`));
     if (OUT) stats.push(stat('จ่ายออก', num(t.out_qty) + ' หน่วย', num(t.out_items) + ' รายการ · ' + num(t.out_count) + ' ใบเบิก'), stat('มูลค่าจ่ายออก', money(t.out_value), 'บาท'));
     const baht = [IN && `รับเข้ารวม ${money(t.in_value)} บาท ( ${bahtText(t.in_value)} )`, OUT && `จ่ายออกรวม ${money(t.out_value)} บาท ( ${bahtText(t.out_value)} )`].filter(Boolean).join(' · ');
     return `<div class="pdf-report">
@@ -540,7 +541,7 @@ const PdfDoc = (() => {
           <div class="pdf-title">${FLOW_TITLE[kind]} ${esc(period)}</div></div>
         <div class="pdf-meta">ข้อมูล ณ ${esc(thaiDateTime(extra.generatedAt))}</div>
       </div>
-      <table class="pdf-stats pdf-keep"><tr>${stats.join('')}</tr></table>
+      <table class="pdf-stats pdf-keep${stats.length > 4 ? ' pdf-stats-5' : ''}"><tr>${stats.join('')}</tr></table>
       <p class="pdf-baht">${baht}</p>
       ${sections.join('\n')}
       <div class="pdf-sign pdf-keep">
